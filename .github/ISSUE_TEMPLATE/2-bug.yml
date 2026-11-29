@@ -1,0 +1,24 @@
+name: Bug
+type: 'Bug'
+description: A crash, a hang, a wrong exit code, or a problem with installing or running jenkins-lint.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never report security issues on GitHub or other public channels (Gitter/Twitter/etc.)**
+        Follow these instruction to report security issues: https://www.jenkins.io/security/#reporting-vulnerabilities
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The command you ran and its output.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version, and how you installed it
+      placeholder: jenkins-lint 2.1.0, pip on macOS

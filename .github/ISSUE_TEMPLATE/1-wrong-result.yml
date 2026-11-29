@@ -1,0 +1,31 @@
+name: Wrong result
+type: 'Bug'
+description: jenkins-lint reports something it should not, or misses something it should report.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Never report security issues on GitHub or other public channels (Gitter/Twitter/etc.)**
+        Follow these instruction to report security issues: https://www.jenkins.io/security/#reporting-vulnerabilities
+
+  - type: textarea
+    id: jenkinsfile
+    attributes:
+      label: Jenkinsfile
+      description: The smallest file that shows it. Replace names and secrets with made-up ones.
+      render: groovy
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What is wrong
+      description: What jenkins-lint says, and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: jenkins-lint 2.1.0

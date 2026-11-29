@@ -1,0 +1,17 @@
+name: New rule
+type: 'Enhancement'
+description: Suggest a new security rule.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: report
+    attributes:
+      label: What it should report, and why it is a problem
+      description: A short example helps.
+    validations:
+      required: true
+  - type: textarea
+    id: safe
+    attributes:
+      label: Similar code it should not report
+      render: groovy
