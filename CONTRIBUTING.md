@@ -45,7 +45,7 @@ A change to the parser, the validator or an audit rule should also be checked
 on public Jenkinsfiles. `corpus/diff.py` compares the engine with the one on
 `main` on about 17,000 public files, and asks Jenkins which of them was
 right. [corpus/README.md](corpus/README.md#checking-a-change) shows how.
-Paste its summary into the Corpus section of the pull request.
+Paste its summary under "Testing done" in the pull request.
 
 ## Reporting a wrong result
 
