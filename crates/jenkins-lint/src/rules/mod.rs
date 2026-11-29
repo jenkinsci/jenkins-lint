@@ -255,6 +255,13 @@ pub fn annotations(tokens: &[Token]) -> Vec<Annotation> {
     out
 }
 
+/// A comment on the line, or on the line above, turns off this code.
+pub fn ignored(comments: &[Comment], code: &str, line: usize) -> bool {
+    comments
+        .iter()
+        .any(|c| (c.pos.line == line || c.pos.line + 1 == line) && ignored_rules(&c.text).is_some_and(|r| r.contains(&code)))
+}
+
 /// The rules that `jenkins-lint: ignore[a, b] why` turns off. The
 /// directive may follow other text in the comment.
 fn ignored_rules(comment: &str) -> Option<Vec<&str>> {

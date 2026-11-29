@@ -4,6 +4,7 @@
 use crate::diag::{Diagnostic, Report};
 use crate::rules::fix::{Fix, Mode};
 use crate::rules::{self, Filter, Finding, Persona};
+use crate::steps::Catalog;
 use crate::{lexer, parser, validate};
 
 /// Stack for the thread that checks files. The parser stops at
@@ -13,7 +14,13 @@ pub const STACK_SIZE: usize = 64 * 1024 * 1024;
 
 /// Lint one file's source text.
 pub fn lint(src: &str) -> Report {
-    let tokens = match lexer::tokenize(src) {
+    lint_with(src, None, false)
+}
+
+/// Lint one file's source text, and check its steps against a steps
+/// file. `library`: the file is in a shared library.
+pub fn lint_with(src: &str, catalog: Option<&Catalog>, library: bool) -> Report {
+    let (tokens, comments) = match lexer::tokenize_with_comments(src) {
         Ok(t) => t,
         Err(d) => {
             return Report {
@@ -22,8 +29,15 @@ pub fn lint(src: &str) -> Report {
             }
         }
     };
+    let library = library || rules::annotations(&tokens).iter().any(|a| a.name == "Library");
     match parser::parse(tokens) {
-        Ok(stmts) => validate::validate(&stmts),
+        Ok(stmts) => {
+            let mut report = validate::validate_with(&stmts, catalog.map(|c| (c, library)));
+            report
+                .diagnostics
+                .retain(|d| d.code.is_none_or(|code| !rules::ignored(&comments, code, d.pos.line)));
+            report
+        }
         Err(d) => Report {
             diagnostics: vec![d],
             declarative: false,
@@ -305,6 +319,49 @@ mod tests {
                     "{name}:\n  expected {want:?}\n  got errors {errors:?}, warnings {warnings:?}, declarative {}",
                     report.declarative
                 ));
+            }
+        }
+        assert_eq!(seen, cases.len(), "every [case] in expected.txt needs a .groovy file");
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Lint every case in tests/steps/ with its jenkins-steps.json, the
+    /// export of a real Jenkins, and compare with expected.txt.
+    #[test]
+    fn agrees_with_jenkins_steps() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/steps");
+        let catalog = crate::steps::Catalog::load(&[dir.join("jenkins-steps.json")]).unwrap();
+        let expected = std::fs::read_to_string(dir.join("expected.txt")).unwrap();
+        let mut cases: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut current = None;
+        for line in expected.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+                current = Some(name.to_string());
+                cases.insert(name.to_string(), Vec::new());
+            } else if line != "valid" {
+                cases
+                    .get_mut(current.as_ref().expect("a [case] first"))
+                    .unwrap()
+                    .push(line.to_string());
+            }
+        }
+        let mut failures = Vec::new();
+        let mut seen = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_none_or(|e| e != "groovy") {
+                continue;
+            }
+            seen += 1;
+            let name = path.file_stem().unwrap().to_str().unwrap().to_string();
+            let report = super::lint_with(&std::fs::read_to_string(&path).unwrap(), Some(&catalog), false);
+            let got: Vec<String> = report
+                .diagnostics
+                .iter()
+                .map(|d| format!("{}: {}", d.severity, d.message))
+                .collect();
+            if cases.get(&name) != Some(&got) {
+                failures.push(format!("{name}:\n  expected {:?}\n  got {got:?}", cases.get(&name)));
             }
         }
         assert_eq!(seen, cases.len(), "every [case] in expected.txt needs a .groovy file");

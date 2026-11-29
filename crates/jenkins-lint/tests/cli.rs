@@ -13,7 +13,7 @@ const HELPER: &str = "def greet(name) {\n    echo name\n}\n";
 const LEAK: &str = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {\n    sh \"deploy --token ${TOKEN}\"\n}\n";
 const INJECTION: &str = "pipeline {\n  agent any\n  stages { stage('a') { steps {\n    sh \"echo ${env.CHANGE_TITLE}\"\n  } } }\n}\n";
 const NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent checks are skipped. \
-     Pass --remote to also check with your Jenkins.";
+     Pass --steps or --remote to also check them.";
 
 struct Run {
     code: i32,
@@ -757,4 +757,85 @@ fn a_file_that_does_not_parse_keeps_its_entries() {
     }
     let after = std::fs::read_to_string(dir.path().join(".jenkins-lint-baseline.json")).unwrap();
     assert_eq!(after, before);
+}
+
+const STEPS: &str = r#"{"format": "jenkins-lint-steps", "version": 1, "steps": [
+  {"name": "sh", "params": {"script": {"type": "string", "required": true}, "returnStdout": {"type": "boolean"}}},
+  {"name": "echo", "params": {"message": {"type": "string", "required": true}}}
+]}"#;
+
+fn step_pipeline(step: &str) -> String {
+    format!("pipeline {{\n  agent any\n  stages {{ stage('a') {{ steps {{\n    {step}\n  }} }} }}\n}}\n")
+}
+
+#[test]
+fn steps_file() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "jenkins-steps.json", STEPS);
+    write(dir.path(), "Jenkinsfile", &step_pipeline("sh script: 'make', returnStdot: true"));
+    write(dir.path(), "Typo.jenkinsfile", &step_pipeline("shh 'make'"));
+    write(dir.path(), "vars/build.groovy", "def call() {\n    buildHelper()\n}\n");
+
+    // A parameter Jenkins would reject fails, an unknown step only warns.
+    let r = run(
+        dir.path(),
+        &["--steps", "jenkins-steps.json", "--output-format", "concise", "Jenkinsfile"],
+    );
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert_eq!(
+        r.err,
+        "Jenkinsfile:4:24: error: invalid-step-parameter: Invalid parameter \"returnStdot\", did you mean \"returnStdout\"?\n"
+    );
+    let r = run(
+        dir.path(),
+        &[
+            "--steps=jenkins-steps.json",
+            "--output-format=concise",
+            "Typo.jenkinsfile",
+            "vars/build.groovy",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(
+        r.err,
+        "Typo.jenkinsfile:4:5: warning: unknown-step: Unknown step \"shh\": it is not in the steps file. Did you mean \"sh\"?\n"
+    );
+
+    // --ignore takes the codes, and JSON and SARIF name them.
+    let r = run(
+        dir.path(),
+        &["--steps", "jenkins-steps.json", "--ignore", "unknown-step", "Typo.jenkinsfile"],
+    );
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
+    let r = run(
+        dir.path(),
+        &["--steps", "jenkins-steps.json", "--output-format", "json", "Typo.jenkinsfile"],
+    );
+    assert!(r.out.contains("\"severity\":\"warning\",\"code\":\"unknown-step\""), "{}", r.out);
+    let r = run(
+        dir.path(),
+        &["--steps", "jenkins-steps.json", "--output-format", "sarif", "Jenkinsfile"],
+    );
+    assert!(r.out.contains("\"ruleId\":\"invalid-step-parameter\""), "{}", r.out);
+
+    // Without --steps, steps are not checked.
+    let r = run(dir.path(), &["Jenkinsfile", "Typo.jenkinsfile"]);
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
+}
+
+#[test]
+fn bad_steps_files() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", VALID);
+    write(dir.path(), "gdsl.json", "{\"steps\": []}");
+    write(dir.path(), "new.json", "{\"format\": \"jenkins-lint-steps\", \"version\": 2}");
+    for (file, error) in [
+        ("missing.json", "missing.json: "),
+        ("gdsl.json", "not a steps file"),
+        ("new.json", "version 2 needs a newer jenkins-lint"),
+    ] {
+        let r = run(dir.path(), &["--steps", file, "Jenkinsfile"]);
+        assert_eq!(r.code, 2, "{file}");
+        assert!(r.err.contains(error), "{file}: {}", r.err);
+    }
 }

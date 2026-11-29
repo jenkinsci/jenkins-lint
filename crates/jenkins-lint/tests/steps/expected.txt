@@ -1,0 +1,188 @@
+# What jenkins-lint reports for each case with jenkins-steps.json, the
+# export of a Jenkins 2.580.3 with 83 plugins. Error lines are the words
+# of that Jenkins's Declarative validator, unless a comment says otherwise.
+
+[d01_unknown_param_close]
+error: Invalid parameter "testResultz", did you mean "testResults"?
+
+[d02_unknown_param_far]
+error: Invalid parameter "zzzzzz", did you mean "script"?
+
+[d03_missing_required]
+error: Missing required parameter: "script"
+
+[d04_positional_no_single_required]
+error: Step does not take a single required parameter - use named parameters instead
+
+[d05_bool_gets_string]
+valid
+
+[d06_int_gets_string]
+# Jenkins: error: Expecting "int" but got "abc" of type class java.lang.String instead
+# Value types are not checked yet.
+valid
+
+[d07_string_gets_int]
+# Jenkins: error: Expecting "class java.lang.String" but got "5" of type class java.lang.Integer instead
+# Value types are not checked yet.
+valid
+
+[d08_two_positional]
+error: Arguments to "sh" must be explicitly named.
+
+[d09_positional_and_named]
+error: Arguments to "sh" must be explicitly named.
+
+[d10_unknown_step]
+# Jenkins accepts it, and the build fails when it runs.
+warning: Unknown step "notARealStep": it is not in the steps file
+
+[d11_enum_bad]
+# Jenkins: error: Expecting "class java.util.concurrent.TimeUnit" for parameter "unit" but got "YEARS" of type class java.lang.String instead
+# Value types are not checked yet.
+valid
+
+[d12_gstring_to_bool]
+valid
+
+[d13_metastep_bad_param]
+error: Invalid parameter "bogus", did you mean "excludes"?
+
+[d14_block_step_bad_param]
+error: Invalid parameter "bogus", did you mean "time"?
+
+[d15_list_gets_string]
+# Jenkins: error: Expecting "interface java.util.List" but got "x" of type class java.lang.String instead
+# Value types are not checked yet.
+valid
+
+[d16_two_bad_params]
+error: Invalid parameter "a", did you mean "label"?
+error: Invalid parameter "b", did you mean "label"?
+
+[d17_dollar_class]
+valid
+
+[d18_bad_in_script_block]
+# Jenkins accepts it, and warns when it runs.
+warning: Invalid parameter "bogus"
+
+[d19_bad_in_post]
+error: Invalid parameter "bogus", did you mean "label"?
+
+[d20_nested_symbol_bad]
+# Parameters of nested objects are not checked yet.
+valid
+
+[d21_int_literal_to_string]
+# Jenkins: error: Expecting "class java.lang.String" but got "5" of type class java.lang.Integer instead
+# Value types are not checked yet.
+valid
+
+[d22_variable_value]
+valid
+
+[d23_parallel_in_steps]
+valid
+
+[d24_missing_required_block]
+error: Missing required parameter: "time"
+
+[d25_number_to_int]
+valid
+
+[d26_unknown_param_empty_step]
+# Jenkins: error: Invalid parameter "bogus", did you mean "null"?
+error: Invalid parameter "bogus": "timestamps" takes no parameters
+
+[o01_options_bad_param]
+# Jenkins: error: Invalid parameter "bogus", did you mean "time"?
+# Steps in options are not checked yet.
+valid
+
+[d27_object_params_named]
+valid
+
+[d28_object_as_map]
+valid
+
+[d29_object_by_name]
+valid
+
+[d30_object_missing_nested]
+error: Missing required parameter: "url"
+
+[d31_object_unknown_nested]
+# Jenkins reports it twice.
+error: Invalid parameter "zzz", did you mean "url"?
+
+[d32_object_outer_param]
+error: Invalid parameter "toolName", did you mean "url"?
+
+[d33_server_named]
+valid
+
+[d34_server_unknown_nested]
+# Jenkins reports it twice.
+error: Invalid parameter "zzz", did you mean "uri"?
+
+[s16_symbol_as_value]
+valid
+
+# jenkins-lint's own cases. Jenkins accepts these files: what it does when
+# they run is in the comments.
+
+[s01_scripted_unknown_step]
+# No such DSL method 'shh' found among steps
+warning: Unknown step "shh": it is not in the steps file. Did you mean "sh"?
+
+[s02_scripted_unknown_param]
+# WARNING: Unknown parameter(s) found for class type 'hudson.tasks.junit.pipeline.JUnitResultsStep': bogusParam
+warning: Invalid parameter "bogusParam"
+
+[s03_library_annotation]
+valid
+
+[s04_own_method]
+valid
+
+[s05_ignore_comment]
+valid
+
+[s06_symbols_in_arguments]
+valid
+
+[s07_value_of_declaration]
+warning: Invalid parameter "returnStdut", did you mean "returnStdout"?
+
+[s08_declarative_step_typo]
+# No such DSL method 'echoo' found among steps
+warning: Unknown step "echoo": it is not in the steps file. Did you mean "echo"?
+
+[s09_global_variable]
+valid
+
+[s10_libraries_section]
+valid
+
+[s11_parallel_branches]
+warning: Unknown step "shh": it is not in the steps file. Did you mean "sh"?
+
+[s12_scripted_node_without_label]
+valid
+
+[s13_library_step]
+valid
+
+[s14_closure_variable]
+valid
+
+[s15_declarative_helper_method]
+warning: Unknown step "slackSendd": it is not in the steps file
+
+[s17_declarative_word_in_scripted]
+# A symbol, but not a value: Declarative syntax in Scripted code.
+warning: Unknown step "environment": it is not in the steps file
+
+[s18_symbol_returned]
+valid
