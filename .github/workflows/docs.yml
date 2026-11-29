@@ -20,7 +20,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: docs-${{ github.ref }}
+  # A merged PR's closed event has main as its ref, so use the PR number there.
+  group: docs-${{ github.event.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -47,15 +48,12 @@ jobs:
         sed -i "s|^site_url: .*|site_url: https://jenkinsci.github.io/jenkins-lint/pr-preview/pr-$PR/|" mkdocs.yml
 
     - name: Build the site
-      run: |
-        mkdocs build --strict
-        touch site/.nojekyll
+      run: mkdocs build --strict
 
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: site
         path: site
-        include-hidden-files: true
 
   deploy:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -66,6 +64,8 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
+        ref: gh-pages
+        path: gh-pages
         persist-credentials: false
 
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
@@ -73,11 +73,26 @@ jobs:
         name: site
         path: site
 
-    - uses: JamesIves/github-pages-deploy-action@fa24774553152dd7873cd16ebd8d959b010c5445  # v4.9.0
-      with:
-        folder: site
-        branch: gh-pages
-        clean-exclude: pr-preview/
+    - name: Publish the site, keeping the previews
+      working-directory: gh-pages
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        find . -mindepth 1 -maxdepth 1 ! -name .git ! -name pr-preview -exec rm -rf {} +
+        cp -R ../site/. .
+        touch .nojekyll
+        git add --all
+        git diff --cached --quiet && exit 0
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git commit --quiet -m "Deploy the docs from $GITHUB_SHA"
+        gh auth setup-git
+        # Another run may push first, so retry on top of its commit.
+        for _ in 1 2 3; do
+          git pull --quiet --rebase && git push && exit 0
+          sleep 5
+        done
+        exit 1
 
   preview:
     # Fork PRs get a read-only token, so they only get the build check.
@@ -90,11 +105,14 @@ jobs:
     permissions:
       contents: write  # push to gh-pages
       pull-requests: write  # comment the preview link
-    concurrency:
-      group: docs-preview-${{ github.event.number }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PR: ${{ github.event.number }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
+        ref: gh-pages
+        path: gh-pages
         persist-credentials: false
 
     - if: github.event.action != 'closed'
@@ -103,7 +121,37 @@ jobs:
         name: site
         path: site
 
-    - uses: rossjrw/pr-preview-action@873417d2df72380da1f3978378fb58560bcde976  # v1.8.2
-      with:
-        source-dir: site
-        qr-code: false
+    - name: Update the preview, or remove it when the PR is closed
+      working-directory: gh-pages
+      run: |
+        rm -rf "pr-preview/pr-$PR"
+        if [ -d ../site ]; then
+          mkdir -p pr-preview
+          cp -R ../site "pr-preview/pr-$PR"
+        fi
+        git add --all
+        git diff --cached --quiet && exit 0
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git commit --quiet -m "Update the docs preview for PR $PR"
+        gh auth setup-git
+        # Another run may push first, so retry on top of its commit.
+        for _ in 1 2 3; do
+          git pull --quiet --rebase && git push && exit 0
+          sleep 5
+        done
+        exit 1
+
+    - name: Comment the preview link once
+      if: github.event.action != 'closed'
+      env:
+        GH_REPO: ${{ github.repository }}
+      run: |
+        marker="<!-- docs-preview -->"
+        comments=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq '.[].body')
+        if ! grep -qF -- "$marker" <<< "$comments"; then
+          gh pr comment "$PR" --body "$marker
+        Docs preview: https://jenkinsci.github.io/jenkins-lint/pr-preview/pr-$PR/
+
+        Each push updates it, usually within a few minutes. It is removed when this pull request is closed."
+        fi
