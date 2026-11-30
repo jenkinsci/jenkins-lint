@@ -9,7 +9,6 @@ on:
       - .github/workflows/docs.yml
   pull_request:
     branches: [ main ]
-    types: [ opened, reopened, synchronize, closed ]
     paths:
       - docs/**
       - mkdocs.yml
@@ -20,13 +19,11 @@ permissions:
   contents: read
 
 concurrency:
-  # A merged PR's closed event has main as its ref, so use the PR number there.
-  group: docs-${{ github.event.number || github.ref }}
+  group: docs-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
-    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -40,19 +37,25 @@ jobs:
     - name: Install MkDocs and the theme
       run: pip install -r docs/requirements.txt
 
-    - name: Point the site URL at the preview
+    - name: Drop the site URL for the preview
       if: github.event_name == 'pull_request'
-      env:
-        PR: ${{ github.event.number }}
-      run: |
-        sed -i "s|^site_url: .*|site_url: https://jenkinsci.github.io/jenkins-lint/pr-preview/pr-$PR/|" mkdocs.yml
+      run: sed -i '/^site_url:/d' mkdocs.yml
 
     - name: Build the site
       run: mkdocs build --strict
 
-    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+    - name: Upload the preview
+      if: github.event_name == 'pull_request'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       with:
         name: site
+        path: site
+        retention-days: 1
+
+    - name: Upload the site
+      if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+      uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
+      with:
         path: site
 
   deploy:
@@ -60,98 +63,53 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
-      contents: write  # push to gh-pages
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        ref: gh-pages
-        path: gh-pages
-        persist-credentials: false
+    - id: deployment
+      uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346  # v5.0.1
 
+  preview:
+    # Fork and Dependabot PRs get no secrets, so they only get the build check.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write  # comment the preview link
+    steps:
     - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
       with:
         name: site
         path: site
 
-    - name: Publish the site, keeping the previews
-      working-directory: gh-pages
+    - name: Deploy a Netlify draft
+      env:
+        NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+        NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        PR: ${{ github.event.number }}
+      run: |
+        npx --yes netlify-cli@27.20.1 deploy --no-build --dir site --alias "pr-$PR" \
+          --message "PR #$PR" --json > deploy.json
+        jq -r '"URL=" + .deploy_url' deploy.json >> "$GITHUB_ENV"
+
+    - name: Comment the preview link
       env:
         GH_TOKEN: ${{ github.token }}
+        PR: ${{ github.event.number }}
+        SHA: ${{ github.event.pull_request.head.sha }}
       run: |
-        find . -mindepth 1 -maxdepth 1 ! -name .git ! -name pr-preview -exec rm -rf {} +
-        cp -R ../site/. .
-        touch .nojekyll
-        git add --all
-        git diff --cached --quiet && exit 0
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git commit --quiet -m "Deploy the docs from $GITHUB_SHA"
-        gh auth setup-git
-        # Another run may push first, so retry on top of its commit.
-        for _ in 1 2 3; do
-          git pull --quiet --rebase && git push && exit 0
-          sleep 5
-        done
-        exit 1
-
-  preview:
-    # Fork PRs get a read-only token, so they only get the build check.
-    if: >-
-      always() && github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      (needs.build.result == 'success' || github.event.action == 'closed')
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write  # push to gh-pages
-      pull-requests: write  # comment the preview link
-    env:
-      GH_TOKEN: ${{ github.token }}
-      PR: ${{ github.event.number }}
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      with:
-        ref: gh-pages
-        path: gh-pages
-        persist-credentials: false
-
-    - if: github.event.action != 'closed'
-      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-      with:
-        name: site
-        path: site
-
-    - name: Update the preview, or remove it when the PR is closed
-      working-directory: gh-pages
-      run: |
-        rm -rf "pr-preview/pr-$PR"
-        if [ -d ../site ]; then
-          mkdir -p pr-preview
-          cp -R ../site "pr-preview/pr-$PR"
-        fi
-        git add --all
-        git diff --cached --quiet && exit 0
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git commit --quiet -m "Update the docs preview for PR $PR"
-        gh auth setup-git
-        # Another run may push first, so retry on top of its commit.
-        for _ in 1 2 3; do
-          git pull --quiet --rebase && git push && exit 0
-          sleep 5
-        done
-        exit 1
-
-    - name: Comment the preview link once
-      if: github.event.action != 'closed'
-      env:
-        GH_REPO: ${{ github.repository }}
-      run: |
-        marker="<!-- docs-preview -->"
-        comments=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" --jq '.[].body')
-        if ! grep -qF -- "$marker" <<< "$comments"; then
-          gh pr comment "$PR" --body "$marker
-        Docs preview: https://jenkinsci.github.io/jenkins-lint/pr-preview/pr-$PR/
-
-        Each push updates it, usually within a few minutes. It is removed when this pull request is closed."
+        body="<!-- docs-preview -->
+        Docs preview: $URL (built from $SHA)"
+        id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+          --jq '.[] | select(.body | startswith("<!-- docs-preview -->")) | .id' | head -n1)
+        if [ -n "$id" ]; then
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body"
+        else
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body"
         fi
