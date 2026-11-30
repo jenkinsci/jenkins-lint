@@ -14,4 +14,5 @@ pub mod parser;
 pub mod remote;
 pub mod rules;
 pub mod sarif;
+pub mod steps;
 pub mod validate;

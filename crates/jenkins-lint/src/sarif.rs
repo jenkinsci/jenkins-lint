@@ -4,10 +4,31 @@ use serde_json::{json, Value};
 
 use crate::diag::{Diagnostic, Pos, Severity as DiagSeverity};
 use crate::rules::{Finding, Severity, RULES};
+use crate::steps;
 
 /// The rule of the errors that make Jenkins reject a file: Groovy syntax
 /// and Declarative structure.
 const INVALID: &str = "invalid-pipeline";
+
+/// The rule of an error or warning: its code, or invalid-pipeline.
+pub fn diagnostic_rule(d: &Diagnostic) -> &'static str {
+    d.code.unwrap_or(INVALID)
+}
+
+/// The rules of errors and warnings, after the security rules.
+const DIAGNOSTIC_RULES: &[(&str, &str, &str)] = &[
+    (
+        INVALID,
+        "Jenkins would reject the file: Groovy syntax or Declarative Pipeline structure",
+        "error",
+    ),
+    (steps::UNKNOWN_STEP, "A step that is not in the steps file", "warning"),
+    (
+        steps::INVALID_PARAMETER,
+        "A step parameter that the step does not take, or a required one left out",
+        "error",
+    ),
+];
 
 /// A file's findings, and the errors and warnings of checking it. A file
 /// that does not parse has no findings, and its syntax error is among them.
@@ -91,12 +112,14 @@ pub fn sarif(files: &[Checked]) -> String {
             })
         })
         .collect();
-    rules.push(json!({
-        "id": INVALID,
-        "name": INVALID,
-        "shortDescription": {"text": "Jenkins would reject the file: Groovy syntax or Declarative Pipeline structure"},
-        "defaultConfiguration": {"level": "error"},
-    }));
+    for (id, text, level) in DIAGNOSTIC_RULES {
+        rules.push(json!({
+            "id": id,
+            "name": id,
+            "shortDescription": {"text": text},
+            "defaultConfiguration": {"level": level},
+        }));
+    }
     let mut results = Vec::new();
     for file in files {
         let path = &file.path;
@@ -109,7 +132,9 @@ pub fn sarif(files: &[Checked]) -> String {
                 DiagSeverity::Error => "error",
                 DiagSeverity::Warning => "warning",
             };
-            results.push(result(INVALID, RULES.len(), level, &d.message, path, region(d.pos, end)));
+            let rule = diagnostic_rule(d);
+            let index = RULES.len() + DIAGNOSTIC_RULES.iter().position(|r| r.0 == rule).unwrap_or(0);
+            results.push(result(rule, index, level, &d.message, path, region(d.pos, end)));
         }
         let suppressed = file.baselined.iter().map(|f| (f, true));
         for (f, baselined) in file.findings.iter().map(|f| (f, false)).chain(suppressed) {

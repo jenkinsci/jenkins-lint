@@ -113,15 +113,18 @@ findings, and from then on only new ones fail.
 ## Offline, or with your Jenkins
 
 The offline check knows Groovy and Declarative Pipeline. Only your Jenkins
-knows its plugins, so `--remote` also sends the files that pass to it:
+knows its plugins: `--steps` checks step names and parameters against a file
+[exported from it](https://jenkinsci.github.io/jenkins-lint/steps/), still
+offline, and `--remote` sends the files that pass to it:
 
-| | Offline (default) | `--remote` |
-|---|---|---|
-| Needs | nothing | a Jenkins server |
-| Speed | milliseconds | a round trip per file |
-| Groovy syntax, Declarative structure | ✓ | ✓ |
-| Security rules | ✓ | ✓ |
-| Plugin steps, parameters, agent types and tools | | ✓ |
+| | Offline (default) | `--steps FILE` | `--remote` |
+|---|---|---|---|
+| Needs | nothing | a file exported once | a Jenkins server |
+| Speed | milliseconds | milliseconds | a round trip per file |
+| Groovy syntax, Declarative structure | ✓ | ✓ | ✓ |
+| Security rules | ✓ | ✓ | ✓ |
+| Step names and parameters | | ✓ | ✓ |
+| Plugin agent types and tools | | | ✓ |
 
 ## Learn more
 

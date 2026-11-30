@@ -1,0 +1,499 @@
+//! The steps a Jenkins has, read from a `jenkins-lint-steps` file, and the
+//! checks of step names and parameters against them.
+//!
+//! The format is versioned: fields are only ever added, and a reader
+//! ignores the fields it does not know.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use serde::Deserialize;
+
+use crate::ast::{visit, Arg, Expr, Node, Stmt};
+use crate::diag::{Diagnostic, Pos};
+
+pub const FORMAT: &str = "jenkins-lint-steps";
+pub const VERSION: u64 = 1;
+
+/// A step name that is not in the steps file.
+pub const UNKNOWN_STEP: &str = "unknown-step";
+/// A parameter that the step does not take, or a required one left out.
+pub const INVALID_PARAMETER: &str = "invalid-step-parameter";
+pub const CODES: &[&str] = &[UNKNOWN_STEP, INVALID_PARAMETER];
+
+#[derive(Deserialize)]
+struct File {
+    version: Option<u64>,
+    #[serde(default)]
+    steps: Vec<StepJson>,
+    #[serde(default)]
+    globals: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct StepJson {
+    name: String,
+    #[serde(default)]
+    aliases: Vec<String>,
+    /// None: the parameters are not known, and are not checked.
+    params: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Param {
+    pub name: String,
+    pub required: bool,
+    pub kind: Kind,
+}
+
+/// What a parameter takes, as far as the checks need it.
+#[derive(Debug, Clone)]
+pub enum Kind {
+    /// An object, with its parameters when the file has them.
+    Object(Option<Vec<Param>>),
+    /// One of several classes, named by symbols.
+    Choice,
+    Other,
+}
+
+/// The parameters of a `params` object, and the symbols of the choices in
+/// them, at any depth.
+fn params_of(m: &serde_json::Map<String, serde_json::Value>, symbols: &mut HashSet<String>) -> Vec<Param> {
+    m.iter()
+        .map(|(name, p)| Param {
+            name: name.clone(),
+            required: p.get("required").and_then(|r| r.as_bool()).unwrap_or(false),
+            kind: kind_of(p, symbols),
+        })
+        .collect()
+}
+
+fn kind_of(p: &serde_json::Value, symbols: &mut HashSet<String>) -> Kind {
+    let nested =
+        |p: &serde_json::Value, symbols: &mut HashSet<String>| p.get("params").and_then(|x| x.as_object()).map(|m| params_of(m, symbols));
+    match p.get("type").and_then(|t| t.as_str()) {
+        Some("object") => Kind::Object(nested(p, symbols)),
+        Some("choice") => {
+            for o in p.get("of").and_then(|o| o.as_array()).into_iter().flatten() {
+                let names = o.get("aliases").and_then(|a| a.as_array()).into_iter().flatten();
+                symbols.extend(
+                    std::iter::once(o.get("name"))
+                        .flatten()
+                        .chain(names)
+                        .filter_map(|n| n.as_str())
+                        .map(String::from),
+                );
+                nested(o, symbols);
+            }
+            Kind::Choice
+        }
+        Some("list") => {
+            if let Some(of) = p.get("of") {
+                kind_of(of, symbols);
+            }
+            Kind::Other
+        }
+        _ => Kind::Other,
+    }
+}
+
+/// One step as a file has it. A step name can come from more than one
+/// plugin: a call is fine when one of them takes it.
+#[derive(Debug, Clone)]
+pub struct Step {
+    pub params: Option<Vec<Param>>,
+}
+
+/// The steps of one or more files.
+#[derive(Debug, Default)]
+pub struct Catalog {
+    steps: HashMap<String, Vec<Step>>,
+    globals: HashSet<String>,
+    /// Names of the classes that parameters take, such as `scmGit`: code
+    /// can build those as values, as in `def s = scmGit(...)`.
+    symbols: HashSet<String>,
+}
+
+impl Catalog {
+    /// Read steps files and merge them.
+    pub fn load(paths: &[impl AsRef<Path>]) -> Result<Catalog, String> {
+        let mut c = Catalog::default();
+        for path in paths {
+            let path = path.as_ref();
+            let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            c.add(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        }
+        Ok(c)
+    }
+
+    /// Add the steps of one file's text.
+    pub fn add(&mut self, text: &str) -> Result<(), String> {
+        let head: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
+        if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
+            return Err(format!("not a steps file: it needs \"format\": \"{FORMAT}\""));
+        }
+        let file: File = serde_json::from_value(head).map_err(|e| format!("not a valid steps file: {e}"))?;
+        match file.version {
+            Some(VERSION) => {}
+            Some(v) => return Err(format!("version {v} needs a newer jenkins-lint, which reads version {VERSION}")),
+            None => return Err("no \"version\"".into()),
+        }
+        for s in file.steps {
+            let params = s.params.map(|m| params_of(&m, &mut self.symbols));
+            let step = Step { params };
+            for name in std::iter::once(s.name).chain(s.aliases) {
+                self.steps.entry(name).or_default().push(step.clone());
+            }
+        }
+        self.globals.extend(file.globals);
+        Ok(())
+    }
+
+    pub fn get(&self, name: &str) -> Option<&[Step]> {
+        self.steps.get(name).map(|v| v.as_slice())
+    }
+
+    /// A step or global, or with `value` a symbol: `def s = scmGit(...)`.
+    fn knows(&self, name: &str, value: bool) -> bool {
+        self.steps.contains_key(name) || self.globals.contains(name) || (value && self.symbols.contains(name))
+    }
+
+    /// The step name closest to a misspelled one, if any is close.
+    fn nearest(&self, name: &str) -> Option<&str> {
+        nearest(name, self.steps.keys().map(|k| k.as_str()), 2)
+    }
+}
+
+/// Edit distance, for "did you mean".
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut prev = row[0];
+        row[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cur = row[j + 1];
+            row[j + 1] = if ca == *cb { prev } else { 1 + prev.min(row[j]).min(cur) };
+            prev = cur;
+        }
+    }
+    row[b.len()]
+}
+
+/// The candidate nearest to `name`, within `max` edits; ties go to the
+/// first in sorted order.
+fn nearest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>, max: usize) -> Option<&'a str> {
+    let mut all: Vec<&str> = candidates.collect();
+    all.sort_unstable();
+    all.into_iter()
+        .map(|c| (distance(&name.to_lowercase(), &c.to_lowercase()), c))
+        .filter(|(d, _)| *d <= max)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, c)| c)
+}
+
+/// Where a call is: what Jenkins makes of a problem there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Context {
+    /// A step of a Declarative Pipeline, outside `script`: Jenkins checks
+    /// its parameters when it compiles the file.
+    Declarative,
+    /// Scripted Pipeline code: Jenkins only warns at run time.
+    Scripted,
+}
+
+/// What the file can call besides steps: its own methods and variables,
+/// and Groovy's.
+pub struct Scope {
+    names: HashSet<String>,
+    /// Steps of a shared library can be called: unknown names are not
+    /// reported.
+    library: bool,
+}
+
+const GROOVY: &[&str] = &[
+    "println",
+    "print",
+    "printf",
+    "sprintf",
+    "evaluate",
+    "getProperty",
+    "setProperty",
+    "invokeMethod",
+    "getBinding",
+    "setBinding",
+    "run",
+    "use",
+    "with",
+    "identity",
+    "tap",
+    "getClass",
+    "sleep",
+    "super",
+    "this",
+];
+
+impl Scope {
+    /// `library`: the file is part of a shared library, or loads one.
+    pub fn new(stmts: &[Stmt], library: bool) -> Scope {
+        let mut names: HashSet<String> = GROOVY.iter().map(|s| s.to_string()).collect();
+        visit(stmts, &mut |n| match n {
+            Node::Stmt(Stmt::MethodDef { name, params, .. }) => {
+                names.insert(name.clone());
+                names.extend(params.iter().cloned());
+            }
+            Node::Stmt(Stmt::Decl { names: ns, .. }) => names.extend(ns.iter().cloned()),
+            Node::Expr(Expr::Assign { target, .. }) => {
+                if let Expr::Ident { name, .. } = target.as_ref() {
+                    names.insert(name.clone());
+                }
+            }
+            Node::Expr(Expr::Closure { params, .. }) => names.extend(params.iter().cloned()),
+            _ => {}
+        });
+        // `library('x')` and Declarative `libraries { }` load a library.
+        let library = library || stmts_call(stmts, "library") || stmts_call(stmts, "libraries");
+        Scope { names, library }
+    }
+}
+
+fn stmts_call(stmts: &[Stmt], name: &str) -> bool {
+    let mut found = false;
+    visit(stmts, &mut |n| {
+        if let Node::Expr(Expr::Call { callee, .. }) = n {
+            found |= callee.method_name() == Some(name);
+        }
+    });
+    found
+}
+
+/// Check one step call: its name, and its arguments when the steps file
+/// has its parameters.
+#[allow(clippy::too_many_arguments)]
+pub fn check_call(
+    catalog: &Catalog,
+    scope: &Scope,
+    name: &str,
+    args: &[Arg],
+    pos: Pos,
+    ctx: Context,
+    value: bool,
+    out: &mut Vec<Diagnostic>,
+) {
+    // Branch names are parameters of parallel.
+    if scope.names.contains(name) || name == "parallel" {
+        return;
+    }
+    let Some(steps) = catalog.get(name) else {
+        if !scope.library && !catalog.knows(name, value) {
+            let mut message = format!("Unknown step \"{name}\": it is not in the steps file");
+            if let Some(near) = catalog.nearest(name) {
+                message = format!("{message}. Did you mean \"{near}\"?");
+            }
+            out.push(Diagnostic::warning(pos, message).code(UNKNOWN_STEP));
+        }
+        return;
+    };
+    // The problems of the closest match, or none if any of the steps
+    // with this name takes the call.
+    let mut best: Option<Vec<(Pos, String)>> = None;
+    for step in steps {
+        let Some(params) = &step.params else { return };
+        let problems = arguments(name, params, args, pos, ctx);
+        if problems.is_empty() {
+            return;
+        }
+        if best.as_ref().is_none_or(|b| problems.len() < b.len()) {
+            best = Some(problems);
+        }
+    }
+    for (at, message) in best.unwrap_or_default() {
+        let d = match ctx {
+            Context::Declarative => Diagnostic::error(at, message),
+            Context::Scripted => Diagnostic::warning(at, message),
+        };
+        out.push(d.code(INVALID_PARAMETER));
+    }
+}
+
+/// What is wrong with the arguments of a call to a step with these
+/// parameters, in the words of Jenkins's Declarative validator. Calls
+/// whose arguments are only known at run time, such as a map in a
+/// variable, have nothing wrong. Value types are not checked yet. Scripted
+/// code is only checked for parameters the step does not take: Jenkins
+/// fills in the rest at run time.
+fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context) -> Vec<(Pos, String)> {
+    let mut args: Vec<&Arg> = args.iter().collect();
+    // The block of a block step.
+    if let Some(Arg::Pos(Expr::Closure { .. })) = args.last() {
+        args.pop();
+    }
+    let named: Vec<(&str, Pos)> = args
+        .iter()
+        .filter_map(|a| match a {
+            Arg::Named { key, pos, .. } => Some((key.as_str(), *pos)),
+            _ => None,
+        })
+        .collect();
+    let positional = args.len() - named.len();
+    if ctx == Context::Scripted && positional > 0 {
+        return Vec::new();
+    }
+    if positional > 1 || (positional == 1 && !named.is_empty()) {
+        return vec![(pos, format!("Arguments to \"{name}\" must be explicitly named."))];
+    }
+    if positional == 1 {
+        let single = params.iter().filter(|p| p.required).count() == 1;
+        return match args[0] {
+            Arg::Pos(Expr::Map { .. }) => Vec::new(),
+            _ if single => Vec::new(),
+            _ => vec![(
+                pos,
+                "Step does not take a single required parameter - use named parameters instead".into(),
+            )],
+        };
+    }
+    if named.iter().any(|(k, _)| *k == "$class" || *k == "*") {
+        return Vec::new();
+    }
+    // `withDockerRegistry(url: 'u', credentialsId: 'c')`: Jenkins takes the
+    // parameters of the sole required object, which is not named.
+    let required: Vec<&Param> = params.iter().filter(|p| p.required).collect();
+    let mut params = params;
+    if let [sole] = required[..] {
+        if !named.is_empty() && !named.iter().any(|(k, _)| *k == sole.name) {
+            match &sole.kind {
+                Kind::Object(Some(nested)) if !nested.is_empty() && ctx == Context::Declarative => params = nested,
+                Kind::Object(_) | Kind::Choice => return Vec::new(),
+                Kind::Other => {}
+            }
+        }
+    }
+    let mut problems = Vec::new();
+    for (key, at) in &named {
+        if params.iter().any(|p| p.name == *key) {
+            continue;
+        }
+        // As Jenkins, which says `did you mean "null"` when there are none.
+        // Scripted code is ours to word: only a close name is suggested.
+        let near = nearest_param(key, params).filter(|(d, _)| ctx == Context::Declarative || *d <= 2);
+        let message = match near {
+            Some((_, near)) => format!("Invalid parameter \"{key}\", did you mean \"{near}\"?"),
+            None if params.is_empty() => format!("Invalid parameter \"{key}\": \"{name}\" takes no parameters"),
+            None => format!("Invalid parameter \"{key}\""),
+        };
+        problems.push((*at, message));
+    }
+    // Jenkins reports missing parameters only when the others are right.
+    if !problems.is_empty() || ctx == Context::Scripted {
+        return problems;
+    }
+    for p in params.iter().filter(|p| p.required) {
+        if !named.iter().any(|(k, _)| *k == p.name) {
+            problems.push((pos, format!("Missing required parameter: \"{}\"", p.name)));
+        }
+    }
+    problems
+}
+
+/// The nearest parameter, as Jenkins picks it: the first one with the
+/// smallest edit distance.
+fn nearest_param<'a>(key: &str, params: &'a [Param]) -> Option<(usize, &'a str)> {
+    let mut best: Option<(usize, &str)> = None;
+    for p in params {
+        let d = distance(key, &p.name);
+        if best.is_none_or(|(b, _)| d < b) {
+            best = Some((d, &p.name));
+        }
+    }
+    best
+}
+
+/// Check every step call in Scripted code: statements, and the values of
+/// declarations and assignments. Calls in the arguments of other calls
+/// are left out: those are symbols, such as `string(...)` in
+/// `withCredentials([string(...)])`. `pipeline { }` blocks are left to the
+/// Declarative checks.
+pub fn check_scripted(catalog: &Catalog, scope: &Scope, stmts: &[Stmt], out: &mut Vec<Diagnostic>) {
+    scripted_block(catalog, scope, stmts, false, out);
+}
+
+/// `returns`: the block is a closure or method, whose last statement is
+/// its value.
+fn scripted_block(catalog: &Catalog, scope: &Scope, stmts: &[Stmt], returns: bool, out: &mut Vec<Diagnostic>) {
+    for (i, s) in stmts.iter().enumerate() {
+        match s {
+            Stmt::Expr(e) => scripted_expr(catalog, scope, e, returns && i + 1 == stmts.len(), out),
+            Stmt::Decl { value: Some(e), .. } => scripted_expr(catalog, scope, e, true, out),
+            Stmt::Decl { .. } | Stmt::Other { .. } => {}
+            Stmt::MethodDef { body, .. } => scripted_block(catalog, scope, body, true, out),
+            Stmt::Control { bodies, .. } => bodies.iter().for_each(|b| scripted_block(catalog, scope, b, false, out)),
+        }
+    }
+}
+
+/// `value`: the result is used, so a symbol is fine, unless the call has
+/// a block, as `environment { }` has.
+fn scripted_expr(catalog: &Catalog, scope: &Scope, e: &Expr, value: bool, out: &mut Vec<Diagnostic>) {
+    match e {
+        Expr::Assign { value: v, .. } => scripted_expr(catalog, scope, v, true, out),
+        Expr::Call { callee, args, pos, .. } => {
+            let Some(name) = callee.method_name() else {
+                // `obj.method { ... }`: only the blocks.
+                closures(catalog, scope, args, out);
+                return;
+            };
+            if name == "pipeline" {
+                return;
+            }
+            let block = matches!(args.last(), Some(Arg::Pos(Expr::Closure { .. })));
+            check_call(catalog, scope, name, args, *pos, Context::Scripted, value && !block, out);
+            closures(catalog, scope, args, out);
+        }
+        _ => {}
+    }
+}
+
+/// The closures passed to a call, as blocks or as named values such as
+/// the branches of `parallel`, and those in a map or list argument.
+fn closures(catalog: &Catalog, scope: &Scope, args: &[Arg], out: &mut Vec<Diagnostic>) {
+    fn walk(catalog: &Catalog, scope: &Scope, e: &Expr, out: &mut Vec<Diagnostic>) {
+        match e {
+            Expr::Closure { body, .. } => scripted_block(catalog, scope, body, true, out),
+            Expr::Map { entries, .. } => entries.iter().for_each(|(_, v)| walk(catalog, scope, v, out)),
+            _ => {}
+        }
+    }
+    for a in args {
+        match a {
+            Arg::Pos(v) | Arg::Named { value: v, .. } => walk(catalog, scope, v, out),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distances() {
+        assert_eq!(distance("testResultz", "testResults"), 1);
+        assert_eq!(distance("", "ab"), 2);
+        assert_eq!(nearest("shh", ["sh", "bat"].into_iter(), 2), Some("sh"));
+        assert_eq!(nearest("zzzz", ["sh", "bat"].into_iter(), 2), None);
+    }
+
+    #[test]
+    fn file_format() {
+        let mut c = Catalog::default();
+        assert!(c.add("{}").unwrap_err().contains("not a steps file"));
+        assert!(c
+            .add(r#"{"format": "jenkins-lint-steps", "version": 2}"#)
+            .unwrap_err()
+            .contains("newer jenkins-lint"));
+        // Unknown fields are fine, and a step needs only its name.
+        c.add(r#"{"format": "jenkins-lint-steps", "version": 1, "new": 1, "steps": [{"name": "buildPlugin", "new": true}]}"#)
+            .unwrap();
+        assert!(c.get("buildPlugin").unwrap()[0].params.is_none());
+    }
+}

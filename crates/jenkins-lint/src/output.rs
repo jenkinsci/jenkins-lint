@@ -79,9 +79,11 @@ pub fn diagnostics_full(path: &str, src: &str, report: &Report, r: &Renderer) ->
                 crate::diag::Severity::Warning => Level::WARNING,
             };
             let at = text.range(Span { start: d.pos, end: d.pos });
-            let report = [level
-                .primary_title(&d.message)
-                .element(Snippet::source(src).path(path).annotation(AnnotationKind::Primary.span(at)))];
+            let mut title = level.primary_title(&d.message);
+            if let Some(code) = d.code {
+                title = title.id(code);
+            }
+            let report = [title.element(Snippet::source(src).path(path).annotation(AnnotationKind::Primary.span(at)))];
             r.render(&report) + "\n\n"
         })
         .collect()
@@ -116,7 +118,10 @@ pub fn diagnostics_text(path: &str, report: &Report) -> String {
     report
         .diagnostics
         .iter()
-        .map(|d| format!("{path}:{}:{}: {}: {}\n", d.pos.line, d.pos.col, d.severity, d.message))
+        .map(|d| match d.code {
+            Some(code) => format!("{path}:{}:{}: {}: {code}: {}\n", d.pos.line, d.pos.col, d.severity, d.message),
+            None => format!("{path}:{}:{}: {}: {}\n", d.pos.line, d.pos.col, d.severity, d.message),
+        })
         .collect()
 }
 
@@ -167,7 +172,8 @@ pub fn github_annotations(path: &str, report: &Report, findings: &[Finding]) -> 
             crate::diag::Severity::Error => "error",
             crate::diag::Severity::Warning => "warning",
         };
-        out += &annotation(level, path, d.pos.line, d.pos.col, None, "jenkins-lint", &d.message);
+        let title = d.code.map_or("jenkins-lint".to_string(), |c| format!("jenkins-lint ({c})"));
+        out += &annotation(level, path, d.pos.line, d.pos.col, None, &title, &d.message);
     }
     for f in findings {
         let level = match f.severity {
@@ -208,6 +214,8 @@ struct DiagnosticJson<'a> {
     line: usize,
     column: usize,
     severity: String,
+    /// As SARIF's ruleId.
+    code: &'static str,
     message: &'a str,
 }
 
@@ -273,6 +281,7 @@ fn diagnostic_json(d: &Diagnostic) -> DiagnosticJson<'_> {
         line: d.pos.line,
         column: d.pos.col,
         severity: d.severity.to_string(),
+        code: crate::sarif::diagnostic_rule(d),
         message: &d.message,
     }
 }

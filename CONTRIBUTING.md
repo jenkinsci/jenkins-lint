@@ -32,7 +32,10 @@ python3 scripts/corpus_check.py    # the official validator's test files
 ```
 
 `cargo test` also checks every case in `crates/jenkins-lint/tests/jenkins/` against what
-Jenkins's own validator said about it. `tests/` at the root holds the
+Jenkins's own validator said about it. The cases in `tests/steps/` are checked
+the same way with `--steps`, against `jenkins-steps.json`, which
+[docs/export-steps.groovy](docs/export-steps.groovy) exported from that
+Jenkins. `tests/` at the root holds the
 Python tests of the release scripts, and the Docker integration tests, which
 check `--remote` against a real Jenkins built from `tests/jenkins-server/`:
 

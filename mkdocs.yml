@@ -37,6 +37,7 @@ nav:
   - Dashboard: index.md
   - Install: install.md
   - Usage: usage.md
+  - Checking steps offline: steps.md
   - Pre-commit hook: pre-commit.md
   - Configuration: configuration.md
   - Security: security.md
