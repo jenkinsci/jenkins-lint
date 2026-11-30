@@ -13,7 +13,7 @@ const HELPER: &str = "def greet(name) {\n    echo name\n}\n";
 const LEAK: &str = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {\n    sh \"deploy --token ${TOKEN}\"\n}\n";
 const INJECTION: &str = "pipeline {\n  agent any\n  stages { stage('a') { steps {\n    sh \"echo ${env.CHANGE_TITLE}\"\n  } } }\n}\n";
 const NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent checks are skipped. \
-     Pass --steps or --remote to also check them.";
+     Pass --plugins, --steps or --remote to also check them.";
 
 struct Run {
     code: i32,
@@ -821,6 +821,60 @@ fn steps_file() {
     // Without --steps, steps are not checked.
     let r = run(dir.path(), &["Jenkinsfile", "Typo.jenkinsfile"]);
     assert_eq!((r.code, r.err.as_str()), (0, ""));
+}
+
+#[test]
+fn plugins_file() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "plugins.txt",
+        "# Our plugins\nworkflow-aggregator:600.vb_57cdd26fdd7\njunit\n",
+    );
+    write(dir.path(), "Jenkinsfile", &step_pipeline("junit testResultz: 'x.xml'"));
+    write(dir.path(), "Typo.jenkinsfile", &step_pipeline("shh 'make'"));
+    // Symbols of any plugin are known as values, but not steps of other plugins.
+    write(
+        dir.path(),
+        "Values.jenkinsfile",
+        "def s = scmGit(branches: [[name: 'main']])\ncheckout s\ndef f = copyArtifacts(projectName: 'a')\n",
+    );
+
+    // The catalog has the latest plugins: every problem only warns.
+    let r = run(
+        dir.path(),
+        &[
+            "--plugins",
+            "plugins.txt",
+            "--output-format",
+            "concise",
+            "Jenkinsfile",
+            "Typo.jenkinsfile",
+            "Values.jenkinsfile",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert_eq!(
+        r.err,
+        "Jenkinsfile:4:11: warning: invalid-step-parameter: Invalid parameter \"testResultz\", did you mean \"testResults\"? (latest junit plugin)\n\
+         Typo.jenkinsfile:4:5: warning: unknown-step: Unknown step \"shh\": no plugin in the plugins file has it. Did you mean \"sh\"?\n\
+         Values.jenkinsfile:3:9: warning: unknown-step: Unknown step \"copyArtifacts\": no plugin in the plugins file has it\n"
+    );
+
+    // Without the steps of a plugin, unknown steps are not reported.
+    write(dir.path(), "plugins.txt", "workflow-aggregator\njunit\nour-private-plugin\n");
+    let r = run(dir.path(), &["--plugins", "plugins.txt", "Typo.jenkinsfile"]);
+    assert_eq!(r.code, 0);
+    assert_eq!(
+        r.err,
+        "ℹ Not in the step catalog: our-private-plugin. Their steps are not known, so unknown steps are not reported.\n"
+    );
+
+    let r = run(dir.path(), &["--plugins", "plugins.txt", "--steps", "x.json", "Jenkinsfile"]);
+    assert_eq!(r.code, 2);
+    let r = run(dir.path(), &["--plugins", "missing.txt", "Jenkinsfile"]);
+    assert_eq!(r.code, 2);
+    assert!(r.err.contains("--plugins missing.txt: "), "{}", r.err);
 }
 
 #[test]

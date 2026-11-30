@@ -28,11 +28,19 @@ struct File {
     steps: Vec<StepJson>,
     #[serde(default)]
     globals: Vec<String>,
+    /// Symbols of every plugin, which code can build as values: the bundled
+    /// catalog has them, whatever the plugins.
+    #[serde(default)]
+    symbols: Vec<String>,
+    /// The plugins each plugin needs: the bundled catalog has them.
+    #[serde(default)]
+    dependencies: HashMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize)]
 struct StepJson {
     name: String,
+    plugin: Option<String>,
     #[serde(default)]
     aliases: Vec<String>,
     /// None: the parameters are not known, and are not checked.
@@ -102,6 +110,7 @@ fn kind_of(p: &serde_json::Value, symbols: &mut HashSet<String>) -> Kind {
 #[derive(Debug, Clone)]
 pub struct Step {
     pub params: Option<Vec<Param>>,
+    pub plugin: Option<String>,
 }
 
 /// The steps of one or more files.
@@ -112,12 +121,25 @@ pub struct Catalog {
     /// Names of the classes that parameters take, such as `scmGit`: code
     /// can build those as values, as in `def s = scmGit(...)`.
     symbols: HashSet<String>,
+    /// Built from a plugins file and the bundled catalog: the latest
+    /// version of each plugin is assumed, so every problem only warns.
+    bundled: bool,
+    /// False when some plugins are not in the bundled catalog: their steps
+    /// are not known, so unknown steps are not reported.
+    complete: bool,
 }
+
+/// The steps of the latest version of each plugin, made by
+/// scripts/steps_catalog.py and compressed by build.rs.
+const BUNDLED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/steps.json.deflate"));
 
 impl Catalog {
     /// Read steps files and merge them.
     pub fn load(paths: &[impl AsRef<Path>]) -> Result<Catalog, String> {
-        let mut c = Catalog::default();
+        let mut c = Catalog {
+            complete: true,
+            ..Catalog::default()
+        };
         for path in paths {
             let path = path.as_ref();
             let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -126,27 +148,58 @@ impl Catalog {
         Ok(c)
     }
 
+    /// The steps of these plugins and of the plugins they need, from the
+    /// bundled catalog, and the plugins it does not have.
+    pub fn bundled(plugins: &[String]) -> (Catalog, Vec<String>) {
+        let text = miniz_oxide::inflate::decompress_to_vec(BUNDLED).expect("the bundled catalog");
+        let file = parse(std::str::from_utf8(&text).expect("the bundled catalog")).expect("the bundled catalog");
+        // Plugins it does not have: only those of the file count, as a
+        // dependency it lacks has no steps of its own.
+        let mut missing: Vec<String> = plugins.iter().filter(|p| !file.dependencies.contains_key(*p)).cloned().collect();
+        missing.sort();
+        missing.dedup();
+        let mut have: HashSet<&str> = HashSet::from(["core"]);
+        let mut todo: Vec<&str> = plugins.iter().map(|p| p.as_str()).collect();
+        while let Some(p) = todo.pop() {
+            if let Some(deps) = file.dependencies.get(p) {
+                if have.insert(p) {
+                    todo.extend(deps.iter().map(|d| d.as_str()));
+                }
+            }
+        }
+        let have: HashSet<String> = have.into_iter().map(String::from).collect();
+        let mut c = Catalog {
+            bundled: true,
+            complete: missing.is_empty(),
+            ..Catalog::default()
+        };
+        c.add_file(File {
+            steps: file
+                .steps
+                .into_iter()
+                .filter(|s| s.plugin.as_ref().is_some_and(|p| have.contains(p)))
+                .collect(),
+            ..file
+        });
+        (c, missing)
+    }
+
     /// Add the steps of one file's text.
     pub fn add(&mut self, text: &str) -> Result<(), String> {
-        let head: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
-        if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
-            return Err(format!("not a steps file: it needs \"format\": \"{FORMAT}\""));
-        }
-        let file: File = serde_json::from_value(head).map_err(|e| format!("not a valid steps file: {e}"))?;
-        match file.version {
-            Some(VERSION) => {}
-            Some(v) => return Err(format!("version {v} needs a newer jenkins-lint, which reads version {VERSION}")),
-            None => return Err("no \"version\"".into()),
-        }
+        self.add_file(parse(text)?);
+        Ok(())
+    }
+
+    fn add_file(&mut self, file: File) {
         for s in file.steps {
             let params = s.params.map(|m| params_of(&m, &mut self.symbols));
-            let step = Step { params };
+            let step = Step { params, plugin: s.plugin };
             for name in std::iter::once(s.name).chain(s.aliases) {
                 self.steps.entry(name).or_default().push(step.clone());
             }
         }
         self.globals.extend(file.globals);
-        Ok(())
+        self.symbols.extend(file.symbols);
     }
 
     pub fn get(&self, name: &str) -> Option<&[Step]> {
@@ -161,6 +214,31 @@ impl Catalog {
     /// The step name closest to a misspelled one, if any is close.
     fn nearest(&self, name: &str) -> Option<&str> {
         nearest(name, self.steps.keys().map(|k| k.as_str()), 2)
+    }
+}
+
+/// The plugin names of a plugins.txt, as jenkins-plugin-cli and
+/// install-plugins.sh read it: one `name[:version[:url]]` a line, with
+/// `#` comments. Versions are not used.
+pub fn plugin_names(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or("").trim())
+        .filter(|l| !l.is_empty())
+        .map(|l| l.split(':').next().unwrap_or(l).trim().to_string())
+        .collect()
+}
+
+/// Read the text of a steps file.
+fn parse(text: &str) -> Result<File, String> {
+    let head: serde_json::Value = serde_json::from_str(text).map_err(|e| format!("not valid JSON: {e}"))?;
+    if head.get("format").and_then(|f| f.as_str()) != Some(FORMAT) {
+        return Err(format!("not a steps file: it needs \"format\": \"{FORMAT}\""));
+    }
+    let file: File = serde_json::from_value(head).map_err(|e| format!("not a valid steps file: {e}"))?;
+    match file.version {
+        Some(VERSION) => Ok(file),
+        Some(v) => Err(format!("version {v} needs a newer jenkins-lint, which reads version {VERSION}")),
+        None => Err("no \"version\"".into()),
     }
 }
 
@@ -285,8 +363,11 @@ pub fn check_call(
         return;
     }
     let Some(steps) = catalog.get(name) else {
-        if !scope.library && !catalog.knows(name, value) {
-            let mut message = format!("Unknown step \"{name}\": it is not in the steps file");
+        if !scope.library && catalog.complete && !catalog.knows(name, value) {
+            let mut message = match catalog.bundled {
+                true => format!("Unknown step \"{name}\": no plugin in the plugins file has it"),
+                false => format!("Unknown step \"{name}\": it is not in the steps file"),
+            };
             if let Some(near) = catalog.nearest(name) {
                 message = format!("{message}. Did you mean \"{near}\"?");
             }
@@ -296,21 +377,30 @@ pub fn check_call(
     };
     // The problems of the closest match, or none if any of the steps
     // with this name takes the call.
-    let mut best: Option<Vec<(Pos, String)>> = None;
+    let mut best: Option<(&Step, Vec<(Pos, String)>)> = None;
     for step in steps {
         let Some(params) = &step.params else { return };
         let problems = arguments(name, params, args, pos, ctx);
         if problems.is_empty() {
             return;
         }
-        if best.as_ref().is_none_or(|b| problems.len() < b.len()) {
-            best = Some(problems);
+        if best.as_ref().is_none_or(|(_, b)| problems.len() < b.len()) {
+            best = Some((step, problems));
         }
     }
-    for (at, message) in best.unwrap_or_default() {
+    let Some((step, problems)) = best else { return };
+    for (at, mut message) in problems {
+        // The catalog has the latest version of each plugin: an older one
+        // may differ, so this only warns.
+        if catalog.bundled {
+            match step.plugin.as_deref() {
+                Some("core") | None => message.push_str(" (latest Jenkins)"),
+                Some(plugin) => message.push_str(&format!(" (latest {plugin} plugin)")),
+            }
+        }
         let d = match ctx {
-            Context::Declarative => Diagnostic::error(at, message),
-            Context::Scripted => Diagnostic::warning(at, message),
+            Context::Declarative if !catalog.bundled => Diagnostic::error(at, message),
+            _ => Diagnostic::warning(at, message),
         };
         out.push(d.code(INVALID_PARAMETER));
     }
@@ -495,5 +585,29 @@ mod tests {
         c.add(r#"{"format": "jenkins-lint-steps", "version": 1, "new": 1, "steps": [{"name": "buildPlugin", "new": true}]}"#)
             .unwrap();
         assert!(c.get("buildPlugin").unwrap()[0].params.is_none());
+    }
+
+    #[test]
+    fn plugins_files() {
+        let text = "# a comment\n\ngit:5.7.0\n  junit:latest # trailing\nmy-plugin:1.0:https://example.com/x.hpi\n";
+        assert_eq!(plugin_names(text), ["git", "junit", "my-plugin"]);
+    }
+
+    #[test]
+    fn bundled_catalog() {
+        // A plugin brings the plugins it needs, and core is always there.
+        let (c, missing) = Catalog::bundled(&["workflow-aggregator".into(), "no-such-plugin".into()]);
+        assert_eq!(missing, ["no-such-plugin"]);
+        assert!(c.bundled && !c.complete);
+        for step in ["sh", "node", "stage", "archiveArtifacts", "input", "build"] {
+            assert!(c.get(step).is_some(), "{step}");
+        }
+        assert!(c.get("junit").is_none());
+        let (c, missing) = Catalog::bundled(&["junit".into()]);
+        assert!(missing.is_empty() && c.complete);
+        assert!(c.get("junit").is_some() && c.get("sh").is_none());
+        // Steps whose arguments are free-form have no parameters.
+        let (c, _) = Catalog::bundled(&["workflow-cps".into()]);
+        assert!(c.get("parallel").unwrap()[0].params.is_none());
     }
 }
