@@ -4,13 +4,14 @@
 //! (pipeline-model-definition plugin) so that offline and online results
 //! read the same.
 //!
-//! Anything that depends on which plugins a controller has installed
-//! (step names, step parameters, extra agent types) is not checked here.
+//! Step names and parameters depend on the plugins a controller has
+//! installed: they are checked only with a steps file (see steps.rs).
 
 use std::collections::HashSet;
 
 use crate::ast::{Arg, Expr, Section, Stmt};
 use crate::diag::{Diagnostic, Pos, Report};
+use crate::steps::{self, Catalog, Context, Scope};
 
 const TOP_SECTIONS: &[&str] = &[
     "agent",
@@ -87,7 +88,17 @@ const INPUT_FIELDS: &[&str] = &["message", "id", "ok", "submitter", "submitterPa
 /// `call` method of a shared library step. Pipeline blocks in other methods
 /// are not checked, as Jenkins does not check them either.
 pub fn validate(stmts: &[Stmt]) -> Report {
-    let mut v = Validator::default();
+    validate_with(stmts, None)
+}
+
+/// Like `validate`, and with a steps file, check step names and
+/// parameters too. `library`: the file is in a shared library or loads one.
+pub fn validate_with(stmts: &[Stmt], catalog: Option<(&Catalog, bool)>) -> Report {
+    let scope = catalog.map(|(_, library)| Scope::new(stmts, library));
+    let mut v = Validator {
+        steps: catalog.zip(scope.as_ref()).map(|((c, _), s)| (c, s)),
+        ..Validator::default()
+    };
     let top: Vec<Section> = stmts.iter().filter_map(|s| s.section()).filter(|s| s.name == "pipeline").collect();
     for (i, sec) in top.iter().enumerate() {
         if i > 0 {
@@ -111,6 +122,9 @@ pub fn validate(stmts: &[Stmt]) -> Report {
             v.no_nested_pipeline(stmt);
         }
     }
+    if let Some((c, scope)) = v.steps {
+        steps::check_scripted(c, scope, stmts, &mut v.diags);
+    }
     v.diags.sort_by_key(|d| d.pos);
     Report {
         diagnostics: v.diags,
@@ -119,8 +133,10 @@ pub fn validate(stmts: &[Stmt]) -> Report {
 }
 
 #[derive(Default)]
-struct Validator {
+struct Validator<'a> {
     diags: Vec<Diagnostic>,
+    /// The steps file, and what else the file can call.
+    steps: Option<(&'a Catalog, &'a Scope)>,
     /// A `pipeline` block was checked.
     declarative: bool,
     stage: String,
@@ -214,7 +230,7 @@ fn for_each_closure<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a [Stmt])) {
     }
 }
 
-impl Validator {
+impl Validator<'_> {
     fn err(&mut self, pos: Pos, msg: impl Into<String>) {
         self.diags.push(Diagnostic::error(pos, msg));
     }
@@ -624,7 +640,11 @@ impl Validator {
                         // a bare `{ }`.
                         self.err(e.pos(), "Groovy compilation error(s) in script. Error(s): \"Ambiguous expression could be either a parameterless closure expression or an isolated open code block; solution: Add an explicit closure parameter list, e.g. {it -> ...}, or force it to be treated as an open block by giving it a label, e.g. L:{...}\"");
                     }
-                    Some(Arg::Pos(Expr::Closure { .. })) => {}
+                    Some(Arg::Pos(Expr::Closure { body, .. })) => {
+                        if let Some((c, scope)) = self.steps {
+                            steps::check_scripted(c, scope, body, &mut self.diags);
+                        }
+                    }
                     _ => self.err(e.pos(), "script step without a block"),
                 }
                 return;
@@ -663,6 +683,9 @@ impl Validator {
                 return;
             }
             _ => {}
+        }
+        if let Some((c, scope)) = self.steps {
+            steps::check_call(c, scope, name, args, e.pos(), Context::Declarative, false, &mut self.diags);
         }
         for a in args {
             self.method_args(arg_expr(a));

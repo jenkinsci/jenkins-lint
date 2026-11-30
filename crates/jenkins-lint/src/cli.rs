@@ -13,7 +13,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, ValueEnum};
 
 use crate::baseline::{self, Baseline};
-use crate::check::{fix, lint};
+use crate::check::{fix, lint_with};
 use crate::diag::{Report, Severity};
 use crate::discover::{expand_paths, path_match, LIBRARY_DIRS};
 use crate::output::{
@@ -23,12 +23,13 @@ use crate::remote::{Jenkins, Verdict};
 use crate::rules::fix::{Disposition, Mode};
 use crate::rules::{self, Confidence, Filter, Finding, Persona};
 use crate::sarif::{sarif, Checked as SarifFile};
+use crate::steps::{self, Catalog};
 
 const NAME: &str = "jenkins-lint";
 
 /// Printed with --verbose when files are checked offline only.
 pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent \
-     checks are skipped. Pass --remote to also check with your Jenkins.";
+     checks are skipped. Pass --steps or --remote to also check them.";
 
 #[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum Format {
@@ -97,6 +98,10 @@ struct Args {
     /// Jenkins API token, with --remote [env: JENKINS_TOKEN]
     #[arg(long, value_name = "TOKEN", requires = "remote", help_heading = "Jenkins")]
     token: Option<String>,
+    /// Check step names and parameters offline against this steps file,
+    /// exported from your Jenkins. Can be given more than once
+    #[arg(long, value_name = "FILE", help_heading = "Jenkins")]
+    steps: Vec<PathBuf>,
     /// Files to send to Jenkins at the same time
     #[arg(short, long, value_name = "N", default_value_t = 8, value_parser = clap::value_parser!(u16).range(1..), help_heading = "Jenkins")]
     jobs: u16,
@@ -129,7 +134,7 @@ struct Args {
     /// Leave out findings below this confidence
     #[arg(long, value_enum, value_name = "LEVEL", default_value_t = Level::Low, help_heading = "Rules")]
     min_confidence: Level,
-    /// Turn off rules in every file, such as unpinned-library
+    /// Turn off rules in every file, such as unpinned-library or unknown-step
     #[arg(long, value_name = "RULE", value_delimiter = ',', value_parser = rule_id, help_heading = "Rules")]
     ignore: Vec<&'static str>,
 
@@ -163,8 +168,10 @@ struct Args {
 }
 
 fn rule_id(name: &str) -> Result<&'static str, String> {
-    rules::rule_id(name.trim()).ok_or_else(|| {
-        let ids: Vec<&str> = rules::RULES.iter().map(|r| r.id).collect();
+    let name = name.trim();
+    let code = steps::CODES.iter().copied().find(|c| *c == name);
+    rules::rule_id(name).or(code).ok_or_else(|| {
+        let ids: Vec<&str> = rules::RULES.iter().map(|r| r.id).chain(steps::CODES.iter().copied()).collect();
         format!("unknown rule; the rules are {}", ids.join(", "))
     })
 }
@@ -185,6 +192,8 @@ pub struct Options {
     pub username: Option<String>,
     pub token: Option<String>,
     pub jobs: usize,
+    /// The steps files, merged: None checks no steps.
+    pub steps: Option<Catalog>,
     pub filter: Filter,
     /// --fix: rewrite the files with the fixes.
     pub fix: bool,
@@ -299,6 +308,10 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
     if a.prune_baseline && baseline.as_ref().is_none_or(|p| !p.is_file()) {
         return Err(error(ErrorKind::ValueValidation, "--prune-baseline needs a baseline file"));
     }
+    let catalog = match a.steps.is_empty() {
+        true => None,
+        false => Some(Catalog::load(&a.steps).map_err(|e| error(ErrorKind::ValueValidation, &format!("--steps {e}")))?),
+    };
     let mut ignore = a.ignore;
     ignore.dedup();
     Ok(Options {
@@ -307,6 +320,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         username,
         token,
         jobs: a.jobs as usize,
+        steps: catalog,
         filter: Filter {
             persona: match a.persona {
                 PersonaArg::Regular => Persona::Regular,
@@ -413,12 +427,19 @@ fn check_file(path: &Path, o: &Options) -> Checked {
     Checked {
         analyzed: analyzed && unreadable.is_none(),
         unreadable,
-        report: lint(&text),
+        report: report(&text, path, o),
         text,
         findings,
         fixed,
         known: 0,
     }
+}
+
+/// The errors and warnings of a file, less the codes --ignore turns off.
+fn report(text: &str, path: &Path, o: &Options) -> Report {
+    let mut r = lint_with(text, o.steps.as_ref(), in_library(path));
+    r.diagnostics.retain(|d| d.code.is_none_or(|c| !o.filter.ignore.contains(&c)));
+    r
 }
 
 fn load_baseline(o: &Options) -> Result<Option<Baseline>, ExitCode> {
@@ -475,7 +496,7 @@ pub fn run(o: Options) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let selected: Vec<&PathBuf> = files.iter().filter(|f| skip_reason(f, &o).is_none()).collect();
-    if o.verbose && o.remote.is_none() && !report && !o.diff {
+    if o.verbose && o.remote.is_none() && o.steps.is_none() && !report && !o.diff {
         println!("{OFFLINE_NOTE}");
     }
     let mut baseline = match load_baseline(&o) {

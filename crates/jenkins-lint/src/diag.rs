@@ -24,6 +24,9 @@ pub struct Diagnostic {
     pub pos: Pos,
     pub severity: Severity,
     pub message: String,
+    /// What it is about, for SARIF, JSON and ignore comments: a code of
+    /// steps::CODES, or None for syntax and structure.
+    pub code: Option<&'static str>,
 }
 
 /// The result of checking one file.
@@ -41,6 +44,7 @@ impl Diagnostic {
             pos,
             severity: Severity::Error,
             message: message.into(),
+            code: None,
         }
     }
     pub fn warning(pos: Pos, message: impl Into<String>) -> Self {
@@ -48,7 +52,11 @@ impl Diagnostic {
             pos,
             severity: Severity::Warning,
             message: message.into(),
+            code: None,
         }
+    }
+    pub fn code(self, code: &'static str) -> Self {
+        Diagnostic { code: Some(code), ..self }
     }
 }
 

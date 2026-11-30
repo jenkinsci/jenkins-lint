@@ -16,6 +16,9 @@ and tools. Files with an offline error are reported without a request.
 | Groovy syntax and Declarative structure | ✓ | ✓ |
 | Step names and parameters, plugin agent types, tools | — | ✓ |
 
+[`--steps`](steps.md) checks step names and parameters offline too, against a
+file exported from your Jenkins once.
+
 Only `--remote` turns remote checking on. `JENKINS_URL` alone never does:
 Jenkins sets it in every build, and a lint step in a job should not start
 calling the controller by itself. A bare `--remote` uses `JENKINS_URL` as the
@@ -36,7 +39,7 @@ jenkins-lint --remote Jenkinsfile          # the URL in JENKINS_URL
 With `--verbose`, an offline run starts by saying what it does not check:
 
 ```text
-ℹ Checking offline: step names, step parameters and other plugin-dependent checks are skipped. Pass --remote to also check with your Jenkins.
+ℹ Checking offline: step names, step parameters and other plugin-dependent checks are skipped. Pass --steps or --remote to also check them.
 ```
 
 ## Checking a directory
