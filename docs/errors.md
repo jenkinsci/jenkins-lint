@@ -64,7 +64,7 @@ warning[unknown-step]: Unknown step "publishCoverage": it is not in the steps fi
 8 |                 publishCoverage adapters: []
   |                 ^
 
-1 warning.
+1 error, 1 warning.
 ```
 
 ## unknown-step
