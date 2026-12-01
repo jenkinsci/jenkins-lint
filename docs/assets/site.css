@@ -190,12 +190,11 @@ body { font-feature-settings: normal; font-size: 16px; line-height: 1.5; }
 :is(.jl-output, .jl-term) .g { color: var(--term-green); }
 :is(.jl-output, .jl-term) .m { color: var(--text-color-secondary); }
 
-/* The home page's terminal window, dark in both themes */
-.jl-term { --term-red: #ff7b72; --term-yellow: #e3b341; --term-blue: #79c0ff; --term-green: #56d364; margin-block: 1.25rem; overflow: hidden; border: 1px solid #ffffff1a; border-radius: var(--form-input-border-radius); background: #0d1117; color: #e6edf3; box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.35); }
-.jl-term-bar { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid #ffffff14; }
-.jl-term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #ffffff26; }
+/* The home page's terminal window, in the page's own colors */
+.jl-term { margin-block: 1.25rem; overflow: hidden; border: var(--jenkins-border); border-radius: var(--form-input-border-radius); background: var(--card-background); color: var(--text-color); box-shadow: 0 6px 20px -14px rgb(0 0 0 / 0.25); }
+.jl-term-bar { display: flex; gap: 6px; padding: 10px 12px; border-bottom: var(--jenkins-border); background: var(--header-background); }
+.jl-term-bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--jenkins-border-color); }
 .sumi-prose .jl-term pre { margin: 0; padding: 0.875rem 1rem 1rem; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: 0.78rem; line-height: 1.55; }
-.jl-term .m { color: #7d8590; }
 
 .jl-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin-top: 1.25rem; }
 .sumi-prose a.jl-card { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.875rem 1rem; border: var(--jenkins-border); border-radius: var(--form-input-border-radius); color: var(--text-color); text-decoration: none; transition: background var(--standard-transition); }
