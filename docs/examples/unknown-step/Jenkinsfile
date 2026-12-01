@@ -1,0 +1,12 @@
+pipeline {
+    agent any
+    stages {
+        stage('Test') {
+            steps {
+                sh './gradlew test'
+                junit testResultz: 'build/test-results/*.xml'
+                publishCoverage adapters: []
+            }
+        }
+    }
+}

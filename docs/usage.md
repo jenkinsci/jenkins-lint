@@ -1,4 +1,4 @@
-# Usage
+# Checking a repository
 
 ## Offline, and Jenkins when you ask
 
@@ -26,7 +26,7 @@ Jenkins sets it in every build, and a lint step in a job should not start
 calling the controller by itself. A bare `--remote` uses `JENKINS_URL` as the
 URL, and `JENKINS_USER` / `JENKINS_TOKEN` give the credentials.
 
-## CLI
+## Running it
 
 ```bash
 pip install jenkins-lint
@@ -82,8 +82,8 @@ A directory with no files to check is not an error. `--verbose` says so.
 
 The exit code is `0` when every file passes: Jenkins would accept it and it
 has no security finding. It is `1` when any file has an error, a finding, or
-could not be checked. See [the exit codes of the security checks](rules/README.md#exit-codes)
-for `--fix`, `--diff` and `--output-format sarif`.
+could not be checked. See [Exit codes](cli.md#exit-codes) for `--fix`, `--diff` and
+`--output-format sarif`.
 
 ## Security checks
 
@@ -117,115 +117,45 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
 
 `jenkins-lint check` is the same command.
 
-[script-injection](rules/script-injection.md) finds pull request
-titles, branch names, webhook payloads and build parameters that Groovy
-interpolates into shell steps, where anyone who opens a pull request or
-starts the build can run commands.
-[secret-interpolation](rules/secret-interpolation.md) finds secrets
-that Groovy interpolates into shell steps.
-[controller-execution](rules/controller-execution.md) finds `agent` and
-`node` blocks that run their steps on the Jenkins controller.
-[unpinned-library](rules/unpinned-library.md) finds shared libraries
-loaded from a branch instead of a tag or commit.
-[unpinned-image](rules/unpinned-image.md) finds container images
-without a tag or with `latest`.
-[unrestricted-input](rules/unrestricted-input.md) finds `input` steps
-without a `submitter`, which any user may approve, with `--persona pedantic`. `--persona`,
-`--min-severity` and `--min-confidence` choose what to see, a
-`// jenkins-lint: ignore[rule]` comment turns off one finding,
-`--ignore RULE` turns off a rule everywhere,
-`--fix --unsafe-fixes` rewrites the scripts it can fix, for you to review, and
-`--output-format sarif` writes a report for GitHub code scanning. See
-[Security rules](rules/README.md) for all of it.
-
-## Adopting on an existing repository
-
-A repository with many findings can start with a baseline: the findings it
-has today are written to `.jenkins-lint-baseline.json`, and only new ones fail.
-
-```bash
-jenkins-lint --write-baseline .
-git add .jenkins-lint-baseline.json
-```
-
-<!-- example: baseline -->
-```console
-$ jenkins-lint .
-high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_TITLE" ...'.
-  --> Jenkinsfile:12:40
-   |
-12 |                     sh "echo Deploying ${env.CHANGE_TITLE}"
-   |                                        ^^^^^^^^^^^^^^^^^^^
-   |
-   = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
-
-1 finding (1 high), 2 in the baseline
-No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
-```
-
-- A finding is known by its file, its rule and the code it is about, such as
-  `${env.CHANGE_BRANCH}`, so it still matches when code moves. A new finding
-  in a file of the baseline fails, unless it is the same code again.
-- Errors are never in the baseline: a file Jenkins would reject always fails.
-- When findings are fixed, jenkins-lint says so. `--prune-baseline` removes
-  them and adds nothing, so new findings still fail: use it from then on, and
-  `--write-baseline` only to start. Both keep the entries of the files they
-  did not check.
-- jenkins-lint reads `.jenkins-lint-baseline.json` from the current
-  directory or a parent, up to the root of the Git repository.
-  `--baseline FILE` reads another file, and `--no-baseline` shows every finding.
-- In SARIF, findings in the baseline are marked as suppressed. The JSON and
-  `github` outputs leave them out.
+- The [security rules](rules/README.md) say what each finding means and how
+  to fix it. [`--fix`](fixing.md) rewrites what it can.
+- `--persona`, `--min-severity` and `--min-confidence` choose what to see, and
+  `// jenkins-lint: ignore[rule]` or `--ignore RULE` turn findings off: see
+  [Choosing what to see](rules/README.md#choosing-what-to-see).
+- A repository with many findings can start with a [baseline](baseline.md).
 
 ## Filtering files
 
-Use `--include` (whitelist) and `--skip` (blacklist) to control which files are validated:
+`--include` checks only the files that match one of its globs, and `--skip`
+leaves out the files that match its glob:
 
 ```bash
-# Only validate Jenkinsfiles
+# Only Jenkinsfiles
 jenkins-lint --include 'Jenkinsfile*' Jenkinsfile src/Utils.groovy
 
-# Exclude shared-library helper classes
+# Not the shared library
 jenkins-lint --skip '*/src/*.groovy' --skip 'vars/*.groovy' Jenkinsfile src/Utils.groovy
 ```
 
-These work in every mode and in pre-commit too (with either hook id):
+They work in every mode, and in the pre-commit hook:
 
-**Exclude non-pipeline Groovy files (shared library helpers):**
+Leave out the shared library:
 
 ```yaml
 - id: jenkins-lint
   args: ["--skip=*/src/*.groovy", "--skip=vars/*.groovy"]
 ```
 
-**Only validate files matching specific patterns:**
+Check only some files:
 
 ```yaml
 - id: jenkins-lint
   args: ["--include=Jenkinsfile*", "--include=pipelines/*.groovy"]
 ```
 
-You can also combine both — `--include` narrows first, then `--skip` removes from that set:
+With both, `--include` picks the files first, and `--skip` leaves out some of them:
 
 ```yaml
 - id: jenkins-lint
   args: ["--include=Jenkinsfile*", "--skip=*/src/*.groovy"]
 ```
-
-## Parallel validation
-
-Files are validated 8 at a time over reused (keep-alive) connections, so a
-repository with many pipelines no longer pays one full round trip and TLS
-handshake per file. Results are still printed in the order the files were given.
-
-Use `--jobs` / `-j` to change how many requests are in flight at once — for
-example to go easier on a shared Jenkins controller:
-
-```yaml
-- id: jenkins-lint
-  args: ["--jobs=4"]  # use --jobs=1 to validate one file at a time
-```
-
-The hook runs as a single process (`require_serial: true`), so `--jobs` is the
-total load it puts on Jenkins. Overriding `require_serial: false` in your
-config would multiply that by the number of CPUs pre-commit uses.

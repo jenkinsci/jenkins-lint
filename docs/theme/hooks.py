@@ -15,13 +15,23 @@ FIXES = {"✅": "a safe fix", "⚠": "an unsafe fix", "❌": "no fix"}
 TASKS = {
     "Overview": "list",
     "Install": "download",
-    "Usage": "terminal",
+    "Tutorial": "play",
+    "Checking a repository": "terminal",
+    "Checking steps offline": "plugins",
+    "Fixing findings": "hammer",
+    "Adopting with a baseline": "fingerprint",
+    "Checking with your Jenkins": "server",
     "Pre-commit hook": "code-working",
-    "Configuration": "settings",
-    "Security": "lock-closed",
-    "How it works": "help-circle",
+    "CI systems": "build",
     "Security rules": "shield-warning",
+    "Errors and warnings": "alert-circle-outline",
+    "CLI": "parameters",
+    "How it works": "help-circle",
+    "Migrating to 2.0": "swap",
+    "Changelog": "tag",
 }
+# Pages that moved, and where they are now.
+MOVED = {"configuration/": "remote/", "security/": "remote/"}
 # Sumi wraps each table in a scrolling frame, which is kept for the new table.
 TABLE = re.compile(
     r'(?:<div class="sumi-table[^"]*">\s*)?<table>.*?</table>(?:\s*</div>)?', re.DOTALL
@@ -38,7 +48,7 @@ LEVEL = re.compile(
 )
 CODE = re.compile(r"`([^`]+)`")
 SIDEBAR = re.compile(r'<aside class="sumi-sidebar.*?</aside>', re.DOTALL)
-NAV_LINK = re.compile(r"(<a\b[^>]*>)([^<]+)(</a>)")
+NAV_LINK = re.compile(r"(<a\b[^>]*>)([^<]+)((?:<svg\b.*?</svg>)?</a>)", re.DOTALL)
 H1 = re.compile(r"(<h1 [^>]*>)")
 TITLE = re.compile(r"<title>.*?</title>", re.DOTALL)
 
@@ -224,6 +234,20 @@ def on_page_content(html, page, config, files):
         html = TABLE.sub(lambda m: properties(config.docs_dir, rule), html, count=1)
         return H1.sub(lambda m: m.group(1) + symbol(STATUS[worst]), html, count=1)
     return html
+
+
+def on_post_build(config):
+    for old, new in MOVED.items():
+        page = Path(config.site_dir) / old / "index.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        url = f"../{new}"
+        page.write_text(
+            f'<!doctype html><meta charset="utf-8"><title>Moved</title>'
+            f'<meta http-equiv="refresh" content="0; url={url}">'
+            f'<link rel="canonical" href="{config.site_url}{new}">'
+            f'<a href="{url}">Moved here</a>',
+            encoding="utf-8",
+        )
 
 
 # Sumi's browser bar colors, set to the Jenkins header's.

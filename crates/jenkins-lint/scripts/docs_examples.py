@@ -2,7 +2,7 @@
 """Keep the jenkins-lint output in the docs the same as the real output.
 
 A console block after `<!-- example: NAME -->` is the output of its `$ `
-commands, run in a copy of docs/examples/NAME. This script runs them and
+commands, run in a copy of docs/examples/NAME, or in an empty directory. This script runs them and
 writes their output into the block, or with --check fails if it differs.
 
 Usage:
@@ -34,7 +34,10 @@ def run(binary: Path, name: str, block: str) -> str:
     out = []
     with tempfile.TemporaryDirectory() as tmp:
         cwd = Path(tmp) / name
-        shutil.copytree(EXAMPLES / name, cwd)
+        if (EXAMPLES / name).is_dir():
+            shutil.copytree(EXAMPLES / name, cwd)
+        else:
+            cwd.mkdir()
         for command in commands:
             args = shlex.split(command)
             assert args[0] == "jenkins-lint", f"{name}: {command}"
@@ -48,7 +51,9 @@ def run(binary: Path, name: str, block: str) -> str:
                 encoding="utf-8",
                 check=False,
             )
-            output = result.stdout.rstrip()
+            output = "\n".join(
+                line.rstrip() for line in result.stdout.rstrip().splitlines()
+            )
             out.append(f"$ {command}\n{output}\n" if output else f"$ {command}\n")
     return "".join(out)
 

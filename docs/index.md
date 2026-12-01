@@ -44,9 +44,9 @@ No fixes available (2 hidden fixes can be enabled with the `--unsafe-fixes` opti
   against your `plugins.txt` or your Jenkins's steps, still offline.
 - **Fixes, the ruff way.** `--fix`, `--unsafe-fixes` and `--diff`, with every
   fix marked safe or unsafe.
-- **Fits where you lint.** [pre-commit](pre-commit.md), GitHub code scanning
-  and annotations, Jenkins Warnings NG, [Docker](install.md#docker), and a
-  [baseline](usage.md#adopting-on-an-existing-repository) for repositories with history.
+- **Fits where you lint.** [pre-commit](pre-commit.md), [GitHub code scanning
+  and annotations, Jenkins Warnings NG](ci.md), [Docker](install.md#docker), and a
+  [baseline](baseline.md) for repositories with history.
 
 ## Get started
 
@@ -56,9 +56,9 @@ jenkins-lint .                # every Jenkinsfile and shared library file here
 ```
 
 <div class="jl-cards" markdown="0">
-<a class="jl-card" href="install/"><b>Install</b><span>pip, uv, a static binary or the Docker image.</span></a>
-<a class="jl-card" href="usage/"><b>Usage</b><span>Directories, exit codes, output formats and the baseline.</span></a>
-<a class="jl-card" href="pre-commit/"><b>Pre-commit and CI</b><span>The hook, GitHub Actions annotations and code scanning.</span></a>
+<a class="jl-card" href="tutorial/"><b>Tutorial</b><span>From install to a check on every commit, in five minutes.</span></a>
+<a class="jl-card" href="usage/"><b>Checking a repository</b><span>Directories, filters, exit codes and the baseline.</span></a>
+<a class="jl-card" href="ci/"><b>Pre-commit and CI</b><span>The hook, GitHub Actions, GitLab CI and Jenkins.</span></a>
 <a class="jl-card" href="rules/"><b>Security rules</b><span>What each rule finds, why it matters, how to fix it.</span></a>
 </div>
 

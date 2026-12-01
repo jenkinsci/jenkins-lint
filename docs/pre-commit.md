@@ -1,4 +1,4 @@
-# Pre-commit Hook
+# Pre-commit hook
 
 Add the hook to your `.pre-commit-config.yaml` and install. Once configured,
 every commit that touches a Jenkinsfile is automatically validated.
@@ -65,13 +65,7 @@ for those.
 ```
 
 With `--remote`, the files that pass offline are also sent to your Jenkins.
-It reads the server and credentials from the environment:
-
-```bash
-export JENKINS_URL=https://jenkins.example.com
-export JENKINS_USER=your-username
-export JENKINS_TOKEN=your-api-token
-```
+See [Checking with your Jenkins](remote.md) for the server and credentials.
 
 ## What happens on commit
 
@@ -105,19 +99,10 @@ Fix the error and re-commit.
 
 ## Security checks
 
-The `jenkins-lint` hook runs the [security checks](usage.md#security-checks)
-too.
+The `jenkins-lint` hook runs the [security rules](rules/README.md) too.
 
 ## Adopting on an existing repository
 
-If the repository already has findings, write a
-[baseline](usage.md#adopting-on-an-existing-repository) once and commit it:
-
-```bash
-jenkins-lint --write-baseline .
-git add .jenkins-lint-baseline.json
-```
-
-The hook reads it with no change to `.pre-commit-config.yaml`: the findings in
-it pass, and a commit that adds a new one fails. After fixing some, run
-`jenkins-lint --prune-baseline .` to remove them from the file.
+A [baseline](baseline.md) lets the hook pass the findings a repository
+already has, and fail on new ones. The hook reads it with no change to
+`.pre-commit-config.yaml`.
