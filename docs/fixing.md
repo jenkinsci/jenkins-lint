@@ -38,7 +38,6 @@ $ jenkins-lint --diff --unsafe-fixes Jenkinsfile
 $ jenkins-lint --fix --unsafe-fixes --show-fixes --output-format concise .
 Jenkinsfile:6:34: fixed: script-injection: CHANGE_BRANCH is the name of the pull request's branch, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_BRANCH" ...'.
 Jenkinsfile:8:45: fixed: secret-interpolation: TOKEN is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
-✓ Jenkinsfile: Valid
 Found 2 findings (2 fixed, 0 remaining).
 ```
 
