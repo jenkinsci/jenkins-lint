@@ -81,7 +81,8 @@ curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
   "$JENKINS_URL/scriptText" -o jenkins-steps.json
 ```
 
-jenkins-lint itself never connects to the controller: only the export does.
+With `--steps`, jenkins-lint never connects to the controller: only the
+export does.
 
 ## What is checked
 
