@@ -18,6 +18,7 @@ theme:
   custom_dir: docs/theme
   logo: assets/jenkins-lint.svg
   favicon: assets/jenkins-lint.svg
+  social_image: assets/social.png
   navigation_tabs: false
   hide: [breadcrumbs, actions]
   credit: false
@@ -34,7 +35,7 @@ plugins:
   - sumi
 
 nav:
-  - Dashboard: index.md
+  - Overview: index.md
   - Install: install.md
   - Usage: usage.md
   - Checking steps offline: steps.md

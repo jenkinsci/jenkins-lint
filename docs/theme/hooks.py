@@ -13,7 +13,7 @@ SYMBOLS = Path(__file__).parent / "symbols"
 STATUS = {"high": "status-red", "medium": "status-yellow", "low": "status-nobuilt"}
 FIXES = {"✅": "a safe fix", "⚠": "an unsafe fix", "❌": "no fix"}
 TASKS = {
-    "Dashboard": "list",
+    "Overview": "list",
     "Install": "download",
     "Usage": "terminal",
     "Pre-commit hook": "code-working",
@@ -111,8 +111,109 @@ def properties(docs_dir: str, rule: str) -> str:
     return f'<div class="sumi-table"><table class="jl-properties"><tbody>{"".join(rows)}</tbody></table></div>'
 
 
+# Console blocks with jenkins-lint output get the colors of the terminal.
+BLOCK = re.compile(
+    r'<div class="highlight"><pre><span></span><code>(.*?)</code></pre></div>',
+    re.DOTALL,
+)
+TAG = re.compile(r"<[^>]+>")
+DIAG = re.compile(r"^(error|warning|high|medium|low|note)(\[[\w-]+\])?: (.*)$")
+CONCISE = re.compile(
+    r"^(\[\*\] )?(\S+:\d+:\d+: )(fixed|error|warning|high|medium|low)(: .*)$"
+)
+ARROW = re.compile(r"^(\s*)(-->)( .*)$")
+GUTTER = re.compile(r"^(\s*\d*\s*\|)(.*)$")
+MARK = re.compile(r"^(\s*)(\^+|-+)(.*)$")
+HELP = re.compile(r"^(\s*)(= )(help)(: .*)$")
+HOOK = re.compile(r"^(jenkins-lint\.+)(Passed|Failed)$")
+COLOR = {
+    "error": "r",
+    "high": "r",
+    "warning": "y",
+    "medium": "y",
+    "low": "u",
+    "note": "u",
+    "fixed": "g",
+}
+
+
+def e(text):
+    return escape.escape(text, quote=False)
+
+
+def span(cls, text):
+    return (
+        f'<span class="{cls}">{escape.escape(text, quote=False)}</span>' if text else ""
+    )
+
+
+def colorize(text):
+    lines, level, diff = [], "r", "\n@@ " in text or text.startswith("@@ ")
+    for line in text.split("\n"):
+        if m := DIAG.match(line):
+            level = COLOR[m[1]]
+            out = f'<span class="jl-msg">{span("b " + level, m[1] + (m[2] or ""))}{span("b", ": " + m[3])}</span>'
+        elif m := CONCISE.match(line):
+            out = e(m[1] or "") + e(m[2]) + span("b " + COLOR[m[3]], m[3]) + e(m[4])
+            out = f'<span class="jl-msg">{out}</span>'
+        elif line.startswith("$ "):
+            out = span("m", "$ ") + span("b", line[2:])
+        elif m := ARROW.match(line):
+            out = e(m[1]) + span("b u", m[2]) + e(m[3])
+        elif m := HELP.match(line):
+            out = e(m[1]) + span("b u", m[2]) + span("b", m[3]) + e(m[4])
+        elif m := GUTTER.match(line):
+            out, rest = span("b u", m[1]), m[2]
+            mark = MARK.match(rest) if not any(c.isdigit() for c in m[1]) else None
+            if mark:
+                cls = "b " + (level if mark[2][0] == "^" else "u")
+                out += e(mark[1]) + span(cls, mark[2] + mark[3])
+            else:
+                out += e(rest)
+        elif m := HOOK.match(line):
+            out = e(m[1]) + span("b " + ("g" if m[2] == "Passed" else "r"), m[2])
+        elif diff and line[:1] in "+-@" and line:
+            cls = (
+                "b"
+                if line[:4] in ("+++ ", "--- ")
+                else {"+": "g", "-": "r", "@": "u"}[line[0]]
+            )
+            out = span(cls, line)
+        else:
+            out = e(line)
+        # A message is a block of its own, so it takes no line break.
+        lines.append(out if out.startswith('<span class="jl-msg">') else out + "\n")
+    return "".join(lines).rstrip("\n")
+
+
+def is_output(text):
+    return any(
+        DIAG.match(line)
+        or CONCISE.match(line)
+        or HOOK.match(line)
+        or line.startswith("$ jenkins-lint")
+        for line in text.split("\n")
+    )
+
+
+def terminal(html, window=False):
+    def render(m):
+        nonlocal window
+        text = escape.unescape(TAG.sub("", m.group(1)))
+        if not is_output(text):
+            return m.group(0)
+        code = f"<pre><code>{colorize(text)}</code></pre>"
+        if window:
+            window = False
+            return f'<div class="jl-term"><div class="jl-term-bar"><i></i><i></i><i></i></div>{code}</div>'
+        return f'<div class="highlight jl-output">{code}</div>'
+
+    return BLOCK.sub(render, html)
+
+
 def on_page_content(html, page, config, files):
     path = page.file.src_uri
+    html = terminal(html, window=path == "index.md")
     if path == "index.md":
         return html.replace("<!-- rules -->", rule_table(config.docs_dir, "rules/"))
     if path == "rules/README.md":
@@ -125,7 +226,14 @@ def on_page_content(html, page, config, files):
     return html
 
 
+# Sumi's browser bar colors, set to the Jenkins header's.
+THEME_COLORS = {'content="#f8f7f4"': 'content="#fafafb"', "'#141413'": "'#11141a'"}
+
+
 def on_post_page(output, page, config):
+    for old, new in THEME_COLORS.items():
+        output = output.replace(old, new, 1)
+
     def task(link):
         opening, text, closing = link.groups()
         name = TASKS.get(text.strip())

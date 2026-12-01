@@ -171,3 +171,34 @@ body { font-feature-settings: normal; font-size: 16px; line-height: 1.5; }
   .jl-optional { display: none; }
   .sumi-prose div.sumi-table tbody :is(td, th), .sumi-prose div.sumi-table thead th { padding-left: 0.75rem; }
 }
+
+/* Home: tagline and badges */
+.sumi-prose .jl-tagline { margin: 0 0 0.75rem; font-size: 1.375rem; line-height: 1.35; font-weight: 450; letter-spacing: -0.01em; text-wrap: balance; }
+.sumi-prose .jl-badges { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0 0 1.25rem; }
+.jl-badges img { display: block; height: 20px; }
+.sumi-prose .jl-badges a { line-height: 0; }
+
+/* jenkins-lint output, in the colors of the terminal: messages wrap, code does not */
+:root { --term-red: oklch(from var(--red) 52% c h); --term-yellow: oklch(from var(--orange) 55% c h); --term-blue: var(--blue); --term-green: oklch(from var(--green) 50% c h); }
+[data-theme="dark"] { --term-red: var(--red); --term-yellow: var(--orange); --term-blue: var(--accent-color); --term-green: var(--green); }
+.jl-output pre, .jl-term pre { white-space: pre; overflow-x: auto; }
+.jl-msg { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+:is(.jl-output, .jl-term) .b { font-weight: 700; }
+:is(.jl-output, .jl-term) .r { color: var(--term-red); }
+:is(.jl-output, .jl-term) .y { color: var(--term-yellow); }
+:is(.jl-output, .jl-term) .u { color: var(--term-blue); }
+:is(.jl-output, .jl-term) .g { color: var(--term-green); }
+:is(.jl-output, .jl-term) .m { color: var(--text-color-secondary); }
+
+/* The home page's terminal window, dark in both themes */
+.jl-term { --term-red: #ff7b72; --term-yellow: #e3b341; --term-blue: #79c0ff; --term-green: #56d364; margin-block: 1.25rem; overflow: hidden; border: 1px solid #ffffff1a; border-radius: var(--form-input-border-radius); background: #0d1117; color: #e6edf3; box-shadow: 0 8px 24px -12px rgb(0 0 0 / 0.35); }
+.jl-term-bar { display: flex; gap: 6px; padding: 10px 12px; border-bottom: 1px solid #ffffff14; }
+.jl-term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #ffffff26; }
+.sumi-prose .jl-term pre { margin: 0; padding: 0.875rem 1rem 1rem; border: 0; border-radius: 0; background: transparent; color: inherit; font-size: 0.78rem; line-height: 1.55; }
+.jl-term .m { color: #7d8590; }
+
+.jl-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin-top: 1.25rem; }
+.sumi-prose a.jl-card { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.875rem 1rem; border: var(--jenkins-border); border-radius: var(--form-input-border-radius); color: var(--text-color); text-decoration: none; transition: background var(--standard-transition); }
+.sumi-prose a.jl-card:hover { background: var(--item-background--hover); text-decoration: none; }
+.jl-card span { color: var(--text-color-secondary); font-size: 0.875rem; font-weight: 400; }
+@media (max-width: 640px) { .jl-cards { grid-template-columns: 1fr; } .sumi-prose .jl-term pre { font-size: 0.7rem; } }

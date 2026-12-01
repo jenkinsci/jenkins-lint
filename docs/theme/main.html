@@ -2,6 +2,7 @@
 
 {% block header %}
 {{ super() }}
+{%- if not (page and page.is_homepage) %}
 <nav class="jl-breadcrumbs" aria-label="Breadcrumb">
   <ol>
     {%- if page and page.is_homepage %}
@@ -19,4 +20,5 @@
     {%- endif %}
   </ol>
 </nav>
+{%- endif %}
 {% endblock %}
