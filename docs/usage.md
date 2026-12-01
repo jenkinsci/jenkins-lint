@@ -9,15 +9,17 @@ structure, in milliseconds, with nothing but `pip install jenkins-lint`.
 the plugins it has installed: step names and parameters, plugin agent types
 and tools. Files with an offline error are reported without a request.
 
-| | Offline (default) | `--remote URL` |
-|---|---|---|
-| Needs | nothing else | a Jenkins server, and credentials if it asks for them |
-| Speed | milliseconds | a network round trip per file |
-| Groovy syntax and Declarative structure | ✓ | ✓ |
-| Step names and parameters, plugin agent types, tools | — | ✓ |
-
 [`--plugins` and `--steps`](steps.md) check step names and parameters offline
 too, against your `plugins.txt` or a file exported from your Jenkins once.
+
+| | Offline (default) | `--plugins FILE` | `--steps FILE` | `--remote URL` |
+|---|---|---|---|---|
+| Needs | nothing else | your `plugins.txt` | a file exported once | a Jenkins server, and credentials if it asks for them |
+| Speed | milliseconds | milliseconds | milliseconds | a network round trip per file |
+| Groovy syntax and Declarative structure | ✓ | ✓ | ✓ | ✓ |
+| Security rules | ✓ | ✓ | ✓ | ✓ |
+| Step names and parameters | — | ✓ warnings | ✓ | ✓ |
+| Plugin agent types and tools | — | — | — | ✓ |
 
 Only `--remote` turns remote checking on. `JENKINS_URL` alone never does:
 Jenkins sets it in every build, and a lint step in a job should not start

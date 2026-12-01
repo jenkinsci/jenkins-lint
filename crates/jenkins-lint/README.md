@@ -3,7 +3,8 @@
 Catch Jenkinsfile mistakes before they break your CI, without a Jenkins
 controller: no server, no Docker, no JVM. One small binary checks Groovy
 syntax, Declarative Pipeline structure and security, and reports errors with
-the same wording as Jenkins's own validator. `--remote` also validates the
+the same wording as Jenkins's own validator. `--plugins` and `--steps` check
+step names and parameters offline too, and `--remote` also validates the
 files with your Jenkins, which knows its plugins.
 
 ![demo](https://raw.githubusercontent.com/jenkinsci/jenkins-lint/main/docs/assets/demo.gif)
@@ -82,11 +83,23 @@ but there was no Declarative structure to check.
   are blocked in Declarative (`stage`, `properties`, mixed `parallel`);
   `pipeline {}` inside the block of another step (`node { pipeline { } }`).
 
+## Steps and plugins
+
+Which steps a Jenkinsfile can call, and with which parameters, depends on the
+plugins of your Jenkins. These check them offline:
+
+- `--plugins plugins.txt`: against the latest version of the plugins in your
+  `plugins.txt`, from a step catalog in jenkins-lint. Every problem is a
+  warning.
+- `--steps jenkins-steps.json`: against a file exported once from your
+  Jenkins. Exact, so a parameter Jenkins would reject is an error.
+
+See [Checking steps offline](https://jenkinsci.github.io/jenkins-lint/steps/).
+
 ## What it cannot check
 
-Anything that depends on the plugins installed on a controller:
+Anything else that depends on the controller:
 
-- whether a step exists and takes the given parameters,
 - agent types added by plugins (reported as a warning, not an error),
 - tool installations configured on the controller,
 - script-security sandbox rules.
