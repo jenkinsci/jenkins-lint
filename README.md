@@ -98,7 +98,7 @@ high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, 
 - run: pipx run jenkins-lint --output-format github .
 ```
 
-Or `--output-format sarif` for [code scanning](https://jenkinsci.github.io/jenkins-lint/rules/#output).
+Or `--output-format sarif` for [code scanning](https://jenkinsci.github.io/jenkins-lint/ci/#github-actions).
 
 **Jenkins**, in the pipeline itself:
 
@@ -129,10 +129,12 @@ checks them against the latest version of the plugins in your `plugins.txt`,
 
 ## Learn more
 
-[Usage](https://jenkinsci.github.io/jenkins-lint/usage/) ·
-[Configuration](https://jenkinsci.github.io/jenkins-lint/configuration/) ·
+[Tutorial](https://jenkinsci.github.io/jenkins-lint/tutorial/) ·
+[CLI](https://jenkinsci.github.io/jenkins-lint/cli/) ·
+[Checking with your Jenkins](https://jenkinsci.github.io/jenkins-lint/remote/) ·
 [How it works](https://jenkinsci.github.io/jenkins-lint/how-it-works/) ·
 [Migrating from jenkinsfilelint](https://jenkinsci.github.io/jenkins-lint/migrating/) ·
+[Changelog](https://github.com/jenkinsci/jenkins-lint/releases) ·
 [Contributing](CONTRIBUTING.md)
 
 jenkins-lint is MIT licensed, and was `jenkinsfilelint` before 2.0.

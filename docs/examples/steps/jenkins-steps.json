@@ -1,0 +1,15 @@
+{
+  "format": "jenkins-lint-steps",
+  "version": 1,
+  "steps": [
+    { "name": "sh", "params": { "script": { "type": "string", "required": true } } },
+    {
+      "name": "junit",
+      "plugin": "junit",
+      "params": {
+        "testResults": { "type": "string", "required": true },
+        "allowEmptyResults": { "type": "boolean" }
+      }
+    }
+  ]
+}

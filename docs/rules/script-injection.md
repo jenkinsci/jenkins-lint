@@ -9,6 +9,16 @@ runs in a shell.
 |---|---|---|
 | high: pull requests, webhooks; medium: build parameters | high | regular |
 
+<!-- before -->
+```groovy
+sh "git checkout ${env.CHANGE_BRANCH}"
+```
+
+<!-- after -->
+```groovy
+sh 'git checkout "$CHANGE_BRANCH"'
+```
+
 ## What it finds
 
 ```groovy

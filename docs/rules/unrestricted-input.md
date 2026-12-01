@@ -7,6 +7,16 @@ reach the build can approve it.
 |---|---|---|
 | medium | high | pedantic |
 
+<!-- before -->
+```groovy
+input 'Deploy to production?'
+```
+
+<!-- after -->
+```groovy
+input message: 'Deploy to production?', submitter: 'release-managers'
+```
+
 ## What it finds
 
 ```groovy

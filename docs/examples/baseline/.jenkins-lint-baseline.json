@@ -1,0 +1,4 @@
+{"version": 1, "findings": [
+  {"file":"Jenkinsfile","rule":"script-injection","code":"${branch}","count":1},
+  {"file":"Jenkinsfile","rule":"secret-interpolation","code":"${PASS}","count":1}
+]}

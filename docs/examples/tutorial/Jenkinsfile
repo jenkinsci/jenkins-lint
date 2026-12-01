@@ -1,0 +1,18 @@
+pipeline {
+    agent {
+        docker { image 'node:latest' }
+    }
+    stages {
+        stage('Test') {
+            steps {
+                sh 'npm ci && npm test'
+            }
+        }
+        stage('Preview') {
+            when { changeRequest() }
+            steps {
+                sh "./deploy-preview.sh ${env.CHANGE_BRANCH}"
+            }
+        }
+    }
+}

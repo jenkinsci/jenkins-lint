@@ -8,6 +8,16 @@ command line that Docker Pipeline runs in a shell.
 |---|---|---|
 | high | high | regular |
 
+<!-- before -->
+```groovy
+sh "curl -u ${USER}:${PASS} https://nexus.example.com"
+```
+
+<!-- after -->
+```groovy
+sh 'curl -u "$USER:$PASS" https://nexus.example.com'
+```
+
 ## What it finds
 
 ```groovy

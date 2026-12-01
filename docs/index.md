@@ -1,35 +1,69 @@
 # jenkins-lint
 
-Catch Jenkinsfile mistakes and security problems before they reach your CI.
+<div class="jl-hero" markdown="0">
+<p class="jl-tagline">A fast, offline linter for Jenkins. Pipelines, shared libraries, security.</p>
+<p class="jl-badges">
+<a href="https://pypi.org/project/jenkins-lint/"><img alt="PyPI" src="https://img.shields.io/pypi/v/jenkins-lint?color=0a7bbb"></a>
+<a href="https://github.com/jenkinsci/jenkins-lint/actions/workflows/main.yml"><img alt="CI" src="https://github.com/jenkinsci/jenkins-lint/actions/workflows/main.yml/badge.svg"></a>
+<a href="https://github.com/jenkinsci/jenkins-lint/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/jenkinsci/jenkins-lint?color=0a7bbb"></a>
+</p>
+</div>
 
-`jenkins-lint` checks Jenkinsfiles and shared library files offline, in
-milliseconds, with no Jenkins, Docker or JVM: Groovy syntax and Declarative
-Pipeline structure, with the wording of Jenkins's own validator, and security
-problems such as secrets and pull request titles interpolated into shell
-steps, with fixes. [`--plugins` and `--steps`](steps.md) check step names
-and parameters offline too, and `--remote` also validates the files with your
-Jenkins, which knows its plugins. It is one small binary, for pre-commit, CI and the
-command line.
+<!-- example: hero -->
+```console
+$ jenkins-lint Jenkinsfile
+high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_BRANCH" ...'.
+ --> Jenkinsfile:6:26
+  |
+6 |         sh "git checkout ${env.CHANGE_BRANCH}"
+  |                          ^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
 
-> [!NOTE]
-> Formerly `jenkinsfilelint`: see [Migrating to 2.0](migrating.md).
+high[secret-interpolation]: TOKEN is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+ --> Jenkinsfile:8:35
+  |
+8 |           sh "npm publish --token ${TOKEN}"
+  |                                   ^^^^^^^^
+  |
+  = help: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
 
-## Quick Start
-
-```bash
-pip install jenkins-lint
-jenkins-lint Jenkinsfile  # syntax, Declarative structure and security
-jenkins-lint .            # every Jenkinsfile and shared library file here
+2 findings (2 high)
+No fixes available (2 hidden fixes can be enabled with the `--unsafe-fixes` option).
 ```
 
-That works as is: files are checked offline, and `--remote` also checks them
-with your own Jenkins. Then add the pre-commit hook (see [Pre-commit hook](pre-commit.md)) or keep
-using the [CLI](usage.md#cli).
+- **Offline and fast.** One Rust binary, no Jenkins, JVM or Docker. It checks
+  17,470 real-world Jenkinsfiles, 3.8 million lines, in 13 seconds on one core.
+- **Speaks Jenkins.** Errors come in the words of Jenkins's own validator.
+  Compared with Jenkins on 17,373 public Jenkinsfiles, it missed 6 errors and
+  was stricter on 11 files
+  ([results](https://github.com/jenkinsci/jenkins-lint/tree/main/corpus#results)).
+- **Finds what Jenkins doesn't.** Secrets and pull request input are followed
+  through variables to the `sh` step that runs them. See the [rules](rules/README.md).
+- **Knows your plugins.** [Step names and parameters](steps.md) are checked
+  against your `plugins.txt` or your Jenkins's steps, still offline.
+- **Fixes, the ruff way.** `--fix`, `--unsafe-fixes` and `--diff`, with every
+  fix marked safe or unsafe.
+- **Fits where you lint.** [pre-commit](pre-commit.md), [GitHub code scanning
+  and annotations, Jenkins Warnings NG](ci.md), [Docker](install.md#docker), and a
+  [baseline](baseline.md) for repositories with history.
+
+## Get started
+
+```bash
+pip install jenkins-lint      # or: uv tool install jenkins-lint
+jenkins-lint .                # every Jenkinsfile and shared library file here
+```
+
+<div class="jl-cards" markdown="0">
+<a class="jl-card" href="tutorial/"><b>Tutorial</b><span>From install to a check on every commit, in five minutes.</span></a>
+<a class="jl-card" href="usage/"><b>Checking a repository</b><span>Directories, filters, exit codes and the baseline.</span></a>
+<a class="jl-card" href="ci/"><b>Pre-commit and CI</b><span>The hook, GitHub Actions, GitLab CI and Jenkins.</span></a>
+<a class="jl-card" href="rules/"><b>Security rules</b><span>What each rule finds, why it matters, how to fix it.</span></a>
+</div>
 
 ## Security rules
 
 <!-- rules -->
 
-## Demo
-
-![demo](assets/demo.gif)
+Formerly `jenkinsfilelint`: see [Migrating to 2.0](migrating.md).

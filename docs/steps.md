@@ -9,6 +9,7 @@ to the controller, against one of:
 - `--steps jenkins-steps.json`: the steps of your own Jenkins, exported once
   by an administrator. Exact, so a parameter Jenkins would reject fails.
 
+<!-- example: steps -->
 ```console
 $ jenkins-lint --steps jenkins-steps.json Jenkinsfile
 error[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "testResults"?
@@ -20,9 +21,16 @@ error[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "te
 
 ## From your plugins.txt
 
+<!-- example: steps -->
 ```console
 $ jenkins-lint --plugins plugins.txt Jenkinsfile
 warning[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "testResults"? (latest junit plugin)
+ --> Jenkinsfile:7:23
+  |
+7 |                 junit testResultz: 'build/test-results/*.xml'
+  |                       ^
+
+1 warning.
 ```
 
 jenkins-lint has a catalog of the steps of every plugin, from the

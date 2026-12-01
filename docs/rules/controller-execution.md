@@ -7,6 +7,16 @@ or a `node` block asks for the controller's label.
 |---|---|---|
 | high | high; medium when the label also accepts other nodes | regular |
 
+<!-- before -->
+```groovy
+agent { label 'built-in' }
+```
+
+<!-- after -->
+```groovy
+agent { label 'linux' }
+```
+
 ## What it finds
 
 ```groovy

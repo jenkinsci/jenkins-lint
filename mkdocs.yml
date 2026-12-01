@@ -10,6 +10,7 @@ copyright: >-
   <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
 exclude_docs: |
   requirements.txt
+  examples/
   theme/
   assets/demo/
 
@@ -18,6 +19,7 @@ theme:
   custom_dir: docs/theme
   logo: assets/jenkins-lint.svg
   favicon: assets/jenkins-lint.svg
+  social_image: assets/social.png
   navigation_tabs: false
   hide: [breadcrumbs, actions]
   credit: false
@@ -34,20 +36,31 @@ plugins:
   - sumi
 
 nav:
-  - Dashboard: index.md
-  - Install: install.md
-  - Usage: usage.md
-  - Checking steps offline: steps.md
-  - Pre-commit hook: pre-commit.md
-  - Configuration: configuration.md
-  - Security: security.md
-  - How it works: how-it-works.md
-  - Migrating to 2.0: migrating.md
-  - Security rules:
-      - rules/README.md
-      - script-injection: rules/script-injection.md
-      - secret-interpolation: rules/secret-interpolation.md
-      - controller-execution: rules/controller-execution.md
-      - unpinned-library: rules/unpinned-library.md
-      - unpinned-image: rules/unpinned-image.md
-      - unrestricted-input: rules/unrestricted-input.md
+  - Overview: index.md
+  - Get started:
+      - Install: install.md
+      - Tutorial: tutorial.md
+  - Guides:
+      - Checking a repository: usage.md
+      - Checking steps offline: steps.md
+      - Fixing findings: fixing.md
+      - Adopting with a baseline: baseline.md
+      - Checking with your Jenkins: remote.md
+  - Integrations:
+      - Pre-commit hook: pre-commit.md
+      - CI systems: ci.md
+  - Reference:
+      - Security rules:
+          - rules/README.md
+          - script-injection: rules/script-injection.md
+          - secret-interpolation: rules/secret-interpolation.md
+          - controller-execution: rules/controller-execution.md
+          - unpinned-library: rules/unpinned-library.md
+          - unpinned-image: rules/unpinned-image.md
+          - unrestricted-input: rules/unrestricted-input.md
+      - Errors and warnings: errors.md
+      - CLI: cli.md
+  - About:
+      - How it works: how-it-works.md
+      - Migrating to 2.0: migrating.md
+      - Changelog: https://github.com/jenkinsci/jenkins-lint/releases
