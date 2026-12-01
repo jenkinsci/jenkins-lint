@@ -4,9 +4,10 @@ Every `jenkins-lint` run also looks for ways a pipeline can be attacked or
 can leak secrets. It runs offline, without Jenkins, with the same parser as
 the syntax check, in the same run.
 
+<!-- example: security -->
 ```console
 $ jenkins-lint Jenkinsfile
-high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy puts it into branch and interpolates that into the sh script: ...
+high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy puts it into branch and interpolates that into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Pass branch in the environment instead: withEnv(["BRANCH=${branch}"]) { sh '... "$BRANCH" ...' }.
  --> Jenkinsfile:8:58
   |
 7 |                     def branch = "${env.CHANGE_BRANCH}"
@@ -16,15 +17,16 @@ high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, 
   |
   = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
 
-high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the sh script: ...
-  --> Jenkinsfile:12:40
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$PASS" ...', so that the shell reads it from the environment.
+  --> Jenkinsfile:11:40
    |
-12 |                     sh "curl -u deploy:${PASS} https://example.com"
+11 |                     sh "curl -u deploy:${PASS} https://example.com"
    |                                        ^^^^^^^
    |
    = help: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
 
 2 findings (2 high)
+No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
 ```
 
 Give it a directory to check a whole repository, `jenkins-lint .`. It picks
@@ -85,7 +87,18 @@ Several rules go in one comment, separated by commas:
 When a rule does not fit a repository at all, turn it off for every file with
 `--ignore`:
 
+<!-- example: ignore -->
 ```console
+$ jenkins-lint Jenkinsfile
+medium[unpinned-library]: shared is loaded from main, which looks like a branch: whoever can push to it changes what this pipeline runs, without sandbox limits if the library is trusted. Pin a tag or a commit SHA instead, as in @Library('shared@v1.4.0') _.
+ --> Jenkinsfile:1:10
+  |
+1 | @Library('shared@main') _
+  |          ^^^^^^^^^^^^^
+  |
+  = help: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-library/
+
+1 finding (1 medium)
 $ jenkins-lint --ignore unpinned-library Jenkinsfile
 ```
 
@@ -118,23 +131,28 @@ change and what they leave.
 
 `--diff` prints what the fixes would change, and changes nothing:
 
+<!-- example: fix -->
 ```console
 $ jenkins-lint --diff --unsafe-fixes Jenkinsfile
 --- Jenkinsfile
 +++ Jenkinsfile
-@@ -5,7 +5,7 @@
+@@ -3,9 +3,9 @@
+     stages {
          stage('Build') {
              steps {
 -                sh "git checkout ${env.CHANGE_BRANCH}"
 +                sh 'git checkout "$CHANGE_BRANCH"'
+                 withCredentials([string(credentialsId: 'npm', variable: 'TOKEN')]) {
+-                    sh "npm publish --token ${TOKEN}"
++                    sh 'npm publish --token "$TOKEN"'
+                 }
              }
          }
-     }
 $ jenkins-lint --fix --unsafe-fixes --show-fixes --output-format concise .
-Jenkinsfile:8:34: fixed: script-injection: CHANGE_BRANCH is the name of the pull request's branch, and Groovy interpolates it into the sh script: ...
-Jenkinsfile:12:41: high: secret-interpolation: TOKEN is a secret, and Groovy interpolates it into the sh script: ...
-  help: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
-Found 2 findings (1 fixed, 1 remaining).
+Jenkinsfile:6:34: fixed: script-injection: CHANGE_BRANCH is the name of the pull request's branch, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_BRANCH" ...'.
+Jenkinsfile:8:45: fixed: secret-interpolation: TOKEN is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+✓ Jenkinsfile: Valid
+Found 2 findings (2 fixed, 0 remaining).
 ```
 
 Without `--show-fixes`, `--fix` prints only the findings left and the

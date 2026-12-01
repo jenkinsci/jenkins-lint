@@ -9,6 +9,7 @@
 </p>
 </div>
 
+<!-- example: hero -->
 ```console
 $ jenkins-lint Jenkinsfile
 high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_BRANCH" ...'.

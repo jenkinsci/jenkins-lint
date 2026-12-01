@@ -24,8 +24,8 @@ toolchain. The hook checks offline with a small native engine that ships as a
 prebuilt wheel, and reports errors with the same wording as Jenkins's
 validator, at the line and column where they are:
 
-```bash
-git commit -m "Update Jenkinsfile"
+```console
+$ git commit -m "Update Jenkinsfile"
 jenkins-lint..........................................................Failed
 - hook id: jenkins-lint
 - exit code: 1
@@ -81,15 +81,15 @@ and `*.groovy`, in any case, and leaves out notes and copies such as
 
 A valid file passes silently:
 
-```bash
-git commit -m "Update Jenkinsfile"
+```console
+$ git commit -m "Update Jenkinsfile"
 jenkins-lint..........................................................Passed
 ```
 
 A syntax error blocks the commit with a clear message:
 
-```bash
-git commit -m "Update Jenkinsfile"
+```console
+$ git commit -m "Update Jenkinsfile"
 jenkins-lint..........................................................Failed
 - hook id: jenkins-lint
 - exit code: 1

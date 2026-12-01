@@ -37,6 +37,12 @@ jobs:
     - name: Install MkDocs and the theme
       run: pip install -r docs/requirements.txt
 
+    - name: Check the output in the docs
+      # The jenkins-lint of this commit, so that an output block cannot go stale.
+      run: |
+        cargo build --release --manifest-path crates/jenkins-lint/Cargo.toml
+        python3 crates/jenkins-lint/scripts/docs_examples.py --check
+
     - name: Build the site
       run: mkdocs build --strict
 

@@ -90,9 +90,10 @@ for `--fix`, `--diff` and `--output-format sarif`.
 Every run also checks Jenkinsfiles and shared library files for security
 problems, in the same pass:
 
+<!-- example: security -->
 ```console
 $ jenkins-lint Jenkinsfile
-high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy puts it into branch and interpolates that into the sh script: ...
+high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy puts it into branch and interpolates that into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Pass branch in the environment instead: withEnv(["BRANCH=${branch}"]) { sh '... "$BRANCH" ...' }.
  --> Jenkinsfile:8:58
   |
 7 |                     def branch = "${env.CHANGE_BRANCH}"
@@ -102,15 +103,16 @@ high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, 
   |
   = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
 
-high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the sh script: ...
-  --> Jenkinsfile:12:40
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$PASS" ...', so that the shell reads it from the environment.
+  --> Jenkinsfile:11:40
    |
-12 |                     sh "curl -u deploy:${PASS} https://example.com"
+11 |                     sh "curl -u deploy:${PASS} https://example.com"
    |                                        ^^^^^^^
    |
    = help: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
 
 2 findings (2 high)
+No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
 ```
 
 `jenkins-lint check` is the same command.
@@ -146,9 +148,19 @@ jenkins-lint --write-baseline .
 git add .jenkins-lint-baseline.json
 ```
 
+<!-- example: baseline -->
 ```console
 $ jenkins-lint .
-1 finding (1 high), 278 in the baseline
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_TITLE" ...'.
+  --> Jenkinsfile:12:40
+   |
+12 |                     sh "echo Deploying ${env.CHANGE_TITLE}"
+   |                                        ^^^^^^^^^^^^^^^^^^^
+   |
+   = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+
+1 finding (1 high), 2 in the baseline
+No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
 ```
 
 - A finding is known by its file, its rule and the code it is about, such as

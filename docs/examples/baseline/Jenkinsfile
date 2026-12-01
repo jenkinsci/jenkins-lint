@@ -1,0 +1,17 @@
+pipeline {
+    agent any
+    stages {
+        stage('Build') {
+            steps {
+                script {
+                    def branch = "${env.CHANGE_BRANCH}"
+                    sh "git fetch origin && git checkout ${branch}"
+                }
+                withCredentials([usernamePassword(credentialsId: 'deploy', usernameVariable: 'USER', passwordVariable: 'PASS')]) {
+                    sh "curl -u deploy:${PASS} https://example.com"
+                    sh "echo Deploying ${env.CHANGE_TITLE}"
+                }
+            }
+        }
+    }
+}
