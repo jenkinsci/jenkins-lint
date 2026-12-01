@@ -1,0 +1,63 @@
+name: Step catalog
+
+# Regenerates crates/jenkins-lint/catalog/steps.json, the step catalog of
+# --plugins, from the Pipeline Steps Reference and the update center, and
+# opens or updates a pull request when it changed.
+#
+# A pull request opened with GITHUB_TOKEN does not start other workflows, so
+# this one starts CI on the branch itself.
+
+on:
+  schedule:
+    - cron: '17 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: steps-catalog
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'jenkinsci/jenkins-lint'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      BRANCH: catalog/steps
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Regenerate the catalog
+        id: catalog
+        run: |
+          summary=$(python3 crates/jenkins-lint/scripts/steps_catalog.py)
+          echo "summary=$summary" >> "$GITHUB_OUTPUT"
+          git diff --stat
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUMMARY: ${{ steps.catalog.outputs.summary }}
+        run: |
+          if git diff --quiet; then
+            echo "The catalog is up to date."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git commit -am "Update the step catalog" -m "$SUMMARY"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+          open=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&state=open" --jq length)
+          if [ "$open" = 0 ]; then
+            gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Update the step catalog" -f head="$BRANCH" -f base=main \
+              -f body="The weekly update of the step catalog of \`--plugins\`: $SUMMARY. Made by \`scripts/steps_catalog.py\`."
+          fi
+          gh workflow run main.yml --ref "$BRANCH"

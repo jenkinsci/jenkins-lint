@@ -112,19 +112,20 @@ findings, and from then on only new ones fail.
 
 ## Offline, or with your Jenkins
 
-The offline check knows Groovy and Declarative Pipeline. Only your Jenkins
-knows its plugins: `--steps` checks step names and parameters against a file
-[exported from it](https://jenkinsci.github.io/jenkins-lint/steps/), still
-offline, and `--remote` sends the files that pass to it:
+The offline check knows Groovy and Declarative Pipeline. Step names and
+parameters depend on your plugins: [`--plugins`](https://jenkinsci.github.io/jenkins-lint/steps/)
+checks them against the latest version of the plugins in your `plugins.txt`,
+`--steps` against a file exported from your Jenkins, both offline, and
+`--remote` sends the files that pass to your Jenkins:
 
-| | Offline (default) | `--steps FILE` | `--remote` |
-|---|---|---|---|
-| Needs | nothing | a file exported once | a Jenkins server |
-| Speed | milliseconds | milliseconds | a round trip per file |
-| Groovy syntax, Declarative structure | ✓ | ✓ | ✓ |
-| Security rules | ✓ | ✓ | ✓ |
-| Step names and parameters | | ✓ | ✓ |
-| Plugin agent types and tools | | | ✓ |
+| | Offline (default) | `--plugins FILE` | `--steps FILE` | `--remote` |
+|---|---|---|---|---|
+| Needs | nothing | your `plugins.txt` | a file exported once | a Jenkins server |
+| Speed | milliseconds | milliseconds | milliseconds | a round trip per file |
+| Groovy syntax, Declarative structure | ✓ | ✓ | ✓ | ✓ |
+| Security rules | ✓ | ✓ | ✓ | ✓ |
+| Step names and parameters | | ✓ warnings | ✓ | ✓ |
+| Plugin agent types and tools | | | | ✓ |
 
 ## Learn more
 

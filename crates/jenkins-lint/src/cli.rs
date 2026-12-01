@@ -29,7 +29,7 @@ const NAME: &str = "jenkins-lint";
 
 /// Printed with --verbose when files are checked offline only.
 pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent \
-     checks are skipped. Pass --steps or --remote to also check them.";
+     checks are skipped. Pass --plugins, --steps or --remote to also check them.";
 
 #[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum Format {
@@ -102,6 +102,10 @@ struct Args {
     /// exported from your Jenkins. Can be given more than once
     #[arg(long, value_name = "FILE", help_heading = "Jenkins")]
     steps: Vec<PathBuf>,
+    /// Check step names and parameters offline against the latest version
+    /// of the plugins in this plugins.txt, and of the plugins they need
+    #[arg(long, value_name = "FILE", conflicts_with = "steps", help_heading = "Jenkins")]
+    plugins: Option<PathBuf>,
     /// Files to send to Jenkins at the same time
     #[arg(short, long, value_name = "N", default_value_t = 8, value_parser = clap::value_parser!(u16).range(1..), help_heading = "Jenkins")]
     jobs: u16,
@@ -308,9 +312,21 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
     if a.prune_baseline && baseline.as_ref().is_none_or(|p| !p.is_file()) {
         return Err(error(ErrorKind::ValueValidation, "--prune-baseline needs a baseline file"));
     }
-    let catalog = match a.steps.is_empty() {
-        true => None,
-        false => Some(Catalog::load(&a.steps).map_err(|e| error(ErrorKind::ValueValidation, &format!("--steps {e}")))?),
+    let catalog = match (&a.plugins, a.steps.is_empty()) {
+        (Some(path), _) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| error(ErrorKind::ValueValidation, &format!("--plugins {}: {e}", path.display())))?;
+            let (catalog, missing) = Catalog::bundled(&steps::plugin_names(&text));
+            if !missing.is_empty() {
+                eprintln!(
+                    "ℹ Not in the step catalog: {}. Their steps are not known, so unknown steps are not reported.",
+                    missing.join(", ")
+                );
+            }
+            Some(catalog)
+        }
+        (None, true) => None,
+        (None, false) => Some(Catalog::load(&a.steps).map_err(|e| error(ErrorKind::ValueValidation, &format!("--steps {e}")))?),
     };
     let mut ignore = a.ignore;
     ignore.dedup();
