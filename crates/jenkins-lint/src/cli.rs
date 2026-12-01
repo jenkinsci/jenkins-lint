@@ -532,6 +532,7 @@ pub fn run(o: Options) -> ExitCode {
     let mut fixable = [0usize; 2]; // safe, unsafe
     let mut passed = true;
     let mut known = 0;
+    let mut warnings = 0;
     let mut send: HashSet<&Path> = HashSet::new();
     let stdout = std::io::stdout();
     let full = o.format == Format::Full;
@@ -579,6 +580,7 @@ pub fn run(o: Options) -> ExitCode {
                 fixable[(fix.disposition == Disposition::Unsafe) as usize] += 1;
             }
         }
+        warnings += c.report.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();
         passed &= c.valid() && c.findings.is_empty();
         if !c.valid() {
             continue;
@@ -612,9 +614,17 @@ pub fn run(o: Options) -> ExitCode {
         } else {
             String::new()
         };
-        let _ = writeln!(out, "{total} finding{} ({}){more}", plural(total), parts.join(", "));
+        let _ = writeln!(
+            out,
+            "{}{total} finding{} ({}){more}",
+            warned(warnings),
+            plural(total),
+            parts.join(", ")
+        );
     } else if known > 0 && !o.write_baseline {
-        let _ = writeln!(out, "No new findings, {known} in the baseline");
+        let _ = writeln!(out, "{}No new findings, {known} in the baseline", warned(warnings));
+    } else if warnings > 0 {
+        let _ = writeln!(out, "{}", warned(warnings).trim_end());
     }
     if let Some(b) = &baseline {
         if o.write_baseline {
@@ -833,5 +843,15 @@ fn write_report(files: &[&PathBuf], o: &Options, baseline: &mut Option<Baseline>
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// "3 warnings. ", to lead the summary: warnings do not fail the run, and
+/// are not findings.
+fn warned(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        1 => "1 warning. ".into(),
+        n => format!("{n} warnings. "),
     }
 }

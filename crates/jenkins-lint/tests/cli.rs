@@ -628,6 +628,12 @@ fn the_baseline_hides_the_findings_it_holds() {
     let r = run(dir.path(), &["--no-baseline", "--output-format", "concise", "."]);
     assert_eq!(r.code, 1);
     assert!(r.out.contains("2 findings (2 high)\n"), "{}", r.out);
+    // A warning leads the summary, and does not fail the run.
+    write(dir.path(), "plugins.txt", "workflow-aggregator\n");
+    write(dir.path(), "Warn.jenkinsfile", &step_pipeline("shh 'make'"));
+    let r = run(dir.path(), &["--plugins", "plugins.txt", "Jenkinsfile", "Warn.jenkinsfile"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.out.ends_with("\n1 warning. No new findings, 2 in the baseline\n"), "{}", r.out);
 }
 
 #[test]
@@ -860,6 +866,8 @@ fn plugins_file() {
          Typo.jenkinsfile:4:5: warning: unknown-step: Unknown step \"shh\": no plugin in the plugins file has it. Did you mean \"sh\"?\n\
          Values.jenkinsfile:3:9: warning: unknown-step: Unknown step \"copyArtifacts\": no plugin in the plugins file has it\n"
     );
+    // Warnings are counted, apart from findings.
+    assert!(r.out.ends_with("\n3 warnings.\n"), "{}", r.out);
 
     // Without the steps of a plugin, unknown steps are not reported.
     write(dir.path(), "plugins.txt", "workflow-aggregator\njunit\nour-private-plugin\n");
