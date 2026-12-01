@@ -202,3 +202,21 @@ body { font-feature-settings: normal; font-size: 16px; line-height: 1.5; }
 .sumi-prose a.jl-card:hover { background: var(--item-background--hover); text-decoration: none; }
 .jl-card span { color: var(--text-color-secondary); font-size: 0.875rem; font-weight: 400; }
 @media (max-width: 640px) { .jl-cards { grid-template-columns: 1fr; } .sumi-prose .jl-term pre { font-size: 0.7rem; } }
+
+/* A rule's page: the line under its title, and the code it reports next to the fix */
+.sumi-prose .jl-meta { margin: -0.75rem 0 1.25rem; color: var(--text-color-secondary); font-size: 0.875rem; }
+.sumi-prose .jl-meta code { font-size: 0.8125rem; }
+.jl-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin-block: 1.25rem; }
+.jl-compare > div { min-width: 0; }
+.sumi-prose .jl-compare-label { margin: 0 0 0.375rem; color: var(--text-color-secondary); font-size: 0.8125rem; font-weight: 450; }
+.jl-compare > div:first-child .jl-compare-label::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.4rem; border-radius: 50%; background: var(--error-color); }
+.jl-compare > div:last-child .jl-compare-label::before { content: ""; display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.4rem; border-radius: 50%; background: var(--success-color); }
+.sumi-prose .jl-compare div.highlight { margin: 0; }
+.sumi-prose .jl-compare div.highlight pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.jl-fix { color: var(--text-color-secondary); }
+.jl-fix-unsafe { color: var(--alert-warning-text); font-weight: 450; }
+.jl-fix-safe { color: var(--success-color); font-weight: 450; }
+
+/* Code in a link reads as part of the link */
+.sumi-prose a code { color: inherit; white-space: nowrap; }
+@media (max-width: 640px) { .jl-compare { grid-template-columns: 1fr; } }

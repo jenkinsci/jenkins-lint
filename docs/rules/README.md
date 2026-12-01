@@ -39,14 +39,14 @@ new rule, or to report a finding that is wrong, open an issue.
 
 ## Rules
 
-| Rule | Finds | Fix |
-|---|---|---|
-| [script-injection](script-injection.md) | A pull request title, branch name, webhook payload or build parameter interpolated by Groovy into a shell step | ⚠ |
-| [secret-interpolation](secret-interpolation.md) | A secret interpolated by Groovy into a shell step | ⚠ |
-| [controller-execution](controller-execution.md) | Steps that run on the Jenkins controller: `agent { label 'built-in' }`, `node('master')` | ❌ |
-| [unpinned-library](unpinned-library.md) | A shared library loaded from a branch: `@Library('lib@main') _` | ❌ |
-| [unpinned-image](unpinned-image.md) | A container image without a tag, with `latest`, or without a digest | ❌ |
-| [unrestricted-input](unrestricted-input.md) | An `input` without `submitter`, which any user may approve (pedantic) | ❌ |
+| Rule | Finds | Fix | Added |
+|---|---|---|---|
+| [script-injection](script-injection.md) | A pull request title, branch name, webhook payload or build parameter interpolated by Groovy into a shell step | ⚠ | 1.7.0 |
+| [secret-interpolation](secret-interpolation.md) | A secret interpolated by Groovy into a shell step | ⚠ | 1.7.0 |
+| [controller-execution](controller-execution.md) | Steps that run on the Jenkins controller: `agent { label 'built-in' }`, `node('master')` | ❌ | 1.7.0 |
+| [unpinned-library](unpinned-library.md) | A shared library loaded from a branch: `@Library('lib@main') _` | ❌ | 1.7.0 |
+| [unpinned-image](unpinned-image.md) | A container image without a tag, with `latest`, or without a digest | ❌ | 1.7.0 |
+| [unrestricted-input](unrestricted-input.md) | An `input` without `submitter`, which any user may approve (pedantic) | ❌ | 1.7.0 |
 
 Fix: ✅ a safe fix, which `--fix` makes; ⚠ an unsafe fix, which
 `--fix --unsafe-fixes` makes and you review; ❌ no fix.

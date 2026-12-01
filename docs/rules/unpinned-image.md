@@ -7,6 +7,16 @@ the pedantic persona, with a tag but no digest.
 |---|---|---|
 | medium: no tag or `latest`; low: a tag without a digest | high | regular; pedantic for a tag without a digest |
 
+<!-- before -->
+```groovy
+agent { docker { image 'maven' } }
+```
+
+<!-- after -->
+```groovy
+agent { docker { image 'maven:3.9.9-eclipse-temurin-21@sha256:<digest>' } }
+```
+
 ## What it finds
 
 ```groovy

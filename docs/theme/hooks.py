@@ -11,7 +11,8 @@ from pathlib import Path
 
 SYMBOLS = Path(__file__).parent / "symbols"
 STATUS = {"high": "status-red", "medium": "status-yellow", "low": "status-nobuilt"}
-FIXES = {"✅": "a safe fix", "⚠": "an unsafe fix", "❌": "no fix"}
+FIXES = {"✅": "safe", "⚠": "unsafe", "❌": "none"}
+REPO = "https://github.com/jenkinsci/jenkins-lint"
 TASKS = {
     "Overview": "list",
     "Install": "download",
@@ -37,8 +38,15 @@ TABLE = re.compile(
     r'(?:<div class="sumi-table[^"]*">\s*)?<table>.*?</table>(?:\s*</div>)?', re.DOTALL
 )
 INDEX_ROW = re.compile(
-    r"^\| \[([a-z-]+)\]\([a-z-]+\.md\) \| (.+) \| (\S+) \|$", re.MULTILINE
+    r"^\| \[([a-z-]+)\]\([a-z-]+\.md\) \| (.+) \| (\S+) \| (\S+) \|$", re.MULTILINE
 )
+LEGEND = re.compile(r"<p>Fix: ✅.*?</p>", re.DOTALL)
+COMPARE = re.compile(
+    r"<!-- before -->\s*(<div class=\"highlight\">.*?</div>)\s*"
+    r"<!-- after -->\s*(<div class=\"highlight\">.*?</div>)",
+    re.DOTALL,
+)
+H1_END = re.compile(r"</h1>")
 META_ROW = re.compile(
     r"^\| Severity \| Confidence \| Persona \|\n\|[-|]+\n\| (.+) \| (.+) \| (.+) \|$",
     re.MULTILINE,
@@ -86,7 +94,7 @@ def meta(docs_dir: str, rule: str) -> tuple:
 def rule_table(docs_dir: str, prefix: str) -> str:
     index = (Path(docs_dir) / "rules" / "README.md").read_text(encoding="utf-8")
     rows = []
-    for rule, finds, fix in INDEX_ROW.findall(index):
+    for rule, finds, fix, _ in INDEX_ROW.findall(index):
         severity, confidence, persona = meta(docs_dir, rule)
         worst = levels(severity)[0][0]
         rows.append(
@@ -96,7 +104,7 @@ def rule_table(docs_dir: str, prefix: str) -> str:
             f"<td>{words(severity)}</td>"
             f'<td class="jl-optional">{words(confidence)}</td>'
             f'<td class="jl-optional">{words(persona)}</td>'
-            f'<td title="{FIXES[fix]}">{fix}</td></tr>'
+            f'<td class="jl-fix jl-fix-{FIXES[fix]}">{FIXES[fix] if fix != "❌" else "—"}</td></tr>'
         )
     return (
         '<div class="sumi-table"><table class="jl-jobs"><thead><tr>'
@@ -221,17 +229,49 @@ def terminal(html, window=False):
     return BLOCK.sub(render, html)
 
 
+def rule_meta(docs_dir: str, rule: str) -> str:
+    """Ruff's line under a rule's title: when it came, its fix, its code."""
+    index = (Path(docs_dir) / "rules" / "README.md").read_text(encoding="utf-8")
+    fix, added = next((f, a) for r, _, f, a in INDEX_ROW.findall(index) if r == rule)
+    fixes = {
+        "✅": "Fix: safe, with <code>--fix</code>",
+        "⚠": "Fix: unsafe, with <code>--fix --unsafe-fixes</code>",
+        "❌": "No fix",
+    }
+    source = (
+        f"{REPO}/blob/main/crates/jenkins-lint/src/rules/{rule.replace('-', '_')}.rs"
+    )
+    issues = f"{REPO}/issues?q={rule}"
+    return (
+        f'<p class="jl-meta">Added in <a href="{REPO}/releases/tag/v{added}">{added}</a>'
+        f' · {fixes[fix]} · <a href="{source}">View source</a>'
+        f' · <a href="{issues}">Related issues</a></p>'
+    )
+
+
+def compare(m):
+    return (
+        '<div class="jl-compare"><div><p class="jl-compare-label">Reported</p>'
+        f'{m[1]}</div><div><p class="jl-compare-label">Use instead</p>{m[2]}</div></div>'
+    )
+
+
 def on_page_content(html, page, config, files):
     path = page.file.src_uri
     html = terminal(html, window=path == "index.md")
     if path == "index.md":
         return html.replace("<!-- rules -->", rule_table(config.docs_dir, "rules/"))
     if path == "rules/README.md":
+        html = LEGEND.sub("", html, count=1)
         return TABLE.sub(lambda m: rule_table(config.docs_dir, ""), html, count=1)
     if path.startswith("rules/"):
         rule = Path(path).stem
         worst = levels(meta(config.docs_dir, rule)[0])[0][0]
         html = TABLE.sub(lambda m: properties(config.docs_dir, rule), html, count=1)
+        html = COMPARE.sub(compare, html, count=1)
+        html = H1_END.sub(
+            lambda m: m[0] + rule_meta(config.docs_dir, rule), html, count=1
+        )
         return H1.sub(lambda m: m.group(1) + symbol(STATUS[worst]), html, count=1)
     return html
 

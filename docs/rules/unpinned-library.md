@@ -7,6 +7,16 @@ changes whenever someone pushes to that branch.
 |---|---|---|
 | medium | medium | regular |
 
+<!-- before -->
+```groovy
+@Library('pipeline-library@main') _
+```
+
+<!-- after -->
+```groovy
+@Library('pipeline-library@v1.4.0') _
+```
+
 ## What it finds
 
 ```groovy
