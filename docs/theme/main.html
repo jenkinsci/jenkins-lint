@@ -5,9 +5,6 @@
 {%- if not (page and page.is_homepage) %}
 <nav class="jl-breadcrumbs" aria-label="Breadcrumb">
   <ol>
-    {%- if page and page.is_homepage %}
-    <li><span aria-current="page">{{ config.site_name }}</span></li>
-    {%- else %}
     <li><a href="{{ nav.homepage.url | url }}">{{ config.site_name }}</a></li>
     {%- if page %}
     {%- for section in page.ancestors | reverse %}
@@ -16,7 +13,6 @@
     {%- endif %}
     {%- endfor %}
     <li><span aria-current="page">{{ page.title }}</span></li>
-    {%- endif %}
     {%- endif %}
   </ol>
 </nav>
