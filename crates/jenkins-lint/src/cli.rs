@@ -316,7 +316,9 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         (Some(path), _) => {
             let text = std::fs::read_to_string(path)
                 .map_err(|e| error(ErrorKind::ValueValidation, &format!("--plugins {}: {e}", path.display())))?;
-            let (catalog, missing) = Catalog::bundled(&steps::plugin_names(&text));
+            let names =
+                steps::plugin_names(&text).map_err(|e| error(ErrorKind::ValueValidation, &format!("--plugins {}: {e}", path.display())))?;
+            let (catalog, missing) = Catalog::bundled(&names);
             if !missing.is_empty() {
                 eprintln!(
                     "ℹ Not in the step catalog: {}. Their steps are not known, so unknown steps are not reported.",

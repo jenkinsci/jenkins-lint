@@ -875,6 +875,15 @@ fn plugins_file() {
     let r = run(dir.path(), &["--plugins", "missing.txt", "Jenkinsfile"]);
     assert_eq!(r.code, 2);
     assert!(r.err.contains("--plugins missing.txt: "), "{}", r.err);
+    // A file with no plugins would make every step unknown.
+    write(dir.path(), "empty.txt", "# none yet\n\n");
+    let r = run(dir.path(), &["--plugins", "empty.txt", "Jenkinsfile"]);
+    assert_eq!(r.code, 2);
+    assert!(r.err.contains("--plugins empty.txt: no plugins in the file"), "{}", r.err);
+    write(dir.path(), "plugins.yaml", "plugins:\n  - artifactId: git\n");
+    let r = run(dir.path(), &["--plugins", "plugins.yaml", "Jenkinsfile"]);
+    assert_eq!(r.code, 2);
+    assert!(r.err.contains("--plugins plugins.yaml: line 2 is not a plugin"), "{}", r.err);
 }
 
 #[test]
