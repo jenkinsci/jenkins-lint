@@ -11,7 +11,39 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    # Pull requests that only change the docs skip the build and tests.
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      with:
+        fetch-depth: 2
+        persist-credentials: false
+
+    - name: Look for changes outside the docs
+      id: filter
+      env:
+        EVENT: ${{ github.event_name }}
+      run: |
+        code=true
+        if [ "$EVENT" = pull_request ]; then
+          # The merge commit's first parent is the base branch.
+          files=$(git diff --name-only HEAD^1 HEAD)
+          echo "$files"
+          # docs/rules/ and mkdocs.yml are read by the rule contract test.
+          if [ -n "$files" ] \
+            && ! printf '%s\n' "$files" | grep -qvE '^(docs/|[^/]+\.md$)' \
+            && ! printf '%s\n' "$files" | grep -q '^docs/rules/'; then
+            code=false
+          fi
+        fi
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -62,6 +94,8 @@ jobs:
         pre-commit run --all-files
 
   integration-docker:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     # These tests start a real Jenkins container, so they only run on Linux
     # where GitHub Actions has Docker.
@@ -106,14 +140,16 @@ jobs:
   all-checks:
     # The one check for branch protection to require.
     if: always()
-    needs: [test, integration-docker, zizmor]
+    needs: [changes, test, integration-docker, zizmor]
     runs-on: ubuntu-latest
     steps:
       - name: Check that every job passed
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          CODE: ${{ needs.changes.outputs.code }}
         run: |
           echo "$RESULTS"
           for r in $RESULTS; do
-            [ "$r" = success ] || exit 1
+            # Skipped is fine only on a docs-only pull request.
+            [ "$r" = success ] || { [ "$r" = skipped ] && [ "$CODE" = false ]; } || exit 1
           done
