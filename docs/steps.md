@@ -45,16 +45,43 @@ unknown steps are not reported in that run.
 
 `--plugins` and `--steps` cannot be used together.
 
+### Export plugins.txt
+
+If your Jenkins is built from a `plugins.txt`, as with the Docker image, use
+that file. Otherwise, list the plugins of a running Jenkins with an
+administrator's [API token](https://www.jenkins.io/doc/book/using/remote-access-api/):
+
+```bash
+curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
+  -g "$JENKINS_URL/pluginManager/api/json?depth=1&tree=plugins[shortName,version]" \
+  | jq -r '.plugins[] | "\(.shortName):\(.version)"' | sort > plugins.txt
+```
+
+Or run this in **Manage Jenkins → Script Console**, and save the output:
+
+```groovy
+println Jenkins.get().pluginManager.plugins.collect { "${it.shortName}:${it.version}" }.sort().join('\n')
+```
+
 ## Export the steps file
 
-An administrator runs [export-steps.groovy](export-steps.groovy) once in
-**Manage Jenkins → Script Console**, and saves the output as
-`jenkins-steps.json`. It only reads: the steps, their parameters, the
-plugins and their versions. Commit the file next to your Jenkinsfiles, and
-export it again when you update plugins.
+An administrator runs [export-steps.groovy](export-steps.groovy) once, and
+saves the output as `jenkins-steps.json`. It only reads: the steps, their
+parameters, the plugins and their versions. Commit the file next to your
+Jenkinsfiles, and export it again when you update plugins.
 
-The script needs the Script Console, so an administrator. jenkins-lint never
-needs a token or access to the controller for it.
+With an administrator's API token, `curl` sends the script to the Script
+Console and saves the output, with nothing to copy:
+
+```bash
+curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
+  --data-urlencode "script@export-steps.groovy" \
+  "$JENKINS_URL/scriptText" -o jenkins-steps.json
+```
+
+Or paste the script in **Manage Jenkins → Script Console**, and copy the
+output. jenkins-lint itself never connects to the controller: only the
+export does.
 
 ## What is checked
 
