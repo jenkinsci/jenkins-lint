@@ -45,6 +45,25 @@ unknown steps are not reported in that run.
 
 `--plugins` and `--steps` cannot be used together.
 
+### Export plugins.txt
+
+If your Jenkins is built from a `plugins.txt`, as with the Docker image, use
+that file. Otherwise, run this in **Manage Jenkins → Script Console**, and
+save the output as `plugins.txt`:
+
+```groovy
+println Jenkins.instance.pluginManager.plugins.collect { "$it.shortName:$it.version" }.join('\n')
+```
+
+Or, with an administrator's
+[API token](https://www.jenkins.io/doc/book/using/remote-access-api/):
+
+```bash
+curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
+  -g "$JENKINS_URL/pluginManager/api/json?depth=1&tree=plugins[shortName,version]" \
+  | jq -r '.plugins[] | "\(.shortName):\(.version)"' | sort > plugins.txt
+```
+
 ## Export the steps file
 
 An administrator runs [export-steps.groovy](export-steps.groovy) once in
@@ -53,8 +72,17 @@ An administrator runs [export-steps.groovy](export-steps.groovy) once in
 plugins and their versions. Commit the file next to your Jenkinsfiles, and
 export it again when you update plugins.
 
-The script needs the Script Console, so an administrator. jenkins-lint never
-needs a token or access to the controller for it.
+When the output is long to copy, `curl` with an administrator's API token
+sends the script and saves the output:
+
+```bash
+curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
+  --data-urlencode "script@export-steps.groovy" \
+  "$JENKINS_URL/scriptText" -o jenkins-steps.json
+```
+
+With `--steps`, jenkins-lint never connects to the controller: only the
+export does.
 
 ## What is checked
 
