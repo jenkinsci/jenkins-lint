@@ -219,13 +219,28 @@ impl Catalog {
 
 /// The plugin names of a plugins.txt, as jenkins-plugin-cli and
 /// install-plugins.sh read it: one `name[:version[:url]]` a line, with
-/// `#` comments. Versions are not used.
-pub fn plugin_names(text: &str) -> Vec<String> {
-    text.lines()
-        .map(|l| l.split('#').next().unwrap_or("").trim())
-        .filter(|l| !l.is_empty())
-        .map(|l| l.split(':').next().unwrap_or(l).trim().to_string())
-        .collect()
+/// `#` comments. Versions are not used. Err names the first line that is
+/// not a plugin, such as one of a plugins.yaml.
+pub fn plugin_names(text: &str) -> Result<Vec<String>, String> {
+    let mut names = Vec::new();
+    for (i, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = line.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let name = line.split(':').next().unwrap_or(line).trim();
+        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+            return Err(format!(
+                "line {} is not a plugin: {line:?}. The file has one name[:version[:url]] a line",
+                i + 1
+            ));
+        }
+        names.push(name.to_string());
+    }
+    if names.is_empty() {
+        return Err("no plugins in the file".into());
+    }
+    Ok(names)
 }
 
 /// Read the text of a steps file.
@@ -590,7 +605,14 @@ mod tests {
     #[test]
     fn plugins_files() {
         let text = "# a comment\n\ngit:5.7.0\n  junit:latest # trailing\nmy-plugin:1.0:https://example.com/x.hpi\n";
-        assert_eq!(plugin_names(text), ["git", "junit", "my-plugin"]);
+        assert_eq!(plugin_names(text).unwrap(), ["git", "junit", "my-plugin"]);
+        // A byte order mark, as Windows editors write, and CRLF.
+        assert_eq!(plugin_names("\u{feff}git\r\njunit\r\n").unwrap(), ["git", "junit"]);
+        // A plugins.yaml or a steps file is not a plugins.txt.
+        let err = plugin_names("plugins:\n  - artifactId: git\n").unwrap_err();
+        assert!(err.starts_with("line 2 is not a plugin"), "{err}");
+        assert!(plugin_names("{\"format\": 1}").is_err());
+        assert_eq!(plugin_names("# none\n\n").unwrap_err(), "no plugins in the file");
     }
 
     #[test]

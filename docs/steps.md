@@ -38,7 +38,8 @@ wrong. So every problem `--plugins` finds is a warning, and names the plugin
 it took the step from. For exact results, use `--steps`.
 
 The file has one plugin a line, `name`, `name:version` or
-`name:version:url`, with `#` comments. A plugin that is not in the catalog,
+`name:version:url`, with `#` comments. A file with no plugins, or a line that
+is not one, such as in a `plugins.yaml`, is an error. A plugin that is not in the catalog,
 such as one of your own, is named in a note: its steps are not known, so
 unknown steps are not reported in that run.
 
