@@ -5,6 +5,11 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!*.md'
+      - 'docs/rules/**'  # read by the rule contract test
   workflow_dispatch:
 
 permissions:
