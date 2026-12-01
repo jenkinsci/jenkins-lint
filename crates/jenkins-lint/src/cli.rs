@@ -532,6 +532,7 @@ pub fn run(o: Options) -> ExitCode {
     let mut fixable = [0usize; 2]; // safe, unsafe
     let mut passed = true;
     let mut known = 0;
+    let mut errors = 0;
     let mut warnings = 0;
     let mut send: HashSet<&Path> = HashSet::new();
     let stdout = std::io::stdout();
@@ -555,14 +556,14 @@ pub fn run(o: Options) -> ExitCode {
             let _ = write!(out, "{}", fixed_text(&name, &c.fixed));
         }
         fixed += c.fixed.len();
-        let errors = match &c.unreadable {
+        let problems = match &c.unreadable {
             Some(e) => format!("Error reading file {name}: {e}\n"),
             None if full => diagnostics_full(&name, &c.text, &c.report, &err_renderer),
             None => diagnostics_text(&name, &c.report),
         };
-        if !errors.is_empty() {
+        if !problems.is_empty() {
             let _ = out.flush(); // keep the output in file order when piped
-            eprint!("{errors}");
+            eprint!("{problems}");
         }
         let found = if full {
             findings_full(&name, &c.text, &c.findings, mode, &out_renderer)
@@ -580,7 +581,12 @@ pub fn run(o: Options) -> ExitCode {
                 fixable[(fix.disposition == Disposition::Unsafe) as usize] += 1;
             }
         }
-        warnings += c.report.diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();
+        for d in &c.report.diagnostics {
+            match d.severity {
+                Severity::Error => errors += 1,
+                Severity::Warning => warnings += 1,
+            }
+        }
         passed &= c.valid() && c.findings.is_empty();
         if !c.valid() {
             continue;
@@ -588,7 +594,8 @@ pub fn run(o: Options) -> ExitCode {
         if c.report.declarative && o.remote.is_some() {
             send.insert(path);
         } else if c.report.declarative {
-            if show && c.findings.is_empty() {
+            // A file that --fix changed is in the summary, not valid as it was.
+            if show && c.findings.is_empty() && c.fixed.is_empty() {
                 let _ = writeln!(out, "✓ {}: Valid", path.display());
             }
         } else if o.verbose || (show && !in_library(path)) {
@@ -617,14 +624,14 @@ pub fn run(o: Options) -> ExitCode {
         let _ = writeln!(
             out,
             "{}{total} finding{} ({}){more}",
-            warned(warnings),
+            tally(errors, warnings),
             plural(total),
             parts.join(", ")
         );
     } else if known > 0 && !o.write_baseline {
-        let _ = writeln!(out, "{}No new findings, {known} in the baseline", warned(warnings));
+        let _ = writeln!(out, "{}No new findings, {known} in the baseline", tally(errors, warnings));
     } else if warnings > 0 {
-        let _ = writeln!(out, "{}", warned(warnings).trim_end());
+        let _ = writeln!(out, "{}", tally(errors, warnings).trim_end());
     }
     if let Some(b) = &baseline {
         if o.write_baseline {
@@ -846,12 +853,17 @@ fn write_report(files: &[&PathBuf], o: &Options, baseline: &mut Option<Baseline>
     }
 }
 
-/// "3 warnings. ", to lead the summary: warnings do not fail the run, and
-/// are not findings.
-fn warned(n: usize) -> String {
-    match n {
-        0 => String::new(),
-        1 => "1 warning. ".into(),
-        n => format!("{n} warnings. "),
+/// "1 error, 3 warnings. ", to lead the summary: they are not findings, and
+/// warnings do not fail the run.
+fn tally(errors: usize, warnings: usize) -> String {
+    let parts: Vec<String> = [(errors, "error"), (warnings, "warning")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, what)| format!("{n} {what}{}", if *n == 1 { "" } else { "s" }))
+        .collect();
+    if parts.is_empty() {
+        String::new()
+    } else {
+        format!("{}. ", parts.join(", "))
     }
 }

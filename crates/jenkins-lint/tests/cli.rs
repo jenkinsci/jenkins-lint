@@ -373,6 +373,34 @@ fn fixes_work_as_in_ruff() {
 }
 
 #[test]
+fn a_fixed_file_is_not_called_valid() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = INJECTION.replace(
+        "sh \"echo ${env.CHANGE_TITLE}\"",
+        "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) { sh \"deploy ${TOKEN}\" }",
+    );
+    let f = write(dir.path(), "Jenkinsfile", &text);
+    write(dir.path(), "Other.jenkinsfile", VALID);
+    let args = [
+        "--fix",
+        "--unsafe-fixes",
+        "--output-format",
+        "concise",
+        "Jenkinsfile",
+        "Other.jenkinsfile",
+    ];
+    let r = run(dir.path(), &args);
+    assert_eq!(
+        (r.code, r.out.as_str()),
+        (0, "✓ Other.jenkinsfile: Valid\nFound 1 finding (1 fixed, 0 remaining).\n")
+    );
+    assert_ne!(std::fs::read_to_string(&f).unwrap(), text);
+    // Nothing left to fix: now it is.
+    let r = run(dir.path(), &args);
+    assert!(r.out.starts_with("✓ Jenkinsfile: Valid\n"), "{}", r.out);
+}
+
+#[test]
 fn github_annotations() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", &INJECTION.replace("agent any", "agent"));
@@ -806,6 +834,15 @@ fn steps_file() {
         r.err,
         "Typo.jenkinsfile:4:5: warning: unknown-step: Unknown step \"shh\": it is not in the steps file. Did you mean \"sh\"?\n"
     );
+
+    // The summary counts both, also before the findings.
+    let both = ["--steps", "jenkins-steps.json", "Jenkinsfile", "Typo.jenkinsfile"];
+    let r = run(dir.path(), &both);
+    assert_eq!(r.code, 1, "{}", r.err);
+    assert!(r.out.ends_with("1 error, 1 warning.\n"), "{}", r.out);
+    write(dir.path(), "Injection.jenkinsfile", INJECTION);
+    let r = run(dir.path(), &[&both[..], &["Injection.jenkinsfile"]].concat());
+    assert!(r.out.contains("\n1 error, 1 warning. 1 finding (1 high)\n"), "{}", r.out);
 
     // --ignore takes the codes, and JSON and SARIF name them.
     let r = run(
