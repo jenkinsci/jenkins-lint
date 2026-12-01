@@ -6,8 +6,9 @@ Catch Jenkinsfile mistakes and security problems before they reach your CI.
 milliseconds, with no Jenkins, Docker or JVM: Groovy syntax and Declarative
 Pipeline structure, with the wording of Jenkins's own validator, and security
 problems such as secrets and pull request titles interpolated into shell
-steps, with fixes. `--remote` also validates the files with your Jenkins,
-which knows its plugins. It is one small binary, for pre-commit, CI and the
+steps, with fixes. [`--plugins` and `--steps`](steps.md) check step names
+and parameters offline too, and `--remote` also validates the files with your
+Jenkins, which knows its plugins. It is one small binary, for pre-commit, CI and the
 command line.
 
 > [!NOTE]
