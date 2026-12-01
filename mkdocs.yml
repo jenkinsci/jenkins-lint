@@ -6,7 +6,7 @@ repo_name: jenkinsci/jenkins-lint
 edit_uri: edit/main/docs/
 docs_dir: docs
 copyright: >-
-  Jenkins logo from the <a href="https://www.jenkins.io/artwork/">Jenkins artwork</a>,
+  Jenkins Lint logo from the <a href="https://www.jenkins.io/artwork/#jenkins-lint">Jenkins artwork</a>,
   <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.
 exclude_docs: |
   requirements.txt
@@ -16,8 +16,8 @@ exclude_docs: |
 theme:
   name: sumi
   custom_dir: docs/theme
-  logo: assets/jenkins.svg
-  favicon: assets/jenkins.svg
+  logo: assets/jenkins-lint.svg
+  favicon: assets/jenkins-lint.svg
   navigation_tabs: false
   hide: [breadcrumbs, actions]
   credit: false
