@@ -1,0 +1,45 @@
+# What the audit finds in each case, with --persona auditor: one line per
+# finding, as line:column severity confidence persona, then the first word
+# of the message, or none.
+# tp cases are true positives, tn cases true negatives.
+
+[tn01_pipeline_api]
+none
+
+[tn02_other_methods]
+none
+
+[tn03_other_file_class]
+none
+
+[tn04_ignore_comment]
+none
+
+[tn05_in_a_string]
+none
+
+[tp01_jenkins_instance]
+2:16 medium high pedantic Jenkins.instance
+3:16 medium high pedantic jenkins.model.Jenkins.getInstance()
+4:17 medium high pedantic Jenkins.get()
+5:15 medium high pedantic Hudson.instance
+
+[tp02_raw_build]
+7:33 medium high pedantic currentBuild.rawBuild
+8:31 medium high pedantic currentBuild.getRawBuild()
+
+[tp03_controller_files]
+3:19 medium high pedantic new
+4:15 medium high pedantic new
+5:15 medium high pedantic File.createTempFile()
+
+[tp04_process_and_environment]
+2:16 medium high pedantic System.getenv()
+3:15 medium high pedantic System.getenv()
+4:16 medium high pedantic System.getProperty()
+5:51 medium high pedantic '...'.execute()
+6:29 medium high pedantic [...].execute()
+7:5 medium high pedantic Runtime.getRuntime()
+
+[tp05_noncps]
+3:17 medium high pedantic Jenkins.instance

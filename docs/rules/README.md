@@ -47,6 +47,7 @@ new rule, or to report a finding that is wrong, open an issue.
 | [unpinned-library](unpinned-library.md) | A shared library loaded from a branch: `@Library('lib@main') _` | ❌ | 1.7.0 |
 | [unpinned-image](unpinned-image.md) | A container image without a tag, with `latest`, or without a digest | ❌ | 1.7.0 |
 | [unrestricted-input](unrestricted-input.md) | An `input` without `submitter`, which any user may approve (pedantic) | ❌ | 1.7.0 |
+| [sandbox-rejected](sandbox-rejected.md) | A call that the Groovy sandbox rejects: `Jenkins.instance`, `currentBuild.rawBuild`, `new File(...)` (pedantic) | ❌ | 2.3.0 |
 
 Fix: ✅ a safe fix, which `--fix` makes; ⚠ an unsafe fix, which
 `--fix --unsafe-fixes` makes and you review; ❌ no fix.
