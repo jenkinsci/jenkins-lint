@@ -11,11 +11,25 @@ Jenkins's `/pipeline-model-converter/validate` endpoint.
 - **Remote** (`--remote URL`): the files that pass offline are then validated
   by your Jenkins server, with the URL and credentials you give.
 
-**Scripted Pipelines and other Groovy files.** The endpoint only checks
-Declarative syntax. For a file with no `pipeline { … }` block (a Scripted
-Pipeline, a shared-library `vars/*.groovy` step, an empty file) Jenkins still
-parses the Groovy, so syntax errors such as an unclosed brace fail as usual.
-If it parses, the file is reported as skipped and does not fail the run
-(`⊘ vars/notify.groovy: Skipped (not a Declarative Pipeline)` with `--verbose`).
-Offline mode does the same. To keep such files from being checked at all, use
+## Scripted Pipelines
+
+A Scripted Pipeline (`node { … }`), a shared-library `vars/*.groovy` step and
+any other Groovy file without a `pipeline { … }` block are checked too:
+
+| | Scripted Pipeline | Declarative Pipeline |
+|---|---|---|
+| Groovy syntax | error | error |
+| Declarative structure | — | error |
+| [Security rules](rules/README.md) | ✓ | ✓ |
+| Step parameters, with [`--steps`](steps.md) | warning | error |
+
+Scripted code has no structure for Jenkins to validate: before a build, Jenkins
+only compiles its Groovy, and other mistakes show up when the build runs. So a
+Scripted file fails the run on a Groovy syntax error, such as an unclosed
+brace, and on security findings, like any other file. `--verbose` prints
+`⊘ vars/notify.groovy: Skipped (not a Declarative Pipeline)` for it: only the
+Declarative structure checks were skipped. The `--remote` endpoint only
+validates Declarative Pipelines, so it does not send these files.
+
+To keep such files from being checked at all, use
 [`--skip` / `--include`](usage.md#filtering-files).

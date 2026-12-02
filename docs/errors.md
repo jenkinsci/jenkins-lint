@@ -34,9 +34,9 @@ error: Unknown stage section "step". Starting with version 0.5, steps in a stage
 ```
 
 On the test files of Jenkins's own validator, it passes all 287 valid files
-and catches all 90 invalid ones that do not depend on plugins. A file it
-cannot fully check, such as a Scripted Pipeline, is reported as skipped once
-its Groovy parses: see [How it works](how-it-works.md).
+and catches all 90 invalid ones that do not depend on plugins. A Scripted
+Pipeline has no Declarative structure, so only its Groovy syntax gives these
+errors: see [Scripted Pipelines](how-it-works.md#scripted-pipelines).
 
 In SARIF, these errors are results of the rule `invalid-pipeline`. They cannot
 be turned off, and are never in a [baseline](baseline.md): a file Jenkins

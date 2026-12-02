@@ -4,6 +4,8 @@
 
 Every run checks the files offline: Groovy syntax and Declarative Pipeline
 structure, in milliseconds, with nothing but `pip install jenkins-lint`.
+Scripted Pipelines get the same checks, except the Declarative structure:
+see [Scripted Pipelines](how-it-works.md#scripted-pipelines).
 
 `--remote` also sends the files that pass to a Jenkins server, which knows
 the plugins it has installed: step names and parameters, plugin agent types
