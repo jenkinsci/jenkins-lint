@@ -28,6 +28,11 @@ const DIAGNOSTIC_RULES: &[(&str, &str, &str)] = &[
         "A step parameter that the step does not take, or a required one left out",
         "error",
     ),
+    (
+        crate::scripted::DECLARATIVE_IN_SCRIPTED,
+        "A Declarative directive, such as environment { }, in a file without a pipeline block",
+        "warning",
+    ),
 ];
 
 /// A file's findings, and the errors and warnings of checking it. A file

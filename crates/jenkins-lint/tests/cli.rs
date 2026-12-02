@@ -287,6 +287,23 @@ fn trusted_libraries_are_not_sandboxed() {
 }
 
 #[test]
+fn declarative_directives_in_scripted_code() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", "node {\n    environment {\n        A = '1'\n    }\n}\n");
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    // A warning: the file still passes.
+    assert_eq!(r.code, 0, "{}", r.out);
+    // Warnings go to stderr, as unknown-step does.
+    assert!(
+        r.err.contains("Jenkinsfile:2:5: warning: declarative-in-scripted: environment is"),
+        "{}",
+        r.err
+    );
+    let r = run(dir.path(), &["--ignore", "declarative-in-scripted", "Jenkinsfile"]);
+    assert!(!r.err.contains("declarative-in-scripted"), "{}", r.err);
+}
+
+#[test]
 fn include_and_skip() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", VALID);

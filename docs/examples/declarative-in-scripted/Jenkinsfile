@@ -1,0 +1,8 @@
+node('linux') {
+    stage('Test') {
+        environment {
+            SKIP_SLOW_TESTS = 'true'
+        }
+        sh 'make test'
+    }
+}

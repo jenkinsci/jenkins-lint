@@ -181,8 +181,9 @@ valid
 warning: Unknown step "slackSendd": it is not in the steps file
 
 [s17_declarative_word_in_scripted]
-# A symbol, but not a value: Declarative syntax in Scripted code.
-warning: Unknown step "environment": it is not in the steps file
+# A symbol, but not a value: Declarative syntax in Scripted code, which
+# declarative-in-scripted reports instead of an unknown step.
+warning: environment is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'environment'". In a Scripted Pipeline, use withEnv(['NAME=value']) { ... }.
 
 [s18_symbol_returned]
 valid

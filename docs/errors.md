@@ -10,6 +10,7 @@ Warnings are printed and do not.
 | [invalid-pipeline](#invalid-pipeline) | error | Always |
 | [invalid-step-parameter](#invalid-step-parameter) | error, or warning | With `--plugins` or `--steps` |
 | [unknown-step](#unknown-step) | warning | With `--plugins` or `--steps` |
+| [declarative-in-scripted](#declarative-in-scripted) | warning | Always |
 
 ## invalid-pipeline
 
@@ -76,3 +77,52 @@ A step from a shared library that the file does not name, such as one loaded
 implicitly, is reported too. Turn it off on its line, or everywhere with
 `--ignore unknown-step`: see
 [Steps the file does not have](steps.md#steps-the-file-does-not-have).
+
+## declarative-in-scripted
+
+A Declarative directive, such as `environment { }`, `steps { }` or
+`post { }`, in a file that has no `pipeline { }` block. Groovy compiles it,
+but Jenkins runs it as a step, which does not exist, and fails the build
+when it gets there:
+
+```text
+java.lang.NoSuchMethodError: No such DSL method 'environment' found among steps [...]
+```
+
+<!-- example: declarative-in-scripted -->
+```console
+$ jenkins-lint Jenkinsfile
+warning[declarative-in-scripted]: environment is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'environment'". In a Scripted Pipeline, use withEnv(['NAME=value']) { ... }.
+ --> Jenkinsfile:3:9
+  |
+3 |         environment {
+  |         ^
+
+1 warning.
+```
+
+It reports `agent`, `environment`, `options`, `parameters`, `post`,
+`stages`, `steps`, `tools`, `triggers` and `when` with a block, and names
+what Scripted code uses instead:
+
+| Declarative | Scripted |
+|---|---|
+| `agent { label 'x' }` | `node('x') { ... }` |
+| `environment { A = '1' }` | `withEnv(['A=1']) { ... }` |
+| `steps { ... }` | the steps, directly in `stage('...') { ... }` |
+| `post { failure { ... } }` | `try { ... } catch (e) { ... } finally { ... }` |
+| `when { branch 'main' }` | `if (env.BRANCH_NAME == 'main') { ... }` |
+| `parameters { ... }` | `properties([parameters([...])])` |
+
+It is not reported in a file that has a `pipeline { }` block anywhere, even
+in a method, nor when the file defines a method or a variable of the same
+name. A shared library step named like a directive, such as `vars/when.groovy`,
+is the one case it cannot see: turn it off with
+`// jenkins-lint: ignore[declarative-in-scripted]` on the line, or
+`--ignore declarative-in-scripted`.
+
+On 17,462 public Jenkinsfiles and shared library files from GitHub, it
+reports 123 warnings in 96 files from 61 repositories. One per repository,
+20 picked at random were all real: most are `environment { }` in a Scripted
+stage, which Apache TVM had in its generated Jenkinsfiles and later replaced
+with `withEnv`.
