@@ -51,9 +51,11 @@ No fixes available (2 hidden fixes can be enabled with the `--unsafe-fixes` opti
 ## Get started
 
 ```bash
-pip install jenkins-lint      # or: uv tool install jenkins-lint
-jenkins-lint .                # every Jenkinsfile and shared library file here
+uvx jenkins-lint .            # or: pipx run jenkins-lint .
 ```
+
+That checks every Jenkinsfile and shared library file here, without installing
+anything. To install it: `pip install jenkins-lint`, or see [Install](install.md).
 
 <div class="jl-cards" markdown="0">
 <a class="jl-card" href="tutorial/"><b>Tutorial</b><span>From install to a check on every commit, in five minutes.</span></a>

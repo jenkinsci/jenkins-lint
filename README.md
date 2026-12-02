@@ -26,10 +26,15 @@ A fast, offline linter for Jenkins. Pipelines, shared libraries, security.
 
 ## Getting started
 
+Run it without installing, on every Jenkinsfile and shared library file in
+this repository:
+
 ```console
-$ pip install jenkins-lint      # or: uv tool install jenkins-lint / pipx install jenkins-lint
-$ jenkins-lint .                # every Jenkinsfile and shared library file in this repository
+$ uvx jenkins-lint .            # or: pipx run jenkins-lint .
 ```
+
+To install it: `pip install jenkins-lint`, `uv tool install jenkins-lint` or
+`pipx install jenkins-lint`.
 
 ```console
 $ jenkins-lint Jenkinsfile
@@ -126,6 +131,25 @@ checks them against the latest version of the plugins in your `plugins.txt`,
 | Security rules | ✓ | ✓ | ✓ | ✓ |
 | Step names and parameters | | ✓ warnings | ✓ | ✓ |
 | Plugin agent types and tools | | | | ✓ |
+
+## FAQ
+
+### Does it need Jenkins?
+
+No. The check is offline: no Jenkins, JVM or Docker. Only `--remote` talks
+to a Jenkins, and only when you ask for it.
+
+### Which Jenkins versions does it support?
+
+The offline check follows the current Declarative Pipeline plugin
+(`pipeline-model-definition`), and is tested against its test files and
+against the latest Jenkins LTS. A much older Jenkins may reject a directive
+that came later: `--remote` asks your own Jenkins. `--remote` works with any
+Jenkins that has the Pipeline plugin.
+
+### How should I write its name?
+
+`jenkins-lint`, in lowercase, with a hyphen.
 
 ## Learn more
 

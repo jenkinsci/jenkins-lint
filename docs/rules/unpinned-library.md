@@ -108,7 +108,7 @@ the default version to a tag instead.
 When every pipeline in a repository loads the library from a branch on
 purpose, such as the library's own repository, turn the rule off for all of
 them with `--ignore unpinned-library`. See
-[Turning off a rule](README.md#turning-off-a-rule).
+[Suppressing findings](../suppression.md#a-rule-in-every-file).
 
 ## How precise it is
 

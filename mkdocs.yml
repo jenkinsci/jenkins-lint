@@ -44,6 +44,7 @@ nav:
       - Checking a repository: usage.md
       - Checking steps offline: steps.md
       - Fixing findings: fixing.md
+      - Suppressing findings: suppression.md
       - Adopting with a baseline: baseline.md
       - Checking with your Jenkins: remote.md
   - Integrations:

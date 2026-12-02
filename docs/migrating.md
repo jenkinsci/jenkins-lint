@@ -56,7 +56,7 @@ relied on `JENKINS_URL` to pick remote checking adds `--remote`: Jenkins sets
 **Security findings now fail a plain check.** Before 2.0 only `--audit`
 reported them. If a run starts failing on a finding you accept, turn it off
 with a `// jenkins-lint: ignore[rule] why` comment, or for every file with
-`--ignore RULE`. See [Security rules](rules/README.md).
+`--ignore RULE`. See [Suppressing findings](suppression.md).
 
 **Shared library files.** A directory search now checks `vars/*.groovy` and
 `src/**/*.groovy` too, as `--audit` did, so a syntax error there fails the

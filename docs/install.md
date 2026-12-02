@@ -1,11 +1,23 @@
 # Install
 
+## Without installing
+
+[uvx](https://docs.astral.sh/uv/guides/tools/) or `pipx run` download it,
+run it, and keep it in a cache:
+
+```bash
+uvx jenkins-lint .
+pipx run jenkins-lint .
+```
+
+## With pip, uv or pipx
+
 ```bash
 pip install jenkins-lint
 ```
 
-Or as a tool of its own, with `pipx install jenkins-lint` or
-`uv tool install jenkins-lint`.
+Or as a tool of its own, with `uv tool install jenkins-lint` or
+`pipx install jenkins-lint`.
 
 ## Binary
 

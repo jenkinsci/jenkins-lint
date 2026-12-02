@@ -20,6 +20,7 @@ TASKS = {
     "Checking a repository": "terminal",
     "Checking steps offline": "plugins",
     "Fixing findings": "hammer",
+    "Suppressing findings": "eye-off-outline",
     "Adopting with a baseline": "fingerprint",
     "Checking with your Jenkins": "server",
     "Pre-commit hook": "code-working",
