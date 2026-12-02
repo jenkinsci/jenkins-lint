@@ -112,8 +112,9 @@ findings, and from then on only new ones fail.
 
 ## Offline, or with your Jenkins
 
-The offline check knows Groovy and Declarative Pipeline. Step names and
-parameters depend on your plugins: [`--plugins`](https://jenkinsci.github.io/jenkins-lint/steps/)
+The offline check knows Groovy and Declarative Pipeline, and runs the
+security rules on [Scripted Pipelines](https://jenkinsci.github.io/jenkins-lint/how-it-works/#scripted-pipelines)
+too. Step names and parameters depend on your plugins: [`--plugins`](https://jenkinsci.github.io/jenkins-lint/steps/)
 checks them against the latest version of the plugins in your `plugins.txt`,
 `--steps` against a file exported from your Jenkins, both offline, and
 `--remote` sends the files that pass to your Jenkins:
