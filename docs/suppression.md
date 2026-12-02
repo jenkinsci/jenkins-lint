@@ -25,7 +25,8 @@ say why, for the next reader.
 
 The same comment turns off the warnings and errors of
 [`--plugins` and `--steps`](steps.md), `unknown-step` and
-`invalid-step-parameter`:
+`invalid-step-parameter`, and the
+[`declarative-in-scripted`](errors.md#declarative-in-scripted) warning:
 
 ```groovy
 // jenkins-lint: ignore[unknown-step] buildPlugin is in our global library

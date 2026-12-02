@@ -114,15 +114,17 @@ what Scripted code uses instead:
 | `when { branch 'main' }` | `if (env.BRANCH_NAME == 'main') { ... }` |
 | `parameters { ... }` | `properties([parameters([...])])` |
 
-It is not reported in a file that has a `pipeline { }` block anywhere, even
-in a method, nor when the file defines a method or a variable of the same
-name. A shared library step named like a directive, such as `vars/when.groovy`,
+It is reported only in `node { }`, in `stage('...') { }` and outside any
+call, so not in Job DSL such as `job('build') { steps { } }`, nor in a
+library step's own DSL such as `myPipeline { agent { } }`. It is not
+reported in a file that has a `pipeline { }` block anywhere, even in a
+method, nor when the file defines a method or a variable of the same name. A shared library step named like a directive, such as `vars/when.groovy`,
 is the one case it cannot see: turn it off with
 `// jenkins-lint: ignore[declarative-in-scripted]` on the line, or
 `--ignore declarative-in-scripted`.
 
 On 17,462 public Jenkinsfiles and shared library files from GitHub, it
-reports 123 warnings in 96 files from 61 repositories. One per repository,
+reports 107 warnings in 93 files from 58 repositories. One per repository,
 20 picked at random were all real: most are `environment { }` in a Scripted
 stage, which Apache TVM had in its generated Jenkinsfiles and later replaced
 with `withEnv`.
