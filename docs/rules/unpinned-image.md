@@ -3,9 +3,9 @@
 A container image is used without a tag, with the `latest` tag, or, for
 the pedantic persona, with a tag but no digest.
 
-| Severity | Confidence | Persona |
-|---|---|---|
-| medium: no tag or `latest`; low: a tag without a digest | high | regular; pedantic for a tag without a digest |
+| Severity | Confidence | Persona | Added in |
+|---|---|---|---|
+| medium: no tag or `latest`; low: a tag without a digest | high | regular; pedantic for a tag without a digest | 1.7.0 |
 
 <!-- before -->
 ```groovy

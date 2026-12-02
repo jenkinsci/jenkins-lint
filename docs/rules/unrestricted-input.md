@@ -3,9 +3,9 @@
 An `input` step or stage directive has no `submitter`, so anyone who can
 reach the build can approve it.
 
-| Severity | Confidence | Persona |
-|---|---|---|
-| medium | high | pedantic |
+| Severity | Confidence | Persona | Added in |
+|---|---|---|---|
+| medium | high | pedantic | 1.7.0 |
 
 <!-- before -->
 ```groovy

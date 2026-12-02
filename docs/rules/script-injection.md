@@ -5,9 +5,9 @@ parameter, is interpolated by Groovy into the script of a `sh`, `bat`,
 `powershell` or `pwsh` step, or into a command line that Docker Pipeline
 runs in a shell.
 
-| Severity | Confidence | Persona |
-|---|---|---|
-| high: pull requests, webhooks; medium: build parameters | high | regular |
+| Severity | Confidence | Persona | Added in |
+|---|---|---|---|
+| high: pull requests, webhooks; medium: build parameters | high | regular | 1.7.0 |
 
 <!-- before -->
 ```groovy

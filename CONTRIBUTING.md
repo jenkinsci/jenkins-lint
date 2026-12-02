@@ -82,9 +82,11 @@ rule's pull request has all of this, and `cargo test` checks most of it:
   `expected.txt` lists each finding.
 - **Fixes**, if it has any: `tests/rules/<rule-id>/fix/`, `x.groovy` and the
   `x.fixed.groovy` that `--fix` makes of it.
-- **Docs**: `docs/rules/<rule-id>.md`, with the sections of the other rule
-  pages (What it finds, Why it matters, How to fix it, What it does not
-  report, When to ignore it, How precise it is, References), a row in the
+- **Docs**: `docs/rules/<rule-id>.md`, with the Severity / Confidence /
+  Persona / Added in table under the title (Added in is the version the
+  rule will first ship in), the sections of the other rule pages (What it
+  finds, Why it matters, How to fix it, What it does not report, When to
+  ignore it, How precise it is, References), a row in the
   table of `docs/rules/README.md`, and an entry in `mkdocs.yml`.
 - **Precision**: run `python3 corpus/diff.py --sample 20` and check each
   sampled finding by hand. Say in the pull request how many were real, and
