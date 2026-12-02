@@ -72,6 +72,7 @@ Every run checks for these, in the same pass as the syntax:
 | [`unpinned-library`](https://jenkinsci.github.io/jenkins-lint/rules/unpinned-library/) | A shared library loaded from a branch, like `@Library('lib@main')` |
 | [`unpinned-image`](https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/) | A container image without a tag, with `latest`, or without a digest |
 | [`unrestricted-input`](https://jenkinsci.github.io/jenkins-lint/rules/unrestricted-input/) | An `input` that any user may approve (pedantic) |
+| [`sandbox-rejected`](https://jenkinsci.github.io/jenkins-lint/rules/sandbox-rejected/) | A call that the Groovy sandbox rejects, like `Jenkins.instance` or `new File(...)` (pedantic) |
 
 A value is followed the way Groovy evaluates it, so the finding points at
 where it came from:

@@ -9,6 +9,7 @@
 
 mod controller_execution;
 pub mod fix;
+mod sandbox_rejected;
 mod script_injection;
 mod secret_interpolation;
 mod taint;
@@ -97,6 +98,7 @@ pub static RULES: &[&Rule] = &[
     &unpinned_library::RULE,
     &unpinned_image::RULE,
     &unrestricted_input::RULE,
+    &sandbox_rejected::RULE,
 ];
 
 #[derive(Debug, Clone)]
@@ -192,6 +194,7 @@ pub fn find(src: &str, stmts: &[Stmt], comments: &[Comment], annotations: &[Anno
         .chain(unpinned_library::check(stmts, annotations))
         .chain(unpinned_image::check(stmts))
         .chain(unrestricted_input::check(stmts))
+        .chain(sandbox_rejected::check(src, stmts))
         .filter(|f| filter.shows(f) && !ignored(f))
         .collect();
     findings.sort_by_key(|f| (f.span.start, f.rule));

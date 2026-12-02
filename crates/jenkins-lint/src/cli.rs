@@ -442,6 +442,12 @@ fn check_file(path: &Path, o: &Options) -> Checked {
         // A syntax error: lint() below reports it.
         Err(_) => (Vec::new(), Vec::new(), src, None),
     };
+    // Shared libraries that Jenkins trusts run outside the sandbox.
+    let findings = if in_library(path) {
+        findings.into_iter().filter(|f| f.rule != "sandbox-rejected").collect()
+    } else {
+        findings
+    };
     Checked {
         analyzed: analyzed && unreadable.is_none(),
         unreadable,

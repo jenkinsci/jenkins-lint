@@ -59,6 +59,7 @@ nav:
           - unpinned-library: rules/unpinned-library.md
           - unpinned-image: rules/unpinned-image.md
           - unrestricted-input: rules/unrestricted-input.md
+          - sandbox-rejected: rules/sandbox-rejected.md
       - Errors and warnings: errors.md
       - CLI: cli.md
   - About:

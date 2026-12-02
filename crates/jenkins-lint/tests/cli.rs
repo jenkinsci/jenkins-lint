@@ -276,6 +276,17 @@ fn shared_library_files_are_checked() {
 }
 
 #[test]
+fn trusted_libraries_are_not_sandboxed() {
+    let dir = tempfile::tempdir().unwrap();
+    let code = "node {\n    echo Jenkins.instance.rootUrl\n}\n";
+    write(dir.path(), "Jenkinsfile", code);
+    write(dir.path(), "vars/rootUrl.groovy", code);
+    let r = run(dir.path(), &["--persona", "pedantic", "--output-format", "concise", "."]);
+    assert!(r.out.contains("Jenkinsfile:2:10: medium: sandbox-rejected: "), "{}", r.out);
+    assert!(!r.out.contains("rootUrl.groovy"), "{}", r.out);
+}
+
+#[test]
 fn include_and_skip() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", VALID);
