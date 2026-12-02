@@ -70,46 +70,10 @@ one **persona** upward:
 `--min-severity` and `--min-confidence` (`low`, `medium` or `high`) leave out
 the rest.
 
-## Turning off a finding
+## Turning findings off
 
-Add a comment on the finding's line, or on the line above its statement:
-
-```groovy
-// jenkins-lint: ignore[secret-interpolation] the token in this test is fake
-sh "deploy --token ${TOKEN}"
-```
-
-Several rules go in one comment, separated by commas:
-`ignore[secret-interpolation, script-injection]`. Text after the `]` is free.
-
-## Turning off a rule
-
-When a rule does not fit a repository at all, turn it off for every file with
-`--ignore`:
-
-<!-- example: ignore -->
-```console
-$ jenkins-lint Jenkinsfile
-medium[unpinned-library]: shared is loaded from main, which looks like a branch: whoever can push to it changes what this pipeline runs, without sandbox limits if the library is trusted. Pin a tag or a commit SHA instead, as in @Library('shared@v1.4.0') _.
- --> Jenkinsfile:1:10
-  |
-1 | @Library('shared@main') _
-  |          ^^^^^^^^^^^^^
-  |
-  = help: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-library/
-
-1 finding (1 medium)
-$ jenkins-lint --ignore unpinned-library Jenkinsfile
-```
-
-`--ignore` takes a comma-separated list, `--ignore unpinned-library,unpinned-image`,
-and can be given more than once. An unknown rule name is an error, so that a
-typo does not go unnoticed. With pre-commit:
-
-```yaml
-- id: jenkins-lint
-  args: [--ignore, unpinned-library]
-```
+`// jenkins-lint: ignore[rule]` on a line, `--ignore rule` for every file,
+`--skip` and the baseline: see [Suppressing findings](../suppression.md).
 
 ## Fixing, output and exit codes
 
