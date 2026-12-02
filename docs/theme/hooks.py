@@ -49,8 +49,7 @@ COMPARE = re.compile(
 )
 H1_END = re.compile(r"</h1>")
 META_ROW = re.compile(
-    r"^\| Severity \| Confidence \| Persona \| Added in \|\n\|[-|]+\n"
-    r"\| (.+) \| (.+) \| (.+) \| (.+) \|$",
+    r"^\| Severity \| Confidence \| Persona \|\n\|[-|]+\n\| (.+) \| (.+) \| (.+) \|$",
     re.MULTILINE,
 )
 LEVEL = re.compile(
@@ -97,7 +96,7 @@ def rule_table(docs_dir: str, prefix: str) -> str:
     index = (Path(docs_dir) / "rules" / "README.md").read_text(encoding="utf-8")
     rows = []
     for rule, finds, fix, _ in INDEX_ROW.findall(index):
-        severity, confidence, persona, _ = meta(docs_dir, rule)
+        severity, confidence, persona = meta(docs_dir, rule)
         worst = levels(severity)[0][0]
         rows.append(
             f'<tr><td class="jl-status" title="{worst}">{symbol(STATUS[worst])}</td>'
@@ -119,8 +118,7 @@ def rule_table(docs_dir: str, prefix: str) -> str:
 
 def properties(docs_dir: str, rule: str) -> str:
     rows = []
-    *cells, added = meta(docs_dir, rule)
-    for name, cell in zip(("Severity", "Confidence", "Persona"), cells):
+    for name, cell in zip(("Severity", "Confidence", "Persona"), meta(docs_dir, rule)):
         lines = []
         for level, note in levels(cell):
             icon = (
@@ -129,7 +127,6 @@ def properties(docs_dir: str, rule: str) -> str:
             note = f' <span class="jl-job-note">{inline(note)}</span>' if note else ""
             lines.append(f'<span class="jl-level">{icon}{level}{note}</span>')
         rows.append(f'<tr><th scope="row">{name}</th><td>{"".join(lines)}</td></tr>')
-    rows.append(f'<tr><th scope="row">Added in</th><td>{inline(added)}</td></tr>')
     return f'<div class="sumi-table"><table class="jl-properties"><tbody>{"".join(rows)}</tbody></table></div>'
 
 

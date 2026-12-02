@@ -3,9 +3,9 @@
 A shared library is loaded from a branch, so the code the pipeline runs
 changes whenever someone pushes to that branch.
 
-| Severity | Confidence | Persona | Added in |
-|---|---|---|---|
-| medium | medium | regular | 1.7.0 |
+| Severity | Confidence | Persona |
+|---|---|---|
+| medium | medium | regular |
 
 <!-- before -->
 ```groovy

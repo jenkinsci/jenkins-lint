@@ -3,9 +3,9 @@
 The steps of a pipeline run on the Jenkins controller, because an `agent`
 or a `node` block asks for the controller's label.
 
-| Severity | Confidence | Persona | Added in |
-|---|---|---|---|
-| high | high; medium when the label also accepts other nodes | regular | 1.7.0 |
+| Severity | Confidence | Persona |
+|---|---|---|
+| high | high; medium when the label also accepts other nodes | regular |
 
 <!-- before -->
 ```groovy
