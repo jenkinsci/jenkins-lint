@@ -33,6 +33,11 @@ const DIAGNOSTIC_RULES: &[(&str, &str, &str)] = &[
         "A Declarative directive, such as environment { }, in a file without a pipeline block",
         "warning",
     ),
+    (
+        crate::noncps::STEP_IN_NONCPS,
+        "A Pipeline step, such as sh, called in a @NonCPS method",
+        "warning",
+    ),
 ];
 
 /// A file's findings, and the errors and warnings of checking it. A file

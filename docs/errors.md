@@ -11,6 +11,7 @@ Warnings are printed and do not.
 | [invalid-step-parameter](#invalid-step-parameter) | error, or warning | With `--plugins` or `--steps` |
 | [unknown-step](#unknown-step) | warning | With `--plugins` or `--steps` |
 | [declarative-in-scripted](#declarative-in-scripted) | warning | Always |
+| [step-in-noncps](#step-in-noncps) | warning | Always |
 
 ## invalid-pipeline
 
@@ -128,3 +129,44 @@ reports 107 warnings in 93 files from 58 repositories. One per repository,
 20 picked at random were all real: most are `environment { }` in a Scripted
 stage, which Apache TVM had in its generated Jenkinsfiles and later replaced
 with `withEnv`.
+
+## step-in-noncps
+
+A Pipeline step, such as `sh`, called in a method annotated with `@NonCPS`.
+Jenkins runs `@NonCPS` methods as plain Groovy, and steps that run on an
+agent, wait or take a block cannot run there. Jenkins does not fail the
+build: it logs a warning, skips the rest of the method, and the call returns
+the step's result instead of the method's:
+
+```text
+expected to call WorkflowScript.routeUrl but wound up catching sh; please see: https://jenkins.io/redirect/pipeline-cps-method-mismatches/
+```
+
+<!-- example: step-in-noncps -->
+```console
+$ jenkins-lint Jenkinsfile
+warning[step-in-noncps]: sh is a Pipeline step, but routeUrl() is @NonCPS, so Jenkins does not run it as written: it logs "expected to call routeUrl but wound up catching sh", skips the rest of the method, and routeUrl() returns the step's result instead. Remove @NonCPS, or call the step outside the method.
+ --> Jenkinsfile:3:15
+  |
+3 |     def url = sh(script: "oc get route ${route} -o jsonpath='{.spec.host}'", returnStdout: true)
+  |               ^
+
+1 warning.
+```
+
+Here `routeUrl` returns the output of `sh`, not the URL built from it. Remove
+`@NonCPS`, or call the step outside the method and pass its result in: keep
+`@NonCPS` for methods that only work on values, such as parsing JSON.
+
+It reports steps that run on an agent or wait, such as `sh`, `bat`,
+`readFile`, `writeFile`, `input`, `sleep` and `build`, and steps that take a
+block, such as `node`, `stage`, `dir`, `timeout`, `retry` and `parallel`. It
+does not report `echo`, `error`, `properties` and other steps that act
+instantly, which Jenkins runs in a `@NonCPS` method, nor a step called on an
+object, such as `steps.sh` in a library class. A method or a variable of the
+same name in the file turns it off for that name.
+
+On 17,462 public Jenkinsfiles and shared library files from GitHub, it
+reports 126 warnings in 23 files from 15 repositories. One per repository,
+all 15 were real. Most call `sh` in a `@NonCPS` method, such as a helper
+for OpenShift route URLs copied across several repositories.

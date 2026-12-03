@@ -5,7 +5,7 @@ use crate::diag::{Diagnostic, Report};
 use crate::rules::fix::{Fix, Mode};
 use crate::rules::{self, Filter, Finding, Persona};
 use crate::steps::Catalog;
-use crate::{lexer, parser, scripted, steps, validate};
+use crate::{lexer, noncps, parser, scripted, steps, validate};
 
 /// Stack for the thread that checks files. The parser stops at
 /// parser::MAX_DEPTH, which needs far less than this even in a debug build;
@@ -29,7 +29,8 @@ pub fn lint_with(src: &str, catalog: Option<&Catalog>, library: bool) -> Report 
             }
         }
     };
-    let library = library || rules::annotations(&tokens).iter().any(|a| a.name == "Library");
+    let annotations = rules::annotations(&tokens);
+    let library = library || annotations.iter().any(|a| a.name == "Library");
     match parser::parse(tokens) {
         Ok(stmts) => {
             let mut report = validate::validate_with(&stmts, catalog.map(|c| (c, library)));
@@ -41,6 +42,7 @@ pub fn lint_with(src: &str, catalog: Option<&Catalog>, library: bool) -> Report 
                     .retain(|d| d.code != Some(steps::UNKNOWN_STEP) || found.iter().all(|f| f.pos != d.pos));
                 report.diagnostics.extend(found);
             }
+            report.diagnostics.extend(noncps::check(&stmts, &annotations));
             report
                 .diagnostics
                 .retain(|d| d.code.is_none_or(|code| !rules::ignored(&comments, code, d.pos.line)));
