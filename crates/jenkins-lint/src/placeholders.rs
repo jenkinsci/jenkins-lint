@@ -47,12 +47,19 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Diagnostic> {
         let found = placeholders(value);
         let Some((obj, name)) = found.first() else { return };
         let shown = found.iter().map(|(o, n)| format!("${{{o}.{n}}}")).collect::<Vec<_>>().join(", ");
+        // How the script reads an environment variable.
+        let var = |v: &str| match *step {
+            "bat" => format!("%{v}%"),
+            "powershell" | "pwsh" => format!("$env:{v}"),
+            _ => format!("${v}"),
+        };
         let instead = match (*step, obj.as_str()) {
             ("echo" | "error", _) => format!("a double-quoted string: \"...${{{obj}.{name}}}...\""),
-            (_, "currentBuild") => format!("withEnv([\"NAME=${{{obj}.{name}}}\"]) {{ ... }} around the step, and $NAME in the script"),
-            ("bat", _) => format!("the environment variable %{name}%, which Jenkins sets"),
-            ("powershell" | "pwsh", _) => format!("the environment variable $env:{name}, which Jenkins sets"),
-            _ => format!("the environment variable ${name}, which Jenkins sets"),
+            (_, "currentBuild") => format!(
+                "withEnv([\"NAME=${{{obj}.{name}}}\"]) {{ ... }} around the step, and {} in the script",
+                var("NAME")
+            ),
+            _ => format!("the environment variable {}, which Jenkins sets", var(name)),
         };
         let what = match *step {
             "echo" | "error" => format!("{step} prints {shown} as it is"),
@@ -122,6 +129,16 @@ mod tests {
         );
         assert!(got[2].1.contains("Use a double-quoted string"), "{}", got[2].1);
         assert!(got[3].1.contains("%TARGET%"), "{}", got[3].1);
+        // currentBuild is not an environment variable: withEnv, read the way each step reads one.
+        let src = "node {\n    sh 'echo ${currentBuild.result}'\n    bat 'echo ${currentBuild.result}'\n    pwsh 'echo ${currentBuild.result}'\n    powershell 'echo ${params.P}'\n}\n";
+        let got = warned(src);
+        assert_eq!(got.len(), 4);
+        for (i, var) in ["$NAME in the script", "%NAME% in the script", "$env:NAME in the script", "$env:P,"]
+            .iter()
+            .enumerate()
+        {
+            assert!(got[i].1.contains(var), "{}", got[i].1);
+        }
         // In Declarative, and two placeholders in one string.
         let src = "pipeline {\n    agent any\n    stages {\n        stage('a') {\n            steps {\n                sh 'echo ${env.A} ${params.B} ${env.A}'\n            }\n        }\n    }\n}\n";
         let got = warned(src);
