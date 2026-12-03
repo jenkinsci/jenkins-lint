@@ -20,7 +20,12 @@ pub const UNKNOWN_STEP: &str = "unknown-step";
 /// A parameter that the step does not take, or a required one left out.
 pub const INVALID_PARAMETER: &str = "invalid-step-parameter";
 /// The codes of errors and warnings, which `--ignore` and ignore comments name.
-pub const CODES: &[&str] = &[UNKNOWN_STEP, INVALID_PARAMETER, crate::scripted::DECLARATIVE_IN_SCRIPTED];
+pub const CODES: &[&str] = &[
+    UNKNOWN_STEP,
+    INVALID_PARAMETER,
+    crate::scripted::DECLARATIVE_IN_SCRIPTED,
+    crate::noncps::STEP_IN_NONCPS,
+];
 
 #[derive(Deserialize)]
 struct File {

@@ -1,0 +1,9 @@
+@NonCPS
+def routeUrl(String route) {
+    def url = sh(script: "oc get route ${route} -o jsonpath='{.spec.host}'", returnStdout: true)
+    return "https://${url.trim()}"
+}
+
+node {
+    echo routeUrl('frontend')
+}

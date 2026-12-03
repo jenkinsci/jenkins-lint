@@ -9,6 +9,7 @@ pub mod cli;
 pub mod diag;
 pub mod discover;
 pub mod lexer;
+pub mod noncps;
 pub mod output;
 pub mod parser;
 pub mod remote;
