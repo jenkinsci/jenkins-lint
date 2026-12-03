@@ -12,6 +12,7 @@ pub mod lexer;
 pub mod noncps;
 pub mod output;
 pub mod parser;
+pub mod placeholders;
 pub mod remote;
 pub mod rules;
 pub mod sarif;

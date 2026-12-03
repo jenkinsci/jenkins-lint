@@ -12,6 +12,7 @@ Warnings are printed and do not.
 | [unknown-step](#unknown-step) | warning | With `--plugins` or `--steps` |
 | [declarative-in-scripted](#declarative-in-scripted) | warning | Always |
 | [step-in-noncps](#step-in-noncps) | warning | Always |
+| [single-quoted-placeholder](#single-quoted-placeholder) | warning | Always |
 
 ## invalid-pipeline
 
@@ -170,3 +171,45 @@ On 17,462 public Jenkinsfiles and shared library files from GitHub, it
 reports 126 warnings in 23 files from 15 repositories. One per repository,
 all 15 were real. Most call `sh` in a `@NonCPS` method, such as a helper
 for OpenShift route URLs copied across several repositories.
+
+## single-quoted-placeholder
+
+A Groovy placeholder, such as `${env.GIT_COMMIT}`, `${params.TARGET}` or
+`${currentBuild.result}`, in a single-quoted string passed to `sh`, `bat`,
+`powershell`, `pwsh`, `echo` or `error`. Groovy fills in placeholders only in
+double-quoted strings, so the step gets the text as it is. The shell of `sh`
+then fails the build:
+
+```text
+/var/jenkins/workspace/app@tmp/durable-1a2b3c/script.sh: 1: Bad substitution
+```
+
+<!-- example: single-quoted-placeholder -->
+```console
+$ jenkins-lint Jenkinsfile
+warning[single-quoted-placeholder]: Groovy does not fill in ${env.GIT_COMMIT} in a single-quoted string, so the shell gets ${env.GIT_COMMIT} as it is and fails with "Bad substitution". Use the environment variable $GIT_COMMIT, which Jenkins sets.
+ --> Jenkinsfile:6:20
+  |
+6 |                 sh 'kubectl set image deploy/app app=registry/app:${env.GIT_COMMIT}'
+  |                    ^
+
+1 warning.
+```
+
+Jenkins sets every environment variable and build parameter in the
+environment of the script, so the fix keeps the single quotes and lets the
+shell read the variable: `$GIT_COMMIT` in `sh`, `%GIT_COMMIT%` in `bat`, and
+`$env:GIT_COMMIT` in PowerShell. A double-quoted string would work too, but
+it puts the value into the script, which
+[script-injection](rules/script-injection.md) reports for values others can
+set. In `echo` and `error`, which print the text, a double-quoted string is
+the fix.
+
+Only `env`, `params` and `currentBuild` are reported: `${project.version}`
+in a Maven command line, `$NAME` and `${NAME}` are meant for the tool or the
+shell. Other steps, such as `writeFile`, are not checked.
+
+On 17,462 public Jenkinsfiles and shared library files from GitHub, it
+reports 137 warnings in 46 files from 45 repositories. One per repository, 20
+picked at random were all real: most are a `${env.X}` or `${params.X}` in an
+`sh '''...'''` script.

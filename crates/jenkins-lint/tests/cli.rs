@@ -319,6 +319,22 @@ fn steps_in_noncps_methods() {
 }
 
 #[test]
+fn placeholders_in_single_quotes() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", "node {\n    sh 'make ${params.TARGET}'\n}\n");
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(r.code, 0, "{}", r.out);
+    assert!(
+        r.err
+            .contains("Jenkinsfile:2:8: warning: single-quoted-placeholder: Groovy does not fill in ${params.TARGET}"),
+        "{}",
+        r.err
+    );
+    let r = run(dir.path(), &["--ignore", "single-quoted-placeholder", "Jenkinsfile"]);
+    assert!(!r.err.contains("single-quoted-placeholder"), "{}", r.err);
+}
+
+#[test]
 fn include_and_skip() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", VALID);
