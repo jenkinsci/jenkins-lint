@@ -22,6 +22,7 @@ any other Groovy file without a `pipeline { … }` block are checked too:
 | Declarative structure | — | error |
 | [Security rules](rules/README.md) | ✓ | ✓ |
 | Step parameters, with [`--steps`](steps.md) | warning | error |
+| [Declarative directives](errors.md#declarative-in-scripted), such as `environment { }` | warning | — |
 
 Scripted code has no structure for Jenkins to validate: before a build, Jenkins
 only compiles its Groovy, and other mistakes show up when the build runs. So a
