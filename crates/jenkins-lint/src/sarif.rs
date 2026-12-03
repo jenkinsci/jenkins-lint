@@ -38,6 +38,11 @@ const DIAGNOSTIC_RULES: &[(&str, &str, &str)] = &[
         "A Pipeline step, such as sh, called in a @NonCPS method",
         "warning",
     ),
+    (
+        crate::placeholders::SINGLE_QUOTED_PLACEHOLDER,
+        "A placeholder such as ${env.X} in a single-quoted string, which Groovy does not fill in",
+        "warning",
+    ),
 ];
 
 /// A file's findings, and the errors and warnings of checking it. A file
