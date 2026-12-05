@@ -370,15 +370,22 @@ fn parts(path: &str) -> Vec<String> {
 /// Whether `path` matches the glob `pattern`, compared from the right one
 /// path segment at a time: `vars/*.groovy` matches `lib/vars/a.groovy`. An
 /// absolute pattern must match the whole path. `*` and `?` stay within a
-/// segment.
+/// segment; `**` matches any number of segments.
 pub fn path_match(path: &str, pattern: &str) -> bool {
-    let path_parts = parts(path);
-    let pat_parts = parts(pattern);
-    if pat_parts.is_empty() {
-        return false;
+    segments_match(&parts(path), &parts(pattern), Path::new(pattern).has_root())
+}
+
+/// `path_match` for a path relative to a config file's directory, where a
+/// pattern that starts with `/` is anchored to that directory.
+pub fn relative_match(path: &str, pattern: &str) -> bool {
+    match pattern.strip_prefix('/') {
+        Some(anchored) => segments_match(&parts(path), &parts(anchored), true),
+        None => path_match(path, pattern),
     }
-    let absolute = Path::new(pattern).has_root();
-    if absolute && pat_parts.len() != path_parts.len() || pat_parts.len() > path_parts.len() {
+}
+
+fn segments_match(path: &[String], pattern: &[String], anchored: bool) -> bool {
+    if pattern.is_empty() {
         return false;
     }
     let fold = |s: &str| -> Vec<char> {
@@ -388,11 +395,19 @@ pub fn path_match(path: &str, pattern: &str) -> bool {
             s.chars().collect()
         }
     };
-    path_parts
-        .iter()
-        .rev()
-        .zip(pat_parts.iter().rev())
-        .all(|(part, pat)| part == pat && pat == "/" || fnmatch(&fold(part), &fold(pat)))
+    fn walk(path: &[String], pat: &[String], eq: &dyn Fn(&str, &str) -> bool) -> bool {
+        match pat.split_first() {
+            None => path.is_empty(),
+            Some((p, rest)) if p == "**" => (0..=path.len()).any(|i| walk(&path[i..], rest, eq)),
+            Some((p, rest)) => path.first().is_some_and(|s| eq(s, p)) && walk(&path[1..], rest, eq),
+        }
+    }
+    let eq = |part: &str, pat: &str| part == pat && pat == "/" || fnmatch(&fold(part), &fold(pat));
+    if anchored {
+        walk(path, pattern, &eq)
+    } else {
+        (0..=path.len()).any(|i| walk(&path[i..], pattern, &eq))
+    }
 }
 
 #[cfg(test)]
@@ -575,6 +590,14 @@ mod tests {
         assert!(path_match("/abs/Jenkinsfile", "/abs/*"));
         assert!(!path_match("rel/abs/Jenkinsfile", "/abs/*"));
         assert!(!path_match("anything", ""));
+        assert!(path_match("test/a/b/Jenkinsfile", "test/**"));
+        assert!(path_match("x/test/a/Jenkinsfile", "test/**/Jenkinsfile"));
+        assert!(path_match("test/Jenkinsfile", "test/**/Jenkinsfile"));
+        assert!(!path_match("test/a/Jenkinsfile.e2e", "test/**/Jenkinsfile"));
+        assert!(path_match("a/b/c.groovy", "**/*.groovy"));
+        assert!(relative_match("ci/Jenkinsfile", "/ci/Jenkinsfile"));
+        assert!(!relative_match("sub/ci/Jenkinsfile", "/ci/Jenkinsfile"));
+        assert!(relative_match("sub/ci/Jenkinsfile", "ci/Jenkinsfile"));
     }
 
     #[test]

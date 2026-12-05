@@ -1006,3 +1006,146 @@ fn bad_steps_files() {
         assert!(r.err.contains(error), "{file}: {}", r.err);
     }
 }
+
+const IMAGE: &str =
+    "pipeline {\n  agent { docker { image 'maven' } }\n  stages { stage('a') { steps {\n    sh \"echo ${env.CHANGE_TITLE}\"\n  } } }\n}\n";
+
+/// A repository with a Jenkinsfile in the root, test/ and sub/, each with an
+/// unpinned-image and a script-injection finding.
+fn configured(config: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    for name in ["Jenkinsfile", "test/Jenkinsfile", "sub/Jenkinsfile"] {
+        write(dir.path(), name, IMAGE);
+    }
+    write(dir.path(), ".jenkins-lint.yml", config);
+    dir
+}
+
+/// file:rule of each finding in concise output.
+fn found(out: &str) -> Vec<String> {
+    let mut v: Vec<String> = out
+        .lines()
+        .filter_map(|l| {
+            let (file, rest) = l.split_once(':')?;
+            let rule = rest.split(": ").nth(2)?;
+            Some(format!("{file}:{rule}"))
+        })
+        .collect();
+    v.sort();
+    v
+}
+
+#[test]
+fn each_file_uses_its_nearest_config() {
+    let dir = configured("rules:\n  unpinned-image:\n    ignore: [\"test/**\"]\n");
+    write(
+        dir.path(),
+        "sub/.jenkins-lint.yml",
+        "rules:\n  script-injection:\n    disable: true\n",
+    );
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert_eq!(
+        found(&r.out),
+        [
+            "Jenkinsfile:script-injection",
+            "Jenkinsfile:unpinned-image",
+            "sub/Jenkinsfile:unpinned-image",
+            "test/Jenkinsfile:script-injection",
+        ]
+    );
+    // The same from inside test/: the result does not depend on where it runs.
+    let r = run(&dir.path().join("test"), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(found(&r.out), ["Jenkinsfile:script-injection"]);
+}
+
+#[test]
+fn the_command_line_wins() {
+    let dir = configured("min-severity: high\nrules:\n  script-injection:\n    disable: true\n");
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str()), (0, ""), "{}", r.err);
+    let r = run(dir.path(), &["--min-severity", "low", "--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(found(&r.out), ["Jenkinsfile:unpinned-image"]);
+    let r = run(
+        dir.path(),
+        &[
+            "--no-config",
+            "--ignore",
+            "unpinned-image",
+            "--output-format",
+            "concise",
+            "Jenkinsfile",
+        ],
+    );
+    assert_eq!(found(&r.out), ["Jenkinsfile:script-injection"]);
+    write(dir.path(), "other.yml", "rules:\n  unpinned-image:\n    disable: true\n");
+    let r = run(dir.path(), &["--config", "other.yml", "--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(found(&r.out), ["Jenkinsfile:script-injection"]);
+}
+
+#[test]
+fn skip_applies_to_files_named_on_the_command_line() {
+    let dir = configured("skip: [\"/test/**\"]\n");
+    let r = run(dir.path(), &["-v", "test/Jenkinsfile"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(r.out.contains("⊘ test/Jenkinsfile: Skipped (matches skip pattern)"), "{}", r.out);
+    // Anchored to the config file's directory: sub/test/ is checked.
+    write(dir.path(), "sub/test/Jenkinsfile", IMAGE);
+    let r = run(dir.path(), &["sub/test/Jenkinsfile"]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+}
+
+#[test]
+fn a_config_above_the_git_root_is_not_used() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), ".jenkins-lint.yml", "rules:\n  script-injection:\n    disable: true\n");
+    std::fs::create_dir_all(dir.path().join("repo/.git")).unwrap();
+    write(dir.path(), "repo/Jenkinsfile", INJECTION);
+    let r = run(&dir.path().join("repo"), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(found(&r.out), ["Jenkinsfile:script-injection"]);
+}
+
+#[test]
+fn config_errors_stop_the_run() {
+    for (config, message) in [
+        (
+            "min_severity: high\n",
+            ".jenkins-lint.yml:1:1: unknown key `min_severity`; did you mean `min-severity`?",
+        ),
+        (
+            "rules:\n  unpined-image:\n    disable: true\n",
+            ".jenkins-lint.yml:2:3: unknown rule `unpined-image`; did you mean `unpinned-image`?",
+        ),
+        ("rules:\n  unpinned-image:\n    disable: yes\n", "invalid boolean"),
+        (
+            "persona: everything\n",
+            "unknown value `everything`; expected one of regular, pedantic, auditor",
+        ),
+        ("steps: [missing.json]\n", "missing.json"),
+        ("baseline: missing.json\n", "baseline file not found"),
+    ] {
+        let dir = configured(config);
+        let r = run(dir.path(), &["Jenkinsfile"]);
+        assert_eq!(r.code, 2, "{config}: {}{}", r.out, r.err);
+        assert!(r.err.contains(message), "{config}: {}", r.err);
+    }
+    let dir = configured("");
+    write(dir.path(), ".jenkins-lint.yaml", "");
+    let r = run(dir.path(), &["Jenkinsfile"]);
+    assert_eq!(r.code, 2, "{}", r.err);
+    assert!(r.err.contains("keep one"), "{}", r.err);
+    // --no-config reads none of them.
+    assert_eq!(run(dir.path(), &["--no-config", "Jenkinsfile"]).code, 1);
+}
+
+#[test]
+fn the_config_names_the_baseline() {
+    let dir = configured("baseline: ci/known.json\n");
+    std::fs::create_dir(dir.path().join("ci")).unwrap();
+    let r = run(dir.path(), &["--write-baseline", "--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(dir.path().join("ci/known.json").is_file());
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str()), (0, "No new findings, 2 in the baseline\n"), "{}", r.err);
+}

@@ -1,21 +1,23 @@
 //! The jenkins-lint command: which files to check, the options, and the
 //! output.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 
 use clap::error::ErrorKind;
-use clap::{CommandFactory, Parser, ValueEnum};
+use clap::parser::ValueSource;
+use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
 
 use crate::baseline::{self, Baseline};
 use crate::check::{fix, lint_with};
+use crate::config::{self, Config};
 use crate::diag::{Report, Severity};
-use crate::discover::{expand_paths, path_match, LIBRARY_DIRS};
+use crate::discover::{expand_paths, path_match, relative_match, LIBRARY_DIRS};
 use crate::output::{
     diagnostics_full, diagnostics_text, file_json, findings_full, findings_text, fixed_text, github_annotations, renderer, UnreadableJson,
 };
@@ -162,6 +164,14 @@ struct Args {
     #[arg(long, conflicts_with = "baseline", help_heading = "Baseline")]
     no_baseline: bool,
 
+    /// Read the settings from this file only, instead of the nearest
+    /// .jenkins-lint.yml of each file
+    #[arg(long, value_name = "FILE", conflicts_with = "no_config", help_heading = "Settings")]
+    config: Option<PathBuf>,
+    /// Read no .jenkins-lint.yml
+    #[arg(long, help_heading = "Settings")]
+    no_config: bool,
+
     /// Output format. sarif exits with 0 when there are findings, so that the
     /// report can be uploaded
     #[arg(long, value_enum, value_name = "FORMAT", default_value_t = Format::Full)]
@@ -196,9 +206,16 @@ pub struct Options {
     pub username: Option<String>,
     pub token: Option<String>,
     pub jobs: usize,
-    /// The steps files, merged: None checks no steps.
-    pub steps: Option<Catalog>,
-    pub filter: Filter,
+    /// --steps or --plugins, merged: they replace a config file's.
+    pub steps: Option<Arc<Catalog>>,
+    /// --persona, --min-severity and --min-confidence, where given: they
+    /// win over a config file.
+    pub persona: Option<Persona>,
+    pub min_severity: Option<rules::Severity>,
+    pub min_confidence: Option<Confidence>,
+    /// --ignore: added to the rules a config file turns off.
+    pub ignore: Vec<&'static str>,
+    pub config: ConfigChoice,
     /// --fix: rewrite the files with the fixes.
     pub fix: bool,
     /// --unsafe-fixes: the fixes include those that can change behaviour.
@@ -211,10 +228,24 @@ pub struct Options {
     pub skip: Vec<String>,
     pub include: Vec<String>,
     pub verbose: bool,
-    /// The baseline file to read, and with --write-baseline to write.
+    /// The baseline file to read, and with --write-baseline to write, where
+    /// a config file names none.
     pub baseline: Option<PathBuf>,
+    /// --baseline or --no-baseline: a config file's baseline is not used.
+    pub baseline_given: bool,
     pub write_baseline: bool,
     pub prune_baseline: bool,
+}
+
+/// Which config files to read.
+#[derive(Debug)]
+pub enum ConfigChoice {
+    /// The nearest .jenkins-lint.yml of each file.
+    Find,
+    /// --config: this one for every file.
+    File(Box<Config>),
+    /// --no-config.
+    Off,
 }
 
 /// The options, read from the command line and the environment: an `env`
@@ -254,7 +285,9 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         let _ = e.print();
         ExitCode::from(e.exit_code() as u8)
     };
-    let a = Args::try_parse_from(argv).map_err(fail)?;
+    let matches = Args::command().try_get_matches_from(argv).map_err(fail)?;
+    let a = Args::from_arg_matches(&matches).map_err(fail)?;
+    let given = |id: &str| matches.value_source(id) == Some(ValueSource::CommandLine);
     let error = |kind: ErrorKind, message: &str| fail(Args::command().error(kind, message));
     if a.diff && !a.output_format.is_text() {
         return Err(error(
@@ -309,26 +342,11 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         }
         None => baseline::find(&cwd).or_else(|| a.write_baseline.then(|| baseline::default_path(&cwd))),
     };
-    if a.prune_baseline && baseline.as_ref().is_none_or(|p| !p.is_file()) {
-        return Err(error(ErrorKind::ValueValidation, "--prune-baseline needs a baseline file"));
-    }
-    let catalog = match (&a.plugins, a.steps.is_empty()) {
-        (Some(path), _) => {
-            let text = std::fs::read_to_string(path)
-                .map_err(|e| error(ErrorKind::ValueValidation, &format!("--plugins {}: {e}", path.display())))?;
-            let names =
-                steps::plugin_names(&text).map_err(|e| error(ErrorKind::ValueValidation, &format!("--plugins {}: {e}", path.display())))?;
-            let (catalog, missing) = Catalog::bundled(&names);
-            if !missing.is_empty() {
-                eprintln!(
-                    "ℹ Not in the step catalog: {}. Their steps are not known, so unknown steps are not reported.",
-                    missing.join(", ")
-                );
-            }
-            Some(catalog)
-        }
-        (None, true) => None,
-        (None, false) => Some(Catalog::load(&a.steps).map_err(|e| error(ErrorKind::ValueValidation, &format!("--steps {e}")))?),
+    let catalog = load_catalog(&a.steps, a.plugins.as_deref()).map_err(|e| error(ErrorKind::ValueValidation, &e))?;
+    let config = match a.config {
+        _ if a.no_config => ConfigChoice::Off,
+        Some(path) => ConfigChoice::File(Box::new(config::load(&path).map_err(|e| error(ErrorKind::ValueValidation, &e))?)),
+        None => ConfigChoice::Find,
     };
     let mut ignore = a.ignore;
     ignore.dedup();
@@ -338,17 +356,16 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         username,
         token,
         jobs: a.jobs as usize,
-        steps: catalog,
-        filter: Filter {
-            persona: match a.persona {
-                PersonaArg::Regular => Persona::Regular,
-                PersonaArg::Pedantic => Persona::Pedantic,
-                PersonaArg::Auditor => Persona::Auditor,
-            },
-            min_severity: level(a.min_severity).0,
-            min_confidence: level(a.min_confidence).1,
-            ignore,
-        },
+        steps: catalog.map(Arc::new),
+        persona: given("persona").then_some(match a.persona {
+            PersonaArg::Regular => Persona::Regular,
+            PersonaArg::Pedantic => Persona::Pedantic,
+            PersonaArg::Auditor => Persona::Auditor,
+        }),
+        min_severity: given("min_severity").then_some(level(a.min_severity).0),
+        min_confidence: given("min_confidence").then_some(level(a.min_confidence).1),
+        ignore,
+        config,
         fix: a.fix,
         unsafe_fixes: a.unsafe_fixes,
         show_fixes: a.show_fixes,
@@ -358,6 +375,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         include: a.include,
         verbose: a.verbose,
         baseline,
+        baseline_given: a.no_baseline || given("baseline"),
         write_baseline: a.write_baseline,
         prune_baseline: a.prune_baseline,
     })
@@ -374,12 +392,200 @@ impl Options {
     }
 }
 
-fn skip_reason(path: &Path, o: &Options) -> Option<&'static str> {
+/// The steps of --steps files, or of the plugins in a plugins.txt.
+fn load_catalog(steps: &[PathBuf], plugins: Option<&Path>) -> Result<Option<Catalog>, String> {
+    if let Some(path) = plugins {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("--plugins {}: {e}", path.display()))?;
+        let names = steps::plugin_names(&text).map_err(|e| format!("--plugins {}: {e}", path.display()))?;
+        let (catalog, missing) = Catalog::bundled(&names);
+        if !missing.is_empty() {
+            eprintln!(
+                "ℹ Not in the step catalog: {}. Their steps are not known, so unknown steps are not reported.",
+                missing.join(", ")
+            );
+        }
+        return Ok(Some(catalog));
+    }
+    if steps.is_empty() {
+        return Ok(None);
+    }
+    Catalog::load(steps).map(Some).map_err(|e| format!("--steps {e}"))
+}
+
+/// What applies to the files of one config file, or of none: the config
+/// file with the command line over it.
+struct Settings {
+    config: Option<Config>,
+    filter: Filter,
+    steps: Option<Arc<Catalog>>,
+    baseline: Option<PathBuf>,
+}
+
+impl Settings {
+    fn new(o: &Options, config: Option<Config>) -> Result<Settings, String> {
+        let c = config.as_ref();
+        let mut ignore = o.ignore.clone();
+        for id in c.map(|c| c.disable.as_slice()).unwrap_or_default() {
+            if !ignore.contains(id) {
+                ignore.push(id);
+            }
+        }
+        let filter = Filter {
+            persona: o.persona.or(c.and_then(|c| c.persona)).unwrap_or(Persona::Regular),
+            min_severity: o.min_severity.or(c.and_then(|c| c.min_severity)).unwrap_or(rules::Severity::Low),
+            min_confidence: o.min_confidence.or(c.and_then(|c| c.min_confidence)).unwrap_or(Confidence::Low),
+            ignore,
+        };
+        let name = |c: &Config| c.path.display().to_string();
+        let steps = match c {
+            _ if o.steps.is_some() => o.steps.clone(),
+            Some(c) => load_catalog(&c.steps, c.plugins.as_deref())
+                .map_err(|e| format!("{}: {}", name(c), e.trim_start_matches("--")))?
+                .map(Arc::new),
+            None => None,
+        };
+        let baseline = match c.and_then(|c| c.baseline.as_ref()) {
+            Some(path) if !o.baseline_given => {
+                if !o.write_baseline && !path.is_file() {
+                    return Err(format!("{}: baseline file not found: {}", name(c.unwrap()), path.display()));
+                }
+                Some(path.clone())
+            }
+            _ => o.baseline.clone(),
+        };
+        Ok(Settings {
+            config,
+            filter,
+            steps,
+            baseline,
+        })
+    }
+}
+
+/// A file to check, and what applies to it.
+struct Job {
+    path: PathBuf,
+    /// Its settings, in Plan::settings.
+    settings: usize,
+    /// Why it is skipped.
+    skip: Option<&'static str>,
+    filter: Filter,
+}
+
+struct Plan {
+    settings: Vec<Settings>,
+    jobs: Vec<Job>,
+}
+
+/// The settings of each file: its nearest config file's, or --config's.
+fn plan(files: &[PathBuf], o: &Options) -> Result<Plan, String> {
+    let mut settings: Vec<Settings> = Vec::new();
+    let mut by_config: HashMap<Option<PathBuf>, usize> = HashMap::new();
+    let mut by_dir: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let cwd = cwd.canonicalize().unwrap_or(cwd);
+    let mut jobs = Vec::new();
+    // The rules.<id>.ignore patterns that match a file: (settings, pattern).
+    let mut used: HashSet<(usize, usize)> = HashSet::new();
+    for path in files {
+        let full = path.canonicalize().unwrap_or_else(|_| cwd.join(path));
+        let key = match &o.config {
+            ConfigChoice::Off => None,
+            ConfigChoice::File(c) => Some(c.path.clone()),
+            ConfigChoice::Find => {
+                let dir = full.parent().map(Path::to_path_buf).unwrap_or_default();
+                match by_dir.get(&dir) {
+                    Some(found) => found.clone(),
+                    None => {
+                        // Named from here when it is under here.
+                        let found = config::find(&dir)?.map(|p| p.strip_prefix(&cwd).map(Path::to_path_buf).unwrap_or(p));
+                        by_dir.insert(dir, found.clone());
+                        found
+                    }
+                }
+            }
+        };
+        let index = match by_config.get(&key) {
+            Some(i) => *i,
+            None => {
+                let config = match (&o.config, &key) {
+                    (ConfigChoice::File(c), _) => Some((**c).clone()),
+                    (_, Some(path)) => Some(config::load(path)?),
+                    (_, None) => None,
+                };
+                settings.push(Settings::new(o, config)?);
+                by_config.insert(key, settings.len() - 1);
+                settings.len() - 1
+            }
+        };
+        let s = &settings[index];
+        let rel = s
+            .config
+            .as_ref()
+            .and_then(|c| full.strip_prefix(&c.dir).ok())
+            .map(|r| r.to_string_lossy().replace('\\', "/"));
+        let mut filter = s.filter.clone();
+        if let (Some(c), Some(rel)) = (&s.config, &rel) {
+            for (k, (id, pattern)) in c.ignore.iter().enumerate() {
+                if relative_match(rel, pattern) {
+                    used.insert((index, k));
+                    if !filter.ignore.contains(id) {
+                        filter.ignore.push(id);
+                    }
+                }
+            }
+        }
+        jobs.push(Job {
+            skip: skip_reason(path, rel.as_deref(), o, s),
+            path: path.clone(),
+            settings: index,
+            filter,
+        });
+    }
+    if o.verbose {
+        let say = |line: String| {
+            if o.format.is_text() {
+                println!("{line}");
+            } else {
+                eprintln!("{line}");
+            }
+        };
+        for (i, s) in settings.iter().enumerate() {
+            let Some(c) = &s.config else { continue };
+            let off = if c.disable.is_empty() {
+                String::new()
+            } else {
+                format!(" (rules off: {})", c.disable.join(", "))
+            };
+            say(format!("ℹ Using {}{off}", c.path.display()));
+            for (k, (id, pattern)) in c.ignore.iter().enumerate() {
+                if !used.contains(&(i, k)) {
+                    say(format!(
+                        "ℹ {}: rules.{id}.ignore `{pattern}` matches no file checked",
+                        c.path.display()
+                    ));
+                }
+            }
+        }
+    }
+    Ok(Plan { settings, jobs })
+}
+
+/// Why a file is not checked: --include, --skip and the config file's.
+/// `rel` is its path from the config file's directory.
+fn skip_reason(path: &Path, rel: Option<&str>, o: &Options, s: &Settings) -> Option<&'static str> {
     let p = path.to_string_lossy();
-    if !o.include.is_empty() && !o.include.iter().any(|pat| path_match(&p, pat)) {
+    let (include, skip) = match &s.config {
+        Some(c) => (c.include.as_slice(), c.skip.as_slice()),
+        None => (&[][..], &[][..]),
+    };
+    let in_config = |patterns: &[String]| rel.is_some_and(|r| patterns.iter().any(|pat| relative_match(r, pat)));
+    let given = |patterns: &[String]| patterns.iter().any(|pat| path_match(&p, pat));
+    let has_include = !(o.include.is_empty() && include.is_empty());
+    if has_include && !(given(&o.include) || in_config(include)) {
         return Some("does not match include pattern");
     }
-    if o.skip.iter().any(|pat| path_match(&p, pat)) {
+    if given(&o.skip) || in_config(skip) {
         return Some("matches skip pattern");
     }
     None
@@ -415,7 +621,7 @@ impl Checked {
 }
 
 /// Check one file, and with --fix rewrite it with the fixes made.
-fn check_file(path: &Path, o: &Options) -> Checked {
+fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>) -> Checked {
     let mode = o.mode();
     let src = match std::fs::read_to_string(path) {
         Ok(s) => s,
@@ -431,7 +637,7 @@ fn check_file(path: &Path, o: &Options) -> Checked {
             }
         }
     };
-    let parsed = fix(&src, &o.filter, mode);
+    let parsed = fix(&src, filter, mode);
     let analyzed = parsed.is_ok();
     let (fixed, findings, text, unreadable) = match parsed {
         Ok(f) if o.fix && f.src != src => match std::fs::write(path, &f.src) {
@@ -451,7 +657,7 @@ fn check_file(path: &Path, o: &Options) -> Checked {
     Checked {
         analyzed: analyzed && unreadable.is_none(),
         unreadable,
-        report: report(&text, path, o),
+        report: report(&text, path, filter, steps),
         text,
         findings,
         fixed,
@@ -459,25 +665,51 @@ fn check_file(path: &Path, o: &Options) -> Checked {
     }
 }
 
-/// The errors and warnings of a file, less the codes --ignore turns off.
-fn report(text: &str, path: &Path, o: &Options) -> Report {
-    let mut r = lint_with(text, o.steps.as_ref(), in_library(path));
-    r.diagnostics.retain(|d| d.code.is_none_or(|c| !o.filter.ignore.contains(&c)));
+/// The errors and warnings of a file, less the codes that are turned off.
+fn report(text: &str, path: &Path, filter: &Filter, steps: Option<&Catalog>) -> Report {
+    let mut r = lint_with(text, steps, in_library(path));
+    r.diagnostics.retain(|d| d.code.is_none_or(|c| !filter.ignore.contains(&c)));
     r
 }
 
-fn load_baseline(o: &Options) -> Result<Option<Baseline>, ExitCode> {
-    match &o.baseline {
-        None => Ok(None),
-        Some(path) => Baseline::load(path).map(Some).map_err(|e| {
+/// The baseline files of the settings, read once each.
+type Baselines = HashMap<PathBuf, Baseline>;
+
+fn load_baselines(plan: &Plan, o: &Options) -> Result<Baselines, ExitCode> {
+    let mut out = Baselines::new();
+    for path in plan.settings.iter().filter_map(|s| s.baseline.as_ref()) {
+        if out.contains_key(&baseline_key(path)) {
+            continue;
+        }
+        let b = Baseline::load(path).map_err(|e| {
             eprintln!("Error reading the baseline {e}");
             ExitCode::from(2)
-        }),
+        })?;
+        out.insert(baseline_key(path), b);
+    }
+    if o.prune_baseline && !out.values().any(|b| b.path.is_file()) {
+        eprintln!("error: --prune-baseline needs a baseline file");
+        return Err(ExitCode::from(2));
+    }
+    Ok(out)
+}
+
+/// One key for the paths of the same baseline file.
+fn baseline_key(path: &Path) -> PathBuf {
+    match (path.parent().and_then(|p| p.canonicalize().ok()), path.file_name()) {
+        (Some(dir), Some(name)) => dir.join(name),
+        _ => path.to_path_buf(),
     }
 }
 
+/// The baseline of a file's settings.
+fn baseline_of<'a>(baselines: &'a mut Baselines, plan: &Plan, job: &Job) -> Option<&'a mut Baseline> {
+    let path = plan.settings[job.settings].baseline.as_ref()?;
+    baselines.get_mut(&baseline_key(path))
+}
+
 /// The findings that are new, and how many are in the baseline.
-fn split(baseline: &mut Option<Baseline>, path: &Path, c: &mut Checked, write: bool) -> Vec<Finding> {
+fn split(baseline: Option<&mut Baseline>, path: &Path, c: &mut Checked, write: bool) -> Vec<Finding> {
     let all = std::mem::take(&mut c.findings);
     match baseline {
         // A file that does not parse keeps its entries.
@@ -494,8 +726,8 @@ fn split(baseline: &mut Option<Baseline>, path: &Path, c: &mut Checked, write: b
     }
 }
 
-fn fixed_note(baseline: &Option<Baseline>) -> Option<String> {
-    let n = baseline.as_ref().map_or(0, Baseline::fixed);
+fn fixed_note(baselines: &Baselines) -> Option<String> {
+    let n: usize = baselines.values().map(Baseline::fixed).sum();
     let (findings, occur) = if n == 1 { ("finding", "occurs") } else { ("findings", "occur") };
     (n > 0).then(|| format!("ℹ {n} {findings} in the baseline no longer {occur}: run with --prune-baseline to remove them"))
 }
@@ -519,16 +751,23 @@ pub fn run(o: Options) -> ExitCode {
     if files.is_empty() && !report {
         return ExitCode::SUCCESS;
     }
-    let selected: Vec<&PathBuf> = files.iter().filter(|f| skip_reason(f, &o).is_none()).collect();
-    if o.verbose && o.remote.is_none() && o.steps.is_none() && !report && !o.diff {
+    let plan = match plan(&files, &o) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let offline = plan.settings.iter().all(|s| s.steps.is_none());
+    if o.verbose && o.remote.is_none() && offline && !report && !o.diff {
         println!("{OFFLINE_NOTE}");
     }
-    let mut baseline = match load_baseline(&o) {
+    let mut baselines = match load_baselines(&plan, &o) {
         Ok(b) => b,
         Err(code) => return code,
     };
     if report || o.diff {
-        return write_report(&selected, &o, &mut baseline);
+        return write_report(&plan, &o, &mut baselines);
     }
 
     let mode = o.mode();
@@ -546,8 +785,9 @@ pub fn run(o: Options) -> ExitCode {
     let out_renderer = renderer(stdout.is_terminal());
     let err_renderer = renderer(std::io::stderr().is_terminal());
     let mut out = stdout.lock();
-    for path in &files {
-        if let Some(reason) = skip_reason(path, &o) {
+    for job in &plan.jobs {
+        let path = &job.path;
+        if let Some(reason) = job.skip {
             // With --remote, said in file order with the files Jenkins checks.
             if o.verbose && o.remote.is_none() {
                 let _ = writeln!(out, "⊘ {}: Skipped ({reason})", path.display());
@@ -555,8 +795,9 @@ pub fn run(o: Options) -> ExitCode {
             continue;
         }
         let name = path.to_string_lossy();
-        let mut c = check_file(path, &o);
-        c.findings = split(&mut baseline, path, &mut c, o.write_baseline);
+        let steps = plan.settings[job.settings].steps.as_deref();
+        let mut c = check_file(path, &o, &job.filter, steps);
+        c.findings = split(baseline_of(&mut baselines, &plan, job), path, &mut c, o.write_baseline);
         known += c.known;
         if o.show_fixes {
             let _ = write!(out, "{}", fixed_text(&name, &c.fixed));
@@ -598,7 +839,7 @@ pub fn run(o: Options) -> ExitCode {
             continue;
         }
         if c.report.declarative && o.remote.is_some() {
-            send.insert(path);
+            send.insert(path.as_path());
         } else if c.report.declarative {
             // A file that --fix changed is in the summary, not valid as it was.
             if show && c.findings.is_empty() && c.fixed.is_empty() {
@@ -639,7 +880,7 @@ pub fn run(o: Options) -> ExitCode {
     } else if warnings > 0 {
         let _ = writeln!(out, "{}", tally(errors, warnings).trim_end());
     }
-    if let Some(b) = &baseline {
+    for b in baselines.values() {
         if o.write_baseline {
             match b.write() {
                 Ok(n) => {
@@ -660,7 +901,10 @@ pub fn run(o: Options) -> ExitCode {
                     passed = false;
                 }
             }
-        } else if let Some(note) = fixed_note(&baseline) {
+        }
+    }
+    if !o.write_baseline && !o.prune_baseline {
+        if let Some(note) = fixed_note(&baselines) {
             let _ = writeln!(out, "{note}");
         }
     }
@@ -689,7 +933,7 @@ pub fn run(o: Options) -> ExitCode {
 
     if let Some(url) = &o.remote {
         let jenkins = Jenkins::new(url, o.username.as_deref(), o.token.as_deref());
-        passed &= validate_remote(&jenkins, &files, &send, &o, show);
+        passed &= validate_remote(&jenkins, &plan.jobs, &send, &o, show);
     }
     if passed {
         ExitCode::SUCCESS
@@ -700,8 +944,8 @@ pub fn run(o: Options) -> ExitCode {
 
 /// Validate the files in `send` with Jenkins, up to --jobs at a time, and
 /// print each result in the order of `files`. Returns whether all passed.
-fn validate_remote(jenkins: &Jenkins, files: &[PathBuf], send: &HashSet<&Path>, o: &Options, show: bool) -> bool {
-    let queue: Vec<&PathBuf> = files.iter().filter(|f| send.contains(f.as_path())).collect();
+fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &Options, show: bool) -> bool {
+    let queue: Vec<&PathBuf> = jobs.iter().map(|j| &j.path).filter(|f| send.contains(f.as_path())).collect();
     let next = AtomicUsize::new(0);
     let (tx, rx) = mpsc::channel::<(usize, Verdict)>();
     let mut all_valid = true;
@@ -726,8 +970,9 @@ fn validate_remote(jenkins: &Jenkins, files: &[PathBuf], send: &HashSet<&Path>, 
         let mut results: Vec<Option<Verdict>> = vec![None; queue.len()];
         let mut index = 0;
         let mut pending = rx.iter();
-        for path in files {
-            if let Some(reason) = skip_reason(path, o) {
+        for job in jobs {
+            let path = &job.path;
+            if let Some(reason) = job.skip {
                 if o.verbose {
                     println!("⊘ {}: Skipped ({reason})", path.display());
                 }
@@ -784,14 +1029,15 @@ fn validate_remote(jenkins: &Jenkins, files: &[PathBuf], send: &HashSet<&Path>, 
 
 /// --output-format json, sarif or github, or --diff: the report of every
 /// file.
-fn write_report(files: &[&PathBuf], o: &Options, baseline: &mut Option<Baseline>) -> ExitCode {
+fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode {
     let mode = o.mode();
     let mut unreadable = false;
     let mut flagged = false;
     let mut changed = false;
     let mut items = Vec::new();
     let mut checked = Vec::new();
-    for path in files {
+    for job in plan.jobs.iter().filter(|j| j.skip.is_none()) {
+        let path = &job.path;
         let name = path.to_string_lossy().into_owned();
         if o.diff {
             let src = match std::fs::read_to_string(path) {
@@ -802,7 +1048,7 @@ fn write_report(files: &[&PathBuf], o: &Options, baseline: &mut Option<Baseline>
                     continue;
                 }
             };
-            match fix(&src, &o.filter, mode) {
+            match fix(&src, &job.filter, mode) {
                 Ok(f) => {
                     let diff = rules::fix::diff(&name, &src, &f.src);
                     changed |= !diff.is_empty();
@@ -815,9 +1061,9 @@ fn write_report(files: &[&PathBuf], o: &Options, baseline: &mut Option<Baseline>
             }
             continue;
         }
-        let mut c = check_file(path, o);
+        let mut c = check_file(path, o, &job.filter, plan.settings[job.settings].steps.as_deref());
         let all = std::mem::take(&mut c.findings);
-        let (new, known) = match baseline {
+        let (new, known) = match baseline_of(baselines, plan, job) {
             Some(b) if c.analyzed => b.split(path, &c.text, all),
             _ => (all, Vec::new()),
         };
@@ -848,7 +1094,7 @@ fn write_report(files: &[&PathBuf], o: &Options, baseline: &mut Option<Baseline>
         Format::Sarif => println!("{}", sarif(&checked)),
         Format::Full | Format::Concise | Format::Github => {}
     }
-    if let Some(note) = fixed_note(baseline) {
+    if let Some(note) = fixed_note(baselines) {
         eprintln!("{note}");
     }
     let failed = if o.diff { changed } else { flagged && o.format != Format::Sarif };
