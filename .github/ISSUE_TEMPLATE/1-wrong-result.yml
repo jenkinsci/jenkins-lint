@@ -28,4 +28,4 @@ body:
     id: version
     attributes:
       label: Version
-      placeholder: jenkins-lint 2.2.1
+      placeholder: jenkins-lint 2.3.0
