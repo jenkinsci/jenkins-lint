@@ -1029,7 +1029,7 @@ fn found(out: &str) -> Vec<String> {
         .filter_map(|l| {
             let (file, rest) = l.split_once(':')?;
             let rule = rest.split(": ").nth(2)?;
-            Some(format!("{file}:{rule}"))
+            Some(format!("{}:{rule}", file.replace('\\', "/")))
         })
         .collect();
     v.sort();
