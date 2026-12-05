@@ -126,6 +126,8 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
   [Choosing what to see](rules/README.md#choosing-what-to-see) and
   [Suppressing findings](suppression.md).
 - A repository with many findings can start with a [baseline](baseline.md).
+- Options that a repository always wants go in a
+  [`.jenkins-lint.yml`](configuration.md).
 
 ## Filtering files
 

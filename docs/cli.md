@@ -124,6 +124,14 @@ Baseline:
       --no-baseline
           Report the findings in the baseline too
 
+Settings:
+      --config <FILE>
+          Read the settings from this file only, instead of the nearest .jenkins-lint.yml of each
+          file
+
+      --no-config
+          Read no .jenkins-lint.yml
+
 Documentation: https://jenkinsci.github.io/jenkins-lint/
 ```
 

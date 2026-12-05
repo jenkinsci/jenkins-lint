@@ -6,8 +6,9 @@ or for everything a repository has today. Use the narrowest one that fits.
 | To turn off | Use |
 |---|---|
 | One finding | [`// jenkins-lint: ignore[rule]`](#one-finding) |
-| A rule, in every file | [`--ignore rule`](#a-rule-in-every-file) |
-| A file | [`--skip pattern`](#a-file) |
+| A rule, in every file | [`--ignore rule`](#a-rule-in-every-file) or `rules.<rule>.disable` |
+| A rule, in some files | [`rules.<rule>.ignore`](#a-rule-in-some-files) |
+| A file | [`--skip pattern`](#a-file) or `skip` |
 | The findings a repository has today | [A baseline](#the-findings-of-today) |
 
 ## One finding
@@ -66,9 +67,29 @@ typo does not go unnoticed. With pre-commit:
   args: [--ignore, unpinned-library]
 ```
 
+To keep it for every run, CI and pre-commit included, put it in
+[`.jenkins-lint.yml`](configuration.md):
+
+```yaml
+rules:
+  unpinned-library:
+    disable: true
+```
+
 To see fewer findings without naming rules, use `--persona`,
 `--min-severity` or `--min-confidence`: see
 [Choosing what to see](rules/README.md#choosing-what-to-see).
+
+## A rule, in some files
+
+`rules.<rule>.ignore` in [`.jenkins-lint.yml`](configuration.md) turns a rule
+off in the files that match one of its globs:
+
+```yaml
+rules:
+  unpinned-image:
+    ignore: ["/test/**"]
+```
 
 ## A file
 
@@ -79,7 +100,8 @@ with `--skip`, which takes a glob:
 jenkins-lint --skip 'test/fixtures/*' .
 ```
 
-See [Filtering files](usage.md#filtering-files).
+or with `skip` in [`.jenkins-lint.yml`](configuration.md). See
+[Filtering files](usage.md#filtering-files).
 
 ## The findings of today
 

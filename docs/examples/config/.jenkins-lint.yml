@@ -1,0 +1,5 @@
+rules:
+  unpinned-library:
+    disable: true
+  unpinned-image:
+    ignore: ["/test/**"]
