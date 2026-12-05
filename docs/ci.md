@@ -67,5 +67,5 @@ In a Kubernetes pod template, give the container `command: [cat]` and
 
 Use the [Docker image](install.md#docker), or a [static binary](install.md#binary)
 for Linux, macOS and Windows. Pin a version, such as
-`ghcr.io/jenkinsci/jenkins-lint:2.2.1`, so that a new release does not change
+`ghcr.io/jenkinsci/jenkins-lint:2.3.0`, so that a new release does not change
 a build under you.
