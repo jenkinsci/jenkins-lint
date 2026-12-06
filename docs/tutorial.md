@@ -129,6 +129,23 @@ shared library under `vars/` and `src/`: see
 [Checking a directory](usage.md#checking-a-directory). A repository with many
 findings can start with a [baseline](baseline.md), so that only new ones fail.
 
+## Save the settings
+
+Options that the repository always wants go in a `.jenkins-lint.yml` at its
+root, so that CI, the hook and everyone check the same way:
+
+```yaml
+# .jenkins-lint.yml
+persona: pedantic
+skip: ["test/fixtures/**"]
+
+rules:
+  unpinned-image:
+    ignore: ["/test/**"]
+```
+
+See [Configuration](configuration.md).
+
 ## Check before every commit
 
 Add the hook to `.pre-commit-config.yaml`:

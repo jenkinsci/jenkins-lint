@@ -116,6 +116,29 @@ steps { sh 'jenkins-lint .' }
 **An existing repository**: `jenkins-lint --write-baseline .` records today's
 findings, and from then on only new ones fail.
 
+## Configuration
+
+Settings that a repository always wants go in a `.jenkins-lint.yml`, read by
+the command line, the pre-commit hook and CI alike. The keys are the names
+of the options:
+
+```yaml
+# .jenkins-lint.yml
+persona: pedantic
+min-severity: medium
+skip: ["test/fixtures/**"]
+plugins: plugins.txt
+
+rules:
+  unpinned-library:
+    disable: true
+  unpinned-image:
+    ignore: ["/test/**"]
+```
+
+Options on the command line win over the file. See
+[Configuration](https://jenkinsci.github.io/jenkins-lint/configuration/).
+
 ## Offline, or with your Jenkins
 
 The offline check knows Groovy and Declarative Pipeline, and runs the

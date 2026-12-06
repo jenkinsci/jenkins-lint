@@ -1,0 +1,8 @@
+# Settings for `jenkins-lint .` in this repository: the test files, the
+# corpus and the docs examples have mistakes on purpose.
+skip:
+  - /corpus/**
+  - /crates/jenkins-lint/tests/**
+  - /docs/examples/**
+  - /docs/assets/demo/example/**
+  - /tests/Jenkinsfile.fail
