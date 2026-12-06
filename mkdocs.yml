@@ -61,6 +61,7 @@ nav:
           - unrestricted-input: rules/unrestricted-input.md
           - sandbox-rejected: rules/sandbox-rejected.md
       - Errors and warnings: errors.md
+      - Configuration: configuration.md
       - CLI: cli.md
   - About:
       - How it works: how-it-works.md
