@@ -519,11 +519,12 @@ fn plan(files: &[PathBuf], o: &Options) -> Result<Plan, String> {
             }
         };
         let s = &settings[index];
-        let rel = s
-            .config
-            .as_ref()
-            .and_then(|c| full.strip_prefix(&c.dir).ok())
-            .map(|r| r.to_string_lossy().replace('\\', "/"));
+        // Outside the config file's directory, globs match the path as given.
+        let rel = s.config.as_ref().map(|c| {
+            let r = full.strip_prefix(&c.dir).unwrap_or(path);
+            let r = r.strip_prefix(".").unwrap_or(r);
+            r.to_string_lossy().replace('\\', "/")
+        });
         let mut filter = s.filter.clone();
         if let (Some(c), Some(rel)) = (&s.config, &rel) {
             for (k, (id, pattern)) in c.ignore.iter().enumerate() {
@@ -572,7 +573,7 @@ fn plan(files: &[PathBuf], o: &Options) -> Result<Plan, String> {
 }
 
 /// Why a file is not checked: --include, --skip and the config file's.
-/// `rel` is its path from the config file's directory.
+/// `rel` is its path from the config file's directory, or as given.
 fn skip_reason(path: &Path, rel: Option<&str>, o: &Options, s: &Settings) -> Option<&'static str> {
     let p = path.to_string_lossy();
     let (include, skip) = match &s.config {

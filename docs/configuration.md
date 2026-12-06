@@ -82,6 +82,8 @@ a project in a subdirectory can have its own, and the result for a file is the
 same wherever jenkins-lint runs and however the file is named.
 
 - `--config FILE` uses that file for every file checked, instead.
+  Its globs match a file outside its directory by the path as given on the
+  command line.
 - `--no-config` uses none.
 - `-v` says which files are used, which rules they turn off, and which
   `ignore` globs match no file checked.

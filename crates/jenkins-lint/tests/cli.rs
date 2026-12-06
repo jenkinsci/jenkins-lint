@@ -1097,6 +1097,19 @@ fn skip_applies_to_files_named_on_the_command_line() {
 }
 
 #[test]
+fn a_config_elsewhere_matches_the_paths_as_given() {
+    let dir = configured("");
+    write(
+        dir.path(),
+        "ci/jl.yml",
+        "include: [\"sub/**\"]\nrules:\n  unpinned-image:\n    ignore: [\"sub/**\"]\n",
+    );
+    let r = run(dir.path(), &["--config", "ci/jl.yml", "--output-format", "concise", "."]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert_eq!(found(&r.out), ["sub/Jenkinsfile:script-injection"]);
+}
+
+#[test]
 fn a_config_above_the_git_root_is_not_used() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), ".jenkins-lint.yml", "rules:\n  script-injection:\n    disable: true\n");
