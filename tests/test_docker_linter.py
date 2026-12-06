@@ -50,9 +50,10 @@ def jenkins_url():
 
 
 def lint(url, *args):
+    # --no-config: the repository's .jenkins-lint.yml skips the test files.
     env = {k: v for k, v in os.environ.items() if not k.startswith("JENKINS_")}
     return subprocess.run(
-        [binary(), "--remote", url, "--verbose", *map(str, args)],
+        [binary(), "--no-config", "--remote", url, "--verbose", *map(str, args)],
         capture_output=True,
         text=True,
         encoding="utf-8",
