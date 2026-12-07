@@ -287,6 +287,23 @@ fn trusted_libraries_are_not_sandboxed() {
 }
 
 #[test]
+fn a_src_directory_above_the_repository_is_not_a_library() {
+    // As in ~/src/app, or Docker's /src.
+    let outer = tempfile::tempdir().unwrap();
+    let repo = outer.path().join("src/app");
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let file = write(&repo, "Jenkinsfile", "node {\n    echo Jenkins.instance.rootUrl\n}\n");
+    let r = run(
+        outer.path(),
+        &["--persona", "pedantic", "--output-format", "concise", file.to_str().unwrap()],
+    );
+    assert!(r.out.contains("sandbox-rejected"), "{}", r.out);
+    write(&repo, "scripts/broken.groovy", "def x = {\n");
+    let r = run(&repo, &["."]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+}
+
+#[test]
 fn declarative_directives_in_scripted_code() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", "node {\n    environment {\n        A = '1'\n    }\n}\n");

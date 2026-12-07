@@ -17,7 +17,7 @@ use crate::baseline::{self, Baseline};
 use crate::check::{fix, lint_with};
 use crate::config::{self, Config};
 use crate::diag::{Report, Severity};
-use crate::discover::{expand_paths, path_match, relative_match, LIBRARY_DIRS};
+use crate::discover::{expand_paths, is_library_dir, path_match, relative_match};
 use crate::output::{
     diagnostics_full, diagnostics_text, file_json, findings_full, findings_text, fixed_text, github_annotations, renderer, UnreadableJson,
 };
@@ -593,10 +593,7 @@ fn skip_reason(path: &Path, rel: Option<&str>, o: &Options, s: &Settings) -> Opt
 }
 
 fn in_library(path: &Path) -> bool {
-    path.parent().is_some_and(|p| {
-        p.components()
-            .any(|c| c.as_os_str().to_str().is_some_and(|s| LIBRARY_DIRS.contains(&s)))
-    })
+    path.parent().is_some_and(is_library_dir)
 }
 
 /// What checking one file found.
