@@ -42,7 +42,7 @@ curl -fsSL https://github.com/jenkinsci/jenkins-lint/releases/latest/download/je
 | Windows x86 | `jenkins-lint-i686-pc-windows-msvc.zip` |
 
 The glibc builds (`*-unknown-linux-gnu`) are there too. To pin a version,
-replace `latest/download` with `download/v2.3.0`.
+replace `latest/download` with `download/v2.4.0`.
 
 Each file has a build provenance attestation, which shows it was built by
 this repository's release workflow:
@@ -51,8 +51,8 @@ this repository's release workflow:
 ## Docker
 
 The image `ghcr.io/jenkinsci/jenkins-lint` has the static binary on Alpine,
-for `linux/amd64` and `linux/arm64`. Tags follow the releases: `2.3.0`,
-`2.2`, `2` and `latest`.
+for `linux/amd64` and `linux/arm64`. Tags follow the releases: `2.4.0`,
+`2.4`, `2` and `latest`.
 
 ```bash
 docker run --rm -v "$PWD:/src" ghcr.io/jenkinsci/jenkins-lint:2 jenkins-lint .
@@ -79,7 +79,7 @@ pipeline {
 In a Kubernetes pod template, give it `command: [cat]` and `tty: true`,
 as for any other container. To keep a build from changing under you, pin
 the image by digest, as [unpinned-image](rules/unpinned-image.md)
-recommends: `ghcr.io/jenkinsci/jenkins-lint:2.3.0@sha256:...`.
+recommends: `ghcr.io/jenkinsci/jenkins-lint:2.4.0@sha256:...`.
 
 ## Requirements
 

@@ -1,6 +1,6 @@
 [package]
 name = "jenkins-lint"
-version = "2.3.0"
+version = "2.4.0"
 edition = "2021"
 description = "Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure and security, without a Jenkins controller"
 license = "MIT"

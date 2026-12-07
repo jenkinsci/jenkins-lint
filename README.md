@@ -93,7 +93,7 @@ high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, 
 
 ```yaml
 - repo: https://github.com/jenkinsci/jenkins-lint
-  rev: v2.3.0
+  rev: v2.4.0
   hooks:
     - id: jenkins-lint
 ```
