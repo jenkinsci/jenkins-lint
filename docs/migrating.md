@@ -28,8 +28,8 @@ updated.
 An option that 2.0 does not know stops the run with exit code 2, so a
 leftover `--offline` or `--audit` shows up at once.
 
-New in 2.0: `--fix`, `--unsafe-fixes`, `--show-fixes` and `--diff`, named
-and working as in ruff, rewrite the scripts that the security checks can fix.
+New in 2.0: `--fix`, `--unsafe-fixes`, `--show-fixes` and `--diff` rewrite
+the scripts that the security checks can fix.
 
 ## What to change
 

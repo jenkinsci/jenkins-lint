@@ -221,5 +221,3 @@ requests, send the webhook or start the build.
 - Jenkins: [Injection via interpolation](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/#injection-via-interpolation)
 - Jenkins: [Using environment variables](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/#using-environment-variables)
 - Jenkins: [Handling parameters](https://www.jenkins.io/doc/book/pipeline/jenkinsfile/#handling-parameters)
-- zizmor: [template-injection](https://docs.zizmor.sh/audits/#template-injection),
-  the same problem in GitHub Actions

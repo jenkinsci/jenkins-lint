@@ -125,5 +125,3 @@ Jenkinsfile's own repository and branch, and one was a template placeholder,
 - Jenkins: [Extending with Shared Libraries](https://www.jenkins.io/doc/book/pipeline/shared-libraries/),
   in particular [Library versions](https://www.jenkins.io/doc/book/pipeline/shared-libraries/#library-versions)
   and [Global Shared Libraries](https://www.jenkins.io/doc/book/pipeline/shared-libraries/#global-shared-libraries)
-- zizmor: [unpinned-uses](https://docs.zizmor.sh/audits/#unpinned-uses),
-  the same problem for GitHub Actions

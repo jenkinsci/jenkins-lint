@@ -1,8 +1,7 @@
 # Only for pre-commit, which installs a hook's repository from source: this
 # package has no code of its own and is not published. It depends on the
 # jenkins-lint wheel on PyPI, built from crates/jenkins-lint, so that
-# pre-commit users never need a Rust toolchain (ruff does the same with its
-# ruff-pre-commit repository).
+# pre-commit users never need a Rust toolchain.
 [build-system]
 requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"

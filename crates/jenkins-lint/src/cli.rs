@@ -252,7 +252,7 @@ pub enum ConfigChoice {
 /// lookup. Err is the exit code after --help, --version or a usage error.
 pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -> Option<String>) -> Result<Options, ExitCode> {
     let mut args: Vec<OsString> = args.into_iter().collect();
-    // `jenkins-lint check PATH` is `jenkins-lint PATH`, as in `ruff check`.
+    // `jenkins-lint check PATH` is `jenkins-lint PATH`.
     if args.first().and_then(|a| a.to_str()) == Some("check") {
         args.remove(0);
     }
@@ -928,7 +928,7 @@ pub fn run(o: Options) -> ExitCode {
             let _ = writeln!(out, "{note}");
         }
     }
-    // As ruff check says it: what --fix would fix, and the unsafe fixes
+    // What --fix would fix, and the unsafe fixes
     // that --unsafe-fixes would add.
     let (applicable, hidden) = if o.unsafe_fixes {
         (fixable[0] + fixable[1], 0)

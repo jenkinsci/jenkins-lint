@@ -19,7 +19,7 @@ A fast, offline linter for Jenkins. Pipelines, shared libraries, security.
   ([results](https://github.com/jenkinsci/jenkins-lint/tree/main/corpus#results)).
 - **Finds what Jenkins doesn't.** Secrets and pull request input are followed
   through variables to the `sh` step that runs them.
-- **Fixes, the ruff way.** `--fix`, `--unsafe-fixes` and `--diff`, with every
+- **Fixes what it can.** `--fix`, `--unsafe-fixes` and `--diff`, with every
   fix marked safe or unsafe.
 - **Fits where you lint.** pre-commit, GitHub code scanning and annotations,
   Jenkins Warnings NG, Docker, and a baseline for repositories with history.
