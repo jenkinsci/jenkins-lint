@@ -754,6 +754,14 @@ fn a_new_finding_fails() {
 }
 
 #[test]
+fn a_file_named_twice_is_checked_once() {
+    let dir = baselined();
+    let full = dir.path().join("Jenkinsfile").canonicalize().unwrap();
+    let r = run(dir.path(), &["Jenkinsfile", "./Jenkinsfile", full.to_str().unwrap()]);
+    assert_eq!((r.code, r.out.as_str()), (0, "No new findings, 2 in the baseline\n"), "{}", r.err);
+}
+
+#[test]
 fn moved_code_still_matches() {
     let dir = baselined();
     write(

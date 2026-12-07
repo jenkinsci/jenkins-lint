@@ -274,12 +274,17 @@ pub fn find_files(dir: &Path) -> Vec<PathBuf> {
 /// another directory, is checked once. Also returns the directories in
 /// which no file was found.
 pub fn expand_paths(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let mut seen: HashSet<PathBuf> = paths.iter().filter(|p| !p.is_dir()).map(|p| normalize(p)).collect();
+    // One key for `Jenkinsfile`, `./Jenkinsfile` and its absolute path.
+    let key = |p: &Path| p.canonicalize().unwrap_or_else(|_| normalize(p));
+    let mut seen: HashSet<PathBuf> = paths.iter().filter(|p| !p.is_dir()).map(|p| key(p)).collect();
+    let mut given: HashSet<PathBuf> = HashSet::new();
     let mut files = Vec::new();
     let mut empty = Vec::new();
     for path in paths {
         if !path.is_dir() {
-            files.push(path.clone());
+            if given.insert(key(path)) {
+                files.push(path.clone());
+            }
             continue;
         }
         let found = find_files(path);
@@ -287,7 +292,7 @@ pub fn expand_paths(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
             empty.push(path.clone());
         }
         for f in found {
-            if seen.insert(f.clone()) {
+            if seen.insert(key(&f)) {
                 files.push(f);
             }
         }
@@ -582,7 +587,8 @@ mod tests {
             PathBuf::from("missing"),
             PathBuf::from("./Jenkinsfile"),
         ];
-        assert_eq!(expand_paths(&paths), (paths.to_vec(), vec![]));
+        // A file named twice is checked once.
+        assert_eq!(expand_paths(&paths), (paths[..2].to_vec(), vec![]));
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), &["Jenkinsfile", "ci/Jenkinsfile"], VALID);
         let given = dir.path().join("Jenkinsfile");
