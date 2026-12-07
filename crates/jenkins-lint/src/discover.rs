@@ -8,7 +8,7 @@ use std::path::{Component, Path, PathBuf};
 /// pipeline, so the content check would pick them.
 const NOT_PIPELINE_SUFFIXES: [&str; 10] = [".adoc", ".bak", ".md", ".old", ".orig", ".rej", ".rst", ".swp", ".tmp", ".txt"];
 /// Shared library directories: every `*.groovy` under them is checked.
-pub const LIBRARY_DIRS: [&str; 2] = ["src", "vars"];
+const LIBRARY_DIRS: [&str; 2] = ["src", "vars"];
 /// Directories of tools. Other hidden directories, like .jenkins, are searched.
 const TOOL_DIRS: [&str; 18] = [
     ".cache",
@@ -164,6 +164,26 @@ fn read_lossy(path: &Path) -> Option<String> {
     std::fs::read(path).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
+/// Whether `dir` is under a vars/ or src/ directory. Only directories below
+/// the Git root, or below here outside Git, count: not `~/src` or Docker's `/src`.
+pub fn is_library_dir(dir: &Path) -> bool {
+    let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
+    let Ok(full) = dir.canonicalize() else { return false };
+    let root = full
+        .ancestors()
+        .find(|d| d.join(".git").exists())
+        .map(Path::to_path_buf)
+        .or_else(|| {
+            let cwd = std::env::current_dir().ok()?.canonicalize().ok()?;
+            full.starts_with(&cwd).then_some(cwd)
+        });
+    let Some(rel) = root.as_deref().and_then(|r| full.strip_prefix(r).ok()) else {
+        return false;
+    };
+    rel.components()
+        .any(|c| c.as_os_str().to_str().is_some_and(|s| LIBRARY_DIRS.contains(&s)))
+}
+
 /// Whether a directory search picks this file: the name finds candidates,
 /// and the content confirms those that could be something else.
 fn is_pipeline_file(path: &Path, in_library: bool) -> bool {
@@ -212,10 +232,6 @@ pub fn normalize(path: &Path) -> PathBuf {
 /// The files to check under `dir`, sorted. Symlinks to directories are not
 /// followed.
 pub fn find_files(dir: &Path) -> Vec<PathBuf> {
-    let root_name = std::fs::canonicalize(dir)
-        .ok()
-        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
-        .unwrap_or_default();
     let mut found = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(current) = stack.pop() {
@@ -236,10 +252,7 @@ pub fn find_files(dir: &Path) -> Vec<PathBuf> {
             }
         }
         let is_output = files.iter().any(|f| BUILD_FILES.contains(&f.as_str()));
-        let rel = current.strip_prefix(dir).unwrap_or(&current);
-        let in_library = std::iter::once(root_name.as_str())
-            .chain(rel.components().filter_map(|c| c.as_os_str().to_str()))
-            .any(|p| LIBRARY_DIRS.contains(&p));
+        let in_library = is_library_dir(&current);
         for name in files {
             let path = normalize(&current.join(&name));
             if is_pipeline_file(&path, in_library) {
@@ -508,6 +521,7 @@ mod tests {
     #[test]
     fn library_files() {
         let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join(".git")).unwrap();
         write(dir.path(), &["Jenkinsfile"], VALID);
         write(
             dir.path(),
@@ -520,10 +534,16 @@ mod tests {
             HELPER,
         );
         assert_eq!(found(dir.path()), ["Jenkinsfile", "src/com/acme/Util.groovy", "vars/deploy.groovy"]);
-        // Searching inside a library directory, but not below a parent of it.
         assert_eq!(found(&dir.path().join("vars")), ["deploy.groovy"]);
         write(dir.path(), &["src/project/tools/helper.groovy"], HELPER);
-        assert_eq!(found(&dir.path().join("src/project")), Vec::<String>::new());
+        assert_eq!(found(&dir.path().join("src/project")), ["tools/helper.groovy"]);
+        // A src/ above the Git root, as in ~/src or Docker's /src, does not count.
+        let outer = tempfile::tempdir().unwrap();
+        let repo = outer.path().join("src");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        write(&repo, &["Jenkinsfile"], VALID);
+        write(&repo, &["scripts/other.groovy"], HELPER);
+        assert_eq!(found(&repo), ["Jenkinsfile"]);
     }
 
     #[test]
