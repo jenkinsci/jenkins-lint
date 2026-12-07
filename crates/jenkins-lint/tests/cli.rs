@@ -374,7 +374,12 @@ fn unreadable_file() {
     std::fs::write(dir.path().join("Jenkinsfile"), b"pipeline { agent \xff }").unwrap();
     let r = run(dir.path(), &["Jenkinsfile", "missing"]);
     assert_eq!(r.code, 1);
-    assert!(r.err.contains("Error reading file Jenkinsfile: "), "{}", r.err);
+    assert!(
+        r.err
+            .contains("Error reading file Jenkinsfile: not UTF-8; Jenkins reads Jenkinsfiles as UTF-8"),
+        "{}",
+        r.err
+    );
     assert!(r.err.contains("Error reading file missing: "), "{}", r.err);
 }
 
@@ -627,6 +632,21 @@ fn bare_remote_and_credentials_from_the_environment() {
     assert_eq!(r.code, 0, "{}", r.err);
     let requests = jenkins.requests.lock().unwrap();
     assert_eq!(requests[0].0.as_deref(), Some("Basic dXNlcjp0b2tlbg=="));
+}
+
+#[test]
+fn a_username_without_a_token_is_called_out() {
+    let jenkins = fake_jenkins(200);
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", VALID);
+    let r = run(dir.path(), &["--remote", &jenkins.url, "--username", "u", "Jenkinsfile"]);
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.err.contains("warning: a Jenkins username without --token or JENKINS_TOKEN"),
+        "{}",
+        r.err
+    );
+    assert_eq!(jenkins.requests.lock().unwrap()[0].0, None);
 }
 
 #[test]

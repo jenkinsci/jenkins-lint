@@ -322,6 +322,15 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         Some(_) => (a.username.or_else(|| env("JENKINS_USER")), a.token.or_else(|| env("JENKINS_TOKEN"))),
         None => (None, None),
     };
+    // Basic auth needs both: with one, Jenkins is called without credentials.
+    if username.is_some() != token.is_some() {
+        let (given, missing) = if username.is_some() {
+            ("username", "--token or JENKINS_TOKEN")
+        } else {
+            ("token", "--username or JENKINS_USER")
+        };
+        eprintln!("warning: a Jenkins {given} without {missing}: Jenkins is called without credentials");
+    }
     if (a.write_baseline || a.prune_baseline) && !a.output_format.is_text() {
         return Err(error(
             ErrorKind::ArgumentConflict,
@@ -618,14 +627,23 @@ impl Checked {
     }
 }
 
+/// A file's text, or why it cannot be read.
+fn read(path: &Path) -> Result<String, String> {
+    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+        // Jenkins reads a Jenkinsfile as UTF-8: other bytes become U+FFFD.
+        std::io::ErrorKind::InvalidData => "not UTF-8; Jenkins reads Jenkinsfiles as UTF-8, so save it as UTF-8".to_string(),
+        _ => e.to_string(),
+    })
+}
+
 /// Check one file, and with --fix rewrite it with the fixes made.
 fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>) -> Checked {
     let mode = o.mode();
-    let src = match std::fs::read_to_string(path) {
+    let src = match read(path) {
         Ok(s) => s,
         Err(e) => {
             return Checked {
-                unreadable: Some(e.to_string()),
+                unreadable: Some(e),
                 report: Report::default(),
                 text: String::new(),
                 findings: Vec::new(),
@@ -1042,7 +1060,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
         let path = &job.path;
         let name = path.to_string_lossy().into_owned();
         if o.diff {
-            let src = match std::fs::read_to_string(path) {
+            let src = match read(path) {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("{name}: {e}");

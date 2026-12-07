@@ -199,7 +199,7 @@ fn annotation(level: &str, path: &str, line: usize, col: usize, end: Option<(usi
     };
     format!(
         "::{level} file={},line={line},col={col}{end},title={}::{}\n",
-        property(path),
+        property(&path.replace('\\', "/")),
         property(title),
         data(message)
     )
@@ -407,6 +407,9 @@ mod tests {
             out.ends_with(" See https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/\n"),
             "{out}"
         );
+        // GitHub matches the path with `/`, also on Windows runners.
+        let findings = find(src, &Filter::default()).unwrap();
+        assert!(github_annotations("ci\\J", &lint(src), &findings).starts_with("::error file=ci/J,line=2"));
         let broken = "pipeline {\n    agent\n    stages { stage('A') { steps { echo 'x' } } }\n}\n";
         assert!(github_annotations("J", &lint(broken), &[]).starts_with("::error file=J,line=2,col=5,title=jenkins-lint::Not a valid"));
     }
