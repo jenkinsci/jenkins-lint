@@ -35,6 +35,8 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
 - jenkins-lint reads `.jenkins-lint-baseline.json` from the current
   directory or a parent, up to the root of the Git repository.
   `--baseline FILE` reads another file, and `--no-baseline` shows every finding.
+- File names in the baseline are relative to the baseline file, so it matches
+  from any directory the command runs in.
 - In SARIF, findings in the baseline are marked as suppressed. The JSON and
   `github` outputs leave them out.
 
