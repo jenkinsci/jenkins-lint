@@ -27,13 +27,14 @@ TASKS = {
     "CI systems": "build",
     "Security rules": "shield-warning",
     "Errors and warnings": "alert-circle-outline",
+    "Configuration": "settings",
     "CLI": "parameters",
     "How it works": "help-circle",
     "Migrating to 2.0": "swap",
     "Changelog": "tag",
 }
 # Pages that moved, and where they are now.
-MOVED = {"configuration/": "remote/", "security/": "remote/"}
+MOVED = {"security/": "remote/"}
 # Sumi wraps each table in a scrolling frame, which is kept for the new table.
 TABLE = re.compile(
     r'(?:<div class="sumi-table[^"]*">\s*)?<table>.*?</table>(?:\s*</div>)?', re.DOTALL
