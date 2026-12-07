@@ -77,19 +77,49 @@ fn code(text: &str, f: &Finding) -> String {
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn slashes(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// `path` relative to the directory `base`, with `..` to go up. Both absolute.
+fn relative(path: &Path, base: &Path) -> Option<PathBuf> {
+    if !path.is_absolute() || !base.is_absolute() {
+        return None;
+    }
+    let (mut p, mut b) = (path.components().peekable(), base.components().peekable());
+    // A different drive or root has no relative path.
+    if p.peek() != b.peek() {
+        return None;
+    }
+    while let (Some(x), Some(y)) = (p.peek(), b.peek()) {
+        if x != y {
+            break;
+        }
+        p.next();
+        b.next();
+    }
+    let mut out: PathBuf = b.map(|_| "..").collect();
+    out.extend(p);
+    Some(out)
+}
+
 impl Baseline {
     /// Read the baseline at `path`. A missing file is an empty baseline.
     pub fn load(path: &Path) -> Result<Baseline, String> {
-        let root = path
-            .parent()
-            .map(|p| p.canonicalize().unwrap_or_else(|_| p.to_path_buf()))
-            .unwrap_or_default();
+        // `base.json` has the parent "", which is the current directory.
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        let root = parent.canonicalize().unwrap_or_else(|_| parent.to_path_buf());
         let mut entries = BTreeMap::new();
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 let parsed: FileFormat = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
                 for e in parsed.findings {
-                    *entries.entry((e.file, e.rule, e.code)).or_insert(0) += e.count;
+                    // Older versions wrote an absolute path for `--baseline base.json`.
+                    let file = match Path::new(&e.file).strip_prefix(&root) {
+                        Ok(rel) if Path::new(&e.file).is_absolute() => slashes(rel),
+                        _ => e.file,
+                    };
+                    *entries.entry((file, e.rule, e.code)).or_insert(0) += e.count;
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -107,9 +137,13 @@ impl Baseline {
     /// The file's name relative to the baseline, with `/` separators.
     fn file_key(&self, path: &Path) -> String {
         let full = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
-        let rel = full.strip_prefix(&self.root).unwrap_or(path);
-        let name = rel.to_string_lossy().replace('\\', "/");
-        name.strip_prefix("./").unwrap_or(&name).to_string()
+        match relative(&full, &self.root) {
+            Some(rel) => slashes(&rel),
+            None => {
+                let name = slashes(path);
+                name.strip_prefix("./").unwrap_or(&name).to_string()
+            }
+        }
     }
 
     /// Split a file's findings into the new ones and those in the baseline.
@@ -179,5 +213,24 @@ impl Baseline {
         };
         std::fs::write(&self.path, text).map_err(|e| format!("{}: {e}", self.path.display()))?;
         Ok(all.values().sum())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relative_paths() {
+        // `/r` is not absolute on Windows: it needs a drive.
+        let root = if cfg!(windows) { "C:/r" } else { "/r" };
+        let rel = |p: &str, b: &str| {
+            let (p, b) = (p.replace("/r", root), b.replace("/r", root));
+            relative(Path::new(&p), Path::new(&b)).map(|r| slashes(&r))
+        };
+        assert_eq!(rel("/r/ci/Jenkinsfile", "/r/ci").as_deref(), Some("Jenkinsfile"));
+        assert_eq!(rel("/r/Jenkinsfile", "/r/ci").as_deref(), Some("../Jenkinsfile"));
+        assert_eq!(rel("/r/a/Jenkinsfile", "/r/b/c").as_deref(), Some("../../a/Jenkinsfile"));
+        assert_eq!(rel("Jenkinsfile", "/r"), None);
     }
 }

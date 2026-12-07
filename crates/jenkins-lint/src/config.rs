@@ -128,12 +128,13 @@ pub fn load(path: &Path) -> Result<Config, String> {
 
 fn parse(text: &str, path: &Path, dir: &Path) -> Result<Config, String> {
     let at = |line: u64, col: u64, message: String| format!("{}:{line}:{col}: {message}", path.display());
-    // A file with only comments is no settings.
+    // A file with only comments, `---` or `~` is no settings.
     let file: File = if text.lines().all(|l| l.trim().is_empty() || l.trim_start().starts_with('#')) {
         File::default()
     } else {
         let options = serde_saphyr::options! { strict_booleans: true };
-        serde_saphyr::from_str_with_options(text, options).map_err(|e| message(path, &e.to_string()))?
+        let file: Option<File> = serde_saphyr::from_str_with_options(text, options).map_err(|e| message(path, &e.to_string()))?;
+        file.unwrap_or_default()
     };
     if file.plugins.is_some() && !file.steps.is_empty() {
         return Err(format!("{}: `steps` and `plugins` cannot both be set", path.display()));
@@ -223,7 +224,9 @@ fn message(path: &Path, error: &str) -> String {
             .next()
             .unwrap_or_default()
             .replace("unknown variant `", "unknown value `")
-            .replace("`, expected", "`; expected"),
+            .replace("`, expected", "`; expected")
+            .replace("expected sequence start", "expected a list, such as [\"a\", \"b\"] or `- a` lines")
+            .replace("expected mapping start", "expected `key: value` lines"),
     };
     if place.is_empty() {
         format!("{}: {text}", path.display())
@@ -287,6 +290,9 @@ mod tests {
     fn empty_and_comments_only() {
         assert!(read("").is_ok());
         assert!(read("# nothing yet\n").is_ok());
+        for text in ["---\n", "~\n", "--- ~\n", "---\n# later\n"] {
+            assert!(read(text).is_ok(), "{text}");
+        }
     }
 
     #[test]
@@ -305,5 +311,7 @@ mod tests {
         assert!(e.to_lowercase().contains("duplicate"), "{e}");
         let e = read("steps: [a.json]\nplugins: plugins.txt\n").unwrap_err();
         assert!(e.contains("cannot both be set"), "{e}");
+        let e = read("include: Jenkinsfile\n").unwrap_err();
+        assert!(e.contains(":1:10: expected a list"), "{e}");
     }
 }

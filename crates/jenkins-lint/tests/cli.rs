@@ -780,6 +780,69 @@ fn another_finding_in_the_same_file_fails() {
 }
 
 #[test]
+fn baseline_paths_do_not_depend_on_the_working_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    write(dir.path(), "ci/Jenkinsfile", TWO);
+    write(dir.path(), "Jenkinsfile", TWO);
+    let ci = dir.path().join("ci");
+    let ok = |r: Run| {
+        assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+        assert!(r.out.ends_with("\nNo new findings, 4 in the baseline\n"), "{}", r.out);
+    };
+    // Written from inside ci/ with a bare file name, read from the root, and the other way round.
+    let r = run(
+        &ci,
+        &["--baseline", "base.json", "--write-baseline", "Jenkinsfile", "../Jenkinsfile"],
+    );
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let text = std::fs::read_to_string(ci.join("base.json")).unwrap();
+    assert!(
+        text.contains(r#""file":"Jenkinsfile""#) && text.contains(r#""file":"../Jenkinsfile""#),
+        "{text}"
+    );
+    ok(run(
+        dir.path(),
+        &[
+            "--baseline",
+            "ci/base.json",
+            "--output-format",
+            "concise",
+            "ci/Jenkinsfile",
+            "Jenkinsfile",
+        ],
+    ));
+    run(
+        dir.path(),
+        &["--baseline", "ci/base.json", "--write-baseline", "ci/Jenkinsfile", "Jenkinsfile"],
+    );
+    assert_eq!(std::fs::read_to_string(ci.join("base.json")).unwrap(), text);
+    ok(run(
+        &ci,
+        &[
+            "--baseline",
+            "./base.json",
+            "--output-format",
+            "concise",
+            "Jenkinsfile",
+            "../Jenkinsfile",
+        ],
+    ));
+}
+
+#[test]
+fn a_baseline_with_absolute_paths_still_matches() {
+    let dir = baselined();
+    let path = dir.path().join(".jenkins-lint-baseline.json");
+    let abs = dir.path().canonicalize().unwrap().join("Jenkinsfile");
+    let abs = serde_json::to_string(&abs.to_string_lossy()).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap().replace(r#""Jenkinsfile""#, &abs);
+    std::fs::write(&path, text).unwrap();
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str()), (0, "No new findings, 2 in the baseline\n"), "{}", r.err);
+}
+
+#[test]
 fn errors_are_never_in_the_baseline() {
     let dir = baselined();
     write(dir.path(), "Jenkinsfile", &TWO.replace("agent any", "agent"));
@@ -1134,6 +1197,11 @@ fn config_errors_stop_the_run() {
         ),
         ("steps: [missing.json]\n", "missing.json"),
         ("baseline: missing.json\n", "baseline file not found"),
+        ("skip: Jenkinsfile\n", ".jenkins-lint.yml:1:7: expected a list"),
+        (
+            "rules:\n  unpinned-image: ~\n",
+            ".jenkins-lint.yml:2:19: expected `key: value` lines",
+        ),
     ] {
         let dir = configured(config);
         let r = run(dir.path(), &["Jenkinsfile"]);
