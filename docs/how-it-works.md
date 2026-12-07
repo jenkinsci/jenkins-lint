@@ -29,9 +29,9 @@ any other Groovy file without a `pipeline { … }` block are checked too:
 Scripted code has no structure for Jenkins to validate: before a build, Jenkins
 only compiles its Groovy, and other mistakes show up when the build runs. So a
 Scripted file fails the run on a Groovy syntax error, such as an unclosed
-brace, and on security findings, like any other file. `--verbose` prints
-`⊘ vars/notify.groovy: Skipped (not a Declarative Pipeline)` for it: only the
-Declarative structure checks were skipped. The `--remote` endpoint only
+brace, and on security findings, like any other file. A Scripted file that
+passes is `✓ ci/deploy.groovy: Valid (Scripted)`: it has no Declarative
+structure to check. The `--remote` endpoint only
 validates Declarative Pipelines, so it does not send these files.
 
 To keep such files from being checked at all, use
