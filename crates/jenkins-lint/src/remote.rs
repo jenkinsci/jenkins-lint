@@ -48,14 +48,13 @@ pub fn parse_text(text: &str) -> Verdict {
     Verdict::Invalid(format!("Unexpected response from Jenkins validate endpoint: {first}"))
 }
 
-/// A JSON answer, which some Jenkins versions and proxies send.
+/// A JSON answer, which some Jenkins versions and proxies send. Jenkins
+/// wraps it as `{"status":"ok","data":{"result":"failure",...}}`: `status`
+/// says the request worked, `data.result` whether the file is valid.
 fn parse_json(text: &str) -> Option<Verdict> {
     let t = text.trim();
-    if !t.starts_with('{') {
-        return None;
-    }
-    let compact: String = t.chars().filter(|c| !c.is_whitespace()).collect();
-    if compact.contains("\"status\":\"ok\"") {
+    let json: serde_json::Value = serde_json::from_str(t).ok().filter(serde_json::Value::is_object)?;
+    if json["status"] == "ok" && json["data"]["result"] == "success" {
         return Some(Verdict::Valid("Jenkinsfile successfully validated".to_string()));
     }
     Some(Verdict::Invalid(format!("Validation errors:\n{t}")))
@@ -158,9 +157,13 @@ mod tests {
             Verdict::Invalid("Unexpected response from Jenkins validate endpoint: <empty response>".into())
         );
         assert_eq!(
-            parse_json("{\"status\": \"ok\"}"),
+            parse_json("{\"status\": \"ok\", \"data\": {\"result\": \"success\"}}"),
             Some(Verdict::Valid("Jenkinsfile successfully validated".into()))
         );
+        // Jenkins says "ok" for a request that worked, valid file or not.
+        let failure = "{\"status\":\"ok\",\"data\":{\"result\":\"failure\",\"errors\":[{\"error\":\"x\"}]}}";
+        assert!(matches!(parse_json(failure), Some(Verdict::Invalid(m)) if m.contains("failure")));
+        assert!(matches!(parse_json("{\"status\": \"ok\"}"), Some(Verdict::Invalid(_))));
         assert_eq!(parse_json("plain"), None);
     }
 
