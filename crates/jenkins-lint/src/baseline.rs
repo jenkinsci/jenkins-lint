@@ -222,7 +222,12 @@ mod tests {
 
     #[test]
     fn relative_paths() {
-        let rel = |p: &str, b: &str| relative(Path::new(p), Path::new(b)).map(|r| slashes(&r));
+        // `/r` is not absolute on Windows: it needs a drive.
+        let root = if cfg!(windows) { "C:/r" } else { "/r" };
+        let rel = |p: &str, b: &str| {
+            let (p, b) = (p.replace("/r", root), b.replace("/r", root));
+            relative(Path::new(&p), Path::new(&b)).map(|r| slashes(&r))
+        };
         assert_eq!(rel("/r/ci/Jenkinsfile", "/r/ci").as_deref(), Some("Jenkinsfile"));
         assert_eq!(rel("/r/Jenkinsfile", "/r/ci").as_deref(), Some("../Jenkinsfile"));
         assert_eq!(rel("/r/a/Jenkinsfile", "/r/b/c").as_deref(), Some("../../a/Jenkinsfile"));
