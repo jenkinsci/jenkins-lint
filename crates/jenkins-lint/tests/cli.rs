@@ -228,10 +228,7 @@ fn several_files_are_named() {
         &["--output-format", "concise", "Jenkinsfile", "Jenkinsfile.fail", "scripted.groovy"],
     );
     assert_eq!(r.code, 1);
-    assert_eq!(
-        r.out,
-        "✓ Jenkinsfile: Valid\n⊘ scripted.groovy: Skipped (not a Declarative Pipeline)\n"
-    );
+    assert_eq!(r.out, "✓ Jenkinsfile: Valid\n✓ scripted.groovy: Valid (Scripted)\n");
     assert!(r.err.starts_with("Jenkinsfile.fail:2:3: error: "));
 }
 
@@ -589,7 +586,7 @@ fn remote_sends_what_passes_offline() {
     assert!(r.err.starts_with("Jenkinsfile.fail:2:3: error: "), "{}", r.err);
     assert_eq!(
         r.out,
-        "⊘ scripted.groovy: Skipped (not a Declarative Pipeline)\nValidating Jenkinsfile...\n✓ Jenkinsfile: Valid\n  Jenkinsfile successfully validated.\n"
+        "✓ scripted.groovy: Valid (Scripted)\nValidating Jenkinsfile...\n✓ Jenkinsfile: Valid\n  Jenkinsfile successfully validated.\n"
     );
     let requests = jenkins.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);

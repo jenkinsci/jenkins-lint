@@ -373,16 +373,7 @@ impl Parser {
                 let bodies = vec![self.body()?];
                 Ok(Stmt::Control { kind: "loop", bodies, pos })
             }
-            "do" => {
-                self.next();
-                let bodies = vec![self.body()?];
-                if !self.peek().is_ident("while") {
-                    return Err(self.unexpected("'while'"));
-                }
-                self.next();
-                self.skip_balanced("(", ")")?;
-                Ok(Stmt::Control { kind: "loop", bodies, pos })
-            }
+            "do" => Err(Diagnostic::error(pos, "Unexpected 'do': Groovy 2.4 has no do-while loop")),
             "try" => {
                 self.next();
                 let mut bodies = Vec::new();
@@ -918,6 +909,12 @@ impl Parser {
         let t = self.peek();
         if !t.nl_before {
             if let TokKind::Punct(p) = t.kind {
+                if p == "?=" {
+                    return Err(Diagnostic::error(
+                        t.pos,
+                        "Unexpected '?=': Groovy 2.4 has no elvis assignment; use a = a ?: b",
+                    ));
+                }
                 if ASSIGN_OPS.contains(&p) {
                     if matches!(lhs, Expr::Ternary { .. }) {
                         return Err(self.unexpected("end of statement: a conditional cannot be assigned to"));
@@ -1091,7 +1088,13 @@ impl Parser {
         loop {
             let t = self.peek().clone();
             match &t.kind {
-                TokKind::Punct(p @ ("." | "?." | "*." | ".&" | ".@" | "::" | "??.")) => {
+                TokKind::Punct("::") => {
+                    return Err(Diagnostic::error(
+                        t.pos,
+                        "Unexpected '::': Groovy 2.4 has no method references; use .&",
+                    ));
+                }
+                TokKind::Punct(p @ ("." | "?." | "*." | ".&" | ".@" | "??.")) => {
                     self.next();
                     // A member named in parentheses. Groovy 2.4 compiles a
                     // name or a plain string there as the member's name:
@@ -1540,26 +1543,32 @@ impl Parser {
     fn closure(&mut self) -> PResult<Expr> {
         let open = self.expect("{")?.pos;
         let mut params = Vec::new();
-        if let Some(arrow) = self.closure_arrow() {
+        if self.closure_arrow().is_some() {
             // The name of a parameter is the last word before its `=`
             // default, the `,` after it or the arrow.
             let mut name = None;
             let mut depth = 0usize;
-            let mut in_default = false;
-            for _ in 0..arrow {
+            while !self.peek().is_punct("->") && !matches!(self.peek().kind, TokKind::Eof) {
                 let t = self.next();
                 match t.kind {
-                    TokKind::Punct("(" | "[") => depth += 1,
-                    TokKind::Punct(")" | "]") => depth = depth.saturating_sub(1),
+                    TokKind::Punct("[") => depth += 1,
+                    TokKind::Punct("]") => depth = depth.saturating_sub(1),
                     // Generic arguments of a type: `Map<String, ?> m`.
-                    TokKind::Punct("<") if !in_default => depth += 1,
-                    TokKind::Punct(">") if !in_default => depth = depth.saturating_sub(1),
-                    TokKind::Punct("=") if depth == 0 => in_default = true,
-                    TokKind::Punct(",") if depth == 0 => {
-                        params.extend(name.take());
-                        in_default = false;
+                    TokKind::Punct("<") => depth += 1,
+                    TokKind::Punct(">") => depth = depth.saturating_sub(1),
+                    // A default is parsed, as Groovy does: `{ def f = (int x) -> x }` fails.
+                    TokKind::Punct("=") if depth == 0 => {
+                        let lambda = |mut d: Diagnostic| {
+                            d.message.push_str(": Groovy 2.4 has no lambdas; use a closure, { x -> ... }");
+                            d
+                        };
+                        self.expr().map_err(lambda)?;
+                        if !(self.peek().is_punct(",") || self.peek().is_punct("->")) {
+                            return Err(lambda(self.unexpected("',' or '->'")));
+                        }
                     }
-                    TokKind::Ident(n) if depth == 0 && !in_default => name = Some(n),
+                    TokKind::Punct(",") if depth == 0 => params.extend(name.take()),
+                    TokKind::Ident(n) if depth == 0 => name = Some(n),
                     _ => {}
                 }
             }
@@ -1931,5 +1940,26 @@ mod tests {
         fails("f({ ->\n  def z = a\n  && b\n})");
         // The colon of a label stays on the line of its name.
         fails("outer\n: for (a in b) { }");
+    }
+
+    #[test]
+    fn groovy_3_syntax() {
+        // Groovy 2.4.21, which Jenkins runs, rejects each of these.
+        for (src, says) in [
+            ("node {\n  def f = (int x) -> x * 2\n}", "no lambdas"),
+            ("node {\n  def f = (a, b) -> a + b\n}", "no lambdas"),
+            ("node {\n  def f = () -> 1\n}", "no lambdas"),
+            ("def m = Integer::toString", "no method references"),
+            ("[1].collect(String::valueOf)", "no method references"),
+            ("do { y-- } while (y > 0)", "no do-while"),
+            ("a ?= 3", "no elvis assignment"),
+        ] {
+            let e = fails(src);
+            assert!(e.message.contains(says), "{src}: {}", e.message);
+        }
+        // Groovy 2.4 takes these: closure parameters with a default.
+        ok("node {\n  def f = (x) -> x * 2\n}");
+        ok("node {\n  def f = x -> x * 2\n}");
+        ok("a = a ?: 3");
     }
 }

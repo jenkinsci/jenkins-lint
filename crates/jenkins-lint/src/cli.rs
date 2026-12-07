@@ -846,9 +846,13 @@ pub fn run(o: Options) -> ExitCode {
             if show && c.findings.is_empty() && c.fixed.is_empty() {
                 let _ = writeln!(out, "✓ {}: Valid", path.display());
             }
-        } else if o.verbose || (show && !in_library(path)) {
+        } else if c.findings.is_empty() && c.fixed.is_empty() {
             // Shared library files are never pipelines: named only with -v.
-            let _ = writeln!(out, "⊘ {}: Skipped (not a Declarative Pipeline)", path.display());
+            let library = in_library(path);
+            if o.verbose || (show && !library) {
+                let kind = if library { "shared library" } else { "Scripted" };
+                let _ = writeln!(out, "✓ {}: Valid ({kind})", path.display());
+            }
         }
     }
 

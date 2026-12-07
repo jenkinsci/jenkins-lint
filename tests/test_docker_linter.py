@@ -89,7 +89,7 @@ def test_scripted_file_is_not_sent(jenkins_url, tmp_path, source):
     path.write_text(source)
     proc = lint(jenkins_url, path)
     assert proc.returncode == 0, proc.stderr
-    assert "Skipped (not a Declarative Pipeline)" in proc.stdout
+    assert "Valid (Scripted)" in proc.stdout
 
 
 def test_jenkins_knows_what_the_engine_cannot(jenkins_url, tmp_path):
