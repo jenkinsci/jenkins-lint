@@ -139,7 +139,7 @@ leaves out the files that match its glob:
 jenkins-lint --include 'Jenkinsfile*' Jenkinsfile src/Utils.groovy
 
 # Not the shared library
-jenkins-lint --skip '*/src/*.groovy' --skip 'vars/*.groovy' Jenkinsfile src/Utils.groovy
+jenkins-lint --skip 'src/**' --skip 'vars/*.groovy' Jenkinsfile src/Utils.groovy
 ```
 
 They work in every mode, and in the pre-commit hook:
@@ -148,7 +148,7 @@ Leave out the shared library:
 
 ```yaml
 - id: jenkins-lint
-  args: ["--skip=*/src/*.groovy", "--skip=vars/*.groovy"]
+  args: ["--skip=src/**", "--skip=vars/*.groovy"]
 ```
 
 Check only some files:
@@ -162,5 +162,5 @@ With both, `--include` picks the files first, and `--skip` leaves out some of th
 
 ```yaml
 - id: jenkins-lint
-  args: ["--include=Jenkinsfile*", "--skip=*/src/*.groovy"]
+  args: ["--include=Jenkinsfile*", "--skip=src/**"]
 ```

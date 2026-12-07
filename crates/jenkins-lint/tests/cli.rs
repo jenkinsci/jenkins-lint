@@ -401,7 +401,7 @@ fn security_options() {
 }
 
 #[test]
-fn fixes_work_as_in_ruff() {
+fn fix_options() {
     let dir = tempfile::tempdir().unwrap();
     let f = write(dir.path(), "Jenkinsfile", LEAK);
     // --fix makes only safe fixes, and this one is unsafe.

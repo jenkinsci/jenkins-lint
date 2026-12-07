@@ -1,5 +1,5 @@
 # The jenkins-lint package on PyPI: the jenkins-lint binary, built from
-# this crate as one wheel per platform with maturin, like ruff. Its users
+# this crate as one wheel per platform with maturin. Its users
 # never need a Rust toolchain. The pyproject.toml at the root of the
 # repository is only for pre-commit, which installs from source.
 [build-system]

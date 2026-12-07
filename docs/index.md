@@ -42,7 +42,7 @@ No fixes available (2 hidden fixes can be enabled with the `--unsafe-fixes` opti
   through variables to the `sh` step that runs them. See the [rules](rules/README.md).
 - **Knows your plugins.** [Step names and parameters](steps.md) are checked
   against your `plugins.txt` or your Jenkins's steps, still offline.
-- **Fixes, the ruff way.** `--fix`, `--unsafe-fixes` and `--diff`, with every
+- **Fixes what it can.** `--fix`, `--unsafe-fixes` and `--diff`, with every
   fix marked safe or unsafe.
 - **Fits where you lint.** [pre-commit](pre-commit.md), [GitHub code scanning
   and annotations, Jenkins Warnings NG](ci.md), [Docker](install.md#docker), and a

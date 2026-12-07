@@ -1,10 +1,8 @@
 # Fixing findings
 
 `--fix` rewrites the files to fix what it can, then reports what is left.
-The fix options are named and work as in
-[ruff](https://docs.astral.sh/ruff/linter/#fix-safety): `--fix`,
-`--unsafe-fixes`, `--show-fixes`, `--diff`, and `--no-fix`,
-`--no-unsafe-fixes` and `--no-show-fixes` to turn one off. Each fix is safe
+The fix options are `--fix`, `--unsafe-fixes`, `--show-fixes` and `--diff`,
+and `--no-fix`, `--no-unsafe-fixes` and `--no-show-fixes` to turn one off. Each fix is safe
 or unsafe:
 
 - A **safe** fix keeps what the pipeline does. `--fix` makes the safe fixes.
@@ -45,7 +43,7 @@ Without `--show-fixes`, `--fix` prints only the findings left and the
 summary. Without `--fix`, nothing changes. A finding that `--fix` would fix
 ends with `= help: [*] fixable with the --fix option`, or with
 `--output-format concise` starts with `[*]`, and the last line says how
-many, as ruff does:
+many:
 
 ```text
 [*] 1 fixable with the `--fix` option (2 hidden fixes can be enabled with the `--unsafe-fixes` option).

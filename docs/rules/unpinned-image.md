@@ -101,5 +101,3 @@ earlier, such as `ubuntu_ci:latest`, which Docker then does not pull.
 - Hadolint: [DL3006](https://github.com/hadolint/hadolint/wiki/DL3006) and
   [DL3007](https://github.com/hadolint/hadolint/wiki/DL3007), the same
   problem in Dockerfiles
-- zizmor: [unpinned-images](https://docs.zizmor.sh/audits/#unpinned-images),
-  the same problem in GitHub Actions

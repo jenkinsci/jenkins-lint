@@ -232,7 +232,7 @@ def terminal(html, window=False):
 
 
 def rule_meta(docs_dir: str, rule: str) -> str:
-    """Ruff's line under a rule's title: when it came, its fix, its code."""
+    """The line under a rule's title: when it came, its fix, its code."""
     index = (Path(docs_dir) / "rules" / "README.md").read_text(encoding="utf-8")
     fix, added = next((f, a) for r, _, f, a in INDEX_ROW.findall(index) if r == rule)
     fixes = {
