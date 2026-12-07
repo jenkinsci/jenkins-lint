@@ -195,8 +195,8 @@ jobs:
         set -eux
         python -m pip install --only-binary jenkins-lint wheels/*.whl
         jenkins-lint --version
-        jenkins-lint --verbose tests/Jenkinsfile
-        if jenkins-lint tests/Jenkinsfile.fail; then
+        jenkins-lint --no-config --verbose tests/Jenkinsfile
+        if jenkins-lint --no-config tests/Jenkinsfile.fail; then
           echo "tests/Jenkinsfile.fail should fail"
           exit 1
         fi

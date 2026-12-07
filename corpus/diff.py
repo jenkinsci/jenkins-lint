@@ -130,7 +130,7 @@ def run(engine, paths, jobs):
 
     def json_of(chunk):
         r = subprocess.run(
-            [engine, "--persona", "auditor", "--output-format", "json", "--"]
+            [engine, "--no-config", "--persona", "auditor", "--output-format", "json", "--"]
             + list(map(str, chunk)),
             capture_output=True,
             text=True,
