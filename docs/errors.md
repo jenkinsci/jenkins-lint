@@ -34,6 +34,8 @@ error: Unknown stage section "step". Starting with version 0.5, steps in a stage
   |
 5 |             step {
   |             ^
+
+2 errors.
 ```
 
 On the test files of Jenkins's own validator, it passes all 287 valid files

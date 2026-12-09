@@ -749,7 +749,6 @@ fn fixed_note(baselines: &Baselines) -> Option<String> {
 }
 
 pub fn run(o: Options) -> ExitCode {
-    let searched = o.paths.iter().any(|p| p.is_dir());
     let (files, empty) = expand_paths(&o.paths);
     let report = !o.format.is_text();
     if o.verbose {
@@ -787,7 +786,7 @@ pub fn run(o: Options) -> ExitCode {
     }
 
     let mode = o.mode();
-    let show = o.verbose || searched || files.len() > 1;
+    let checked = plan.jobs.iter().filter(|j| j.skip.is_none()).count();
     let mut counts = [0usize; 3]; // high, medium, low
     let mut fixed = 0;
     let mut fixable = [0usize; 2]; // safe, unsafe
@@ -858,13 +857,13 @@ pub fn run(o: Options) -> ExitCode {
             send.insert(path.as_path());
         } else if c.report.declarative {
             // A file that --fix changed is in the summary, not valid as it was.
-            if show && c.findings.is_empty() && c.fixed.is_empty() {
+            if o.verbose && c.findings.is_empty() && c.fixed.is_empty() {
                 let _ = writeln!(out, "✓ {}: Valid", path.display());
             }
         } else if c.findings.is_empty() && c.fixed.is_empty() {
-            // Shared library files are never pipelines: named only with -v.
+            // Shared library files are never pipelines.
             let library = in_library(path);
-            if o.verbose || (show && !library) {
+            if o.verbose {
                 let kind = if library { "shared library" } else { "Scripted" };
                 let _ = writeln!(out, "✓ {}: Valid ({kind})", path.display());
             }
@@ -873,7 +872,8 @@ pub fn run(o: Options) -> ExitCode {
 
     let total: usize = counts.iter().sum();
     let plural = |n: usize| if n == 1 { "" } else { "s" };
-    if o.fix {
+    let mut clean = false;
+    if o.fix && fixed + total > 0 {
         let found = fixed + total;
         let _ = writeln!(out, "Found {found} finding{} ({fixed} fixed, {total} remaining).", plural(found));
     } else if total > 0 {
@@ -897,8 +897,10 @@ pub fn run(o: Options) -> ExitCode {
         );
     } else if known > 0 && !o.write_baseline {
         let _ = writeln!(out, "{}No new findings, {known} in the baseline", tally(errors, warnings));
-    } else if warnings > 0 {
+    } else if errors + warnings > 0 {
         let _ = writeln!(out, "{}", tally(errors, warnings).trim_end());
+    } else if !o.write_baseline {
+        clean = true;
     }
     for b in baselines.values() {
         if o.write_baseline {
@@ -953,7 +955,11 @@ pub fn run(o: Options) -> ExitCode {
 
     if let Some(url) = &o.remote {
         let jenkins = Jenkins::new(url, o.username.as_deref(), o.token.as_deref());
-        passed &= validate_remote(&jenkins, &plan.jobs, &send, &o, show);
+        passed &= validate_remote(&jenkins, &plan.jobs, &send, &o);
+    }
+    // Said last, so that it is not said before Jenkins rejects a file.
+    if clean && passed && checked > 0 {
+        println!("No problems found in {checked} file{}.", if checked == 1 { "" } else { "s" });
     }
     if passed {
         ExitCode::SUCCESS
@@ -964,7 +970,7 @@ pub fn run(o: Options) -> ExitCode {
 
 /// Validate the files in `send` with Jenkins, up to --jobs at a time, and
 /// print each result in the order of `files`. Returns whether all passed.
-fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &Options, show: bool) -> bool {
+fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &Options) -> bool {
     let queue: Vec<&PathBuf> = jobs.iter().map(|j| &j.path).filter(|f| send.contains(f.as_path())).collect();
     let next = AtomicUsize::new(0);
     let (tx, rx) = mpsc::channel::<(usize, Verdict)>();
@@ -1011,12 +1017,12 @@ fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &O
                 }
             }
             match results[index].take() {
-                Some(Verdict::NotDeclarative) if show => {
+                Some(Verdict::NotDeclarative) if o.verbose => {
                     println!("⊘ {}: Skipped (not a Declarative Pipeline)", path.display())
                 }
                 Some(Verdict::NotDeclarative) => {}
                 Some(Verdict::Valid(message)) => {
-                    if show {
+                    if o.verbose {
                         println!("✓ {}: Valid", path.display());
                     }
                     if o.verbose && !message.is_empty() {

@@ -56,6 +56,7 @@ medium[unpinned-library]: shared is loaded from main, which looks like a branch:
 
 1 finding (1 medium)
 $ jenkins-lint --ignore unpinned-library Jenkinsfile
+No problems found in 1 file.
 ```
 
 `--ignore` takes a comma-separated list, `--ignore unpinned-library,unpinned-image`,
