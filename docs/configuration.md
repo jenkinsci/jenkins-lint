@@ -27,7 +27,6 @@ With it, the command line stays short:
 $ jenkins-lint --output-format concise .
 Jenkinsfile:4:28: medium: unpinned-image: maven has no tag, so a docker agent pulls maven:latest, which changes whenever its publisher pushes: builds can break or run code nobody reviewed. Pin a version tag and a digest, as in 'maven:<version>@sha256:<digest>'.
   help: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/
-✓ test/Jenkinsfile: Valid
 1 finding (1 medium)
 ```
 

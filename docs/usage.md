@@ -40,7 +40,11 @@ jenkins-lint --remote https://ci.example.com Jenkinsfile
 jenkins-lint --remote Jenkinsfile          # the URL in JENKINS_URL
 ```
 
-With `--verbose`, an offline run starts by saying what it does not check:
+A run ends with one line that sums it up, such as `No problems found in 4 files.`
+or `1 error. 3 findings (1 high, 2 medium)`. The files that pass are not named:
+`--verbose` names each of them, as `✓ Jenkinsfile: Valid`.
+
+With `--verbose`, an offline run also starts by saying what it does not check:
 
 ```text
 ℹ Checking offline: step names, step parameters and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to also check them.

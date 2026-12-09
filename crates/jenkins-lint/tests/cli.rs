@@ -132,11 +132,11 @@ fn decode(s: &str) -> String {
 }
 
 #[test]
-fn a_valid_file_passes_quietly() {
+fn a_valid_file_passes_with_one_line() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", VALID);
     let r = run(dir.path(), &["Jenkinsfile"]);
-    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "", ""));
+    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "No problems found in 1 file.\n", ""));
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn full_output_shows_where_a_value_was_read() {
 }
 
 #[test]
-fn several_files_are_named() {
+fn passing_files_are_named_only_with_verbose() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", VALID);
     write(dir.path(), "Jenkinsfile.fail", INVALID);
@@ -228,7 +228,7 @@ fn several_files_are_named() {
         &["--output-format", "concise", "Jenkinsfile", "Jenkinsfile.fail", "scripted.groovy"],
     );
     assert_eq!(r.code, 1);
-    assert_eq!(r.out, "✓ Jenkinsfile: Valid\n✓ scripted.groovy: Valid (Scripted)\n");
+    assert_eq!(r.out, "1 error.\n");
     assert!(r.err.starts_with("Jenkinsfile.fail:2:3: error: "));
 }
 
@@ -243,7 +243,7 @@ fn verbose() {
     assert_eq!(
         r.out,
         format!(
-            "ℹ No files to check found in empty\n{NOTE}\n✓ Jenkinsfile: Valid\n⊘ {}: Skipped (matches skip pattern)\n",
+            "ℹ No files to check found in empty\n{NOTE}\n✓ Jenkinsfile: Valid\n⊘ {}: Skipped (matches skip pattern)\nNo problems found in 1 file.\n",
             Path::new("vars").join("step.groovy").display()
         )
     );
@@ -267,9 +267,8 @@ fn shared_library_files_are_checked() {
         "{}",
         r.out
     );
-    // A library file is never a pipeline: not named without -v.
-    assert!(!r.out.contains("fine.groovy"), "{}", r.out);
-    assert!(r.out.starts_with("✓ Jenkinsfile: Valid\n"), "{}", r.out);
+    // Passing files are not named without -v.
+    assert!(!r.out.contains("Valid"), "{}", r.out);
 }
 
 #[test]
@@ -355,7 +354,7 @@ fn include_and_skip() {
     write(dir.path(), "src/Utils.groovy", "def x = {\n");
     write(dir.path(), "ci/Jenkinsfile.prod", INVALID);
     let r = run(dir.path(), &["--include", "Jenkinsfile*", "--skip", "ci/*", "."]);
-    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "✓ Jenkinsfile: Valid\n", ""));
+    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "No problems found in 1 file.\n", ""));
 }
 
 #[test]
@@ -397,7 +396,7 @@ fn security_options() {
     let r = run(dir.path(), &["--persona", "pedantic", "--min-severity", "high", "Jenkinsfile"]);
     assert!(r.out.contains("1 finding (1 high)"), "{}", r.out);
     let r = run(dir.path(), &["--ignore", "secret-interpolation", "Jenkinsfile"]);
-    assert_eq!((r.code, r.out.as_str()), (0, ""));
+    assert_eq!((r.code, r.out.as_str()), (0, "No problems found in 1 file.\n"));
 }
 
 #[test]
@@ -468,14 +467,11 @@ fn a_fixed_file_is_not_called_valid() {
         "Other.jenkinsfile",
     ];
     let r = run(dir.path(), &args);
-    assert_eq!(
-        (r.code, r.out.as_str()),
-        (0, "✓ Other.jenkinsfile: Valid\nFound 1 finding (1 fixed, 0 remaining).\n")
-    );
+    assert_eq!((r.code, r.out.as_str()), (0, "Found 1 finding (1 fixed, 0 remaining).\n"));
     assert_ne!(std::fs::read_to_string(&f).unwrap(), text);
-    // Nothing left to fix: now it is.
+    // Nothing left to fix.
     let r = run(dir.path(), &args);
-    assert!(r.out.starts_with("✓ Jenkinsfile: Valid\n"), "{}", r.out);
+    assert!(r.out.starts_with("No problems found in "), "{}", r.out);
 }
 
 #[test]
@@ -608,7 +604,7 @@ fn remote_sends_what_passes_offline() {
     assert!(r.err.starts_with("Jenkinsfile.fail:2:3: error: "), "{}", r.err);
     assert_eq!(
         r.out,
-        "✓ scripted.groovy: Valid (Scripted)\nValidating Jenkinsfile...\n✓ Jenkinsfile: Valid\n  Jenkinsfile successfully validated.\n"
+        "✓ scripted.groovy: Valid (Scripted)\n1 error.\nValidating Jenkinsfile...\n✓ Jenkinsfile: Valid\n  Jenkinsfile successfully validated.\n"
     );
     let requests = jenkins.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
@@ -681,11 +677,15 @@ fn jobs_keep_the_output_in_order() {
     for name in &names {
         write(dir.path(), name, VALID);
     }
-    let mut args = vec!["--remote", &jenkins.url, "-j", "4"];
+    let mut args = vec!["--remote", &jenkins.url, "-j", "4", "-v"];
     args.extend(names.iter().map(String::as_str));
     let r = run(dir.path(), &args);
     assert_eq!(r.code, 0, "{}", r.err);
-    let want: String = names.iter().map(|n| format!("✓ {n}: Valid\n")).collect();
+    let mut want: String = names
+        .iter()
+        .map(|n| format!("Validating {n}...\n✓ {n}: Valid\n  Jenkinsfile successfully validated.\n"))
+        .collect();
+    want.push_str("No problems found in 12 files.\n");
     assert_eq!(r.out, want);
     assert_eq!(jenkins.requests.lock().unwrap().len(), 12);
 }
@@ -742,10 +742,7 @@ fn the_baseline_hides_the_findings_it_holds() {
          {\"file\":\"Jenkinsfile\",\"rule\":\"script-injection\",\"code\":\"${env.CHANGE_TITLE}\",\"count\":1}\n]}\n"
     );
     let r = run(dir.path(), &["."]);
-    assert_eq!(
-        (r.code, r.out.as_str()),
-        (0, "✓ Jenkinsfile: Valid\nNo new findings, 2 in the baseline\n")
-    );
+    assert_eq!((r.code, r.out.as_str()), (0, "No new findings, 2 in the baseline\n"));
     let r = run(dir.path(), &["--no-baseline", "--output-format", "concise", "."]);
     assert_eq!(r.code, 1);
     assert!(r.out.contains("2 findings (2 high)\n"), "{}", r.out);
@@ -754,7 +751,7 @@ fn the_baseline_hides_the_findings_it_holds() {
     write(dir.path(), "Warn.jenkinsfile", &step_pipeline("shh 'make'"));
     let r = run(dir.path(), &["--plugins", "plugins.txt", "Jenkinsfile", "Warn.jenkinsfile"]);
     assert_eq!(r.code, 0, "{}", r.err);
-    assert!(r.out.ends_with("\n1 warning. No new findings, 2 in the baseline\n"), "{}", r.out);
+    assert!(r.out.ends_with("1 warning. No new findings, 2 in the baseline\n"), "{}", r.out);
 }
 
 #[test]
@@ -833,7 +830,7 @@ fn baseline_paths_do_not_depend_on_the_working_directory() {
     let ci = dir.path().join("ci");
     let ok = |r: Run| {
         assert_eq!(r.code, 0, "{}{}", r.out, r.err);
-        assert!(r.out.ends_with("\nNo new findings, 4 in the baseline\n"), "{}", r.out);
+        assert!(r.out.ends_with("No new findings, 4 in the baseline\n"), "{}", r.out);
     };
     // Written from inside ci/ with a bare file name, read from the root, and the other way round.
     let r = run(
@@ -1068,7 +1065,7 @@ fn plugins_file() {
          Values.jenkinsfile:3:9: warning: unknown-step: Unknown step \"copyArtifacts\": no plugin in the plugins file has it\n"
     );
     // Warnings are counted, apart from findings.
-    assert!(r.out.ends_with("\n3 warnings.\n"), "{}", r.out);
+    assert!(r.out.ends_with("3 warnings.\n"), "{}", r.out);
 
     // Without the steps of a plugin, unknown steps are not reported.
     write(dir.path(), "plugins.txt", "workflow-aggregator\njunit\nour-private-plugin\n");
@@ -1169,7 +1166,7 @@ fn each_file_uses_its_nearest_config() {
 fn the_command_line_wins() {
     let dir = configured("min-severity: high\nrules:\n  script-injection:\n    disable: true\n");
     let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
-    assert_eq!((r.code, r.out.as_str()), (0, ""), "{}", r.err);
+    assert_eq!((r.code, r.out.as_str()), (0, "No problems found in 1 file.\n"), "{}", r.err);
     let r = run(dir.path(), &["--min-severity", "low", "--output-format", "concise", "Jenkinsfile"]);
     assert_eq!(found(&r.out), ["Jenkinsfile:unpinned-image"]);
     let r = run(

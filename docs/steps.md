@@ -17,6 +17,8 @@ error[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "te
   |
 7 |                 junit testResultz: 'build/test-results/*.xml'
   |                       ^
+
+1 error.
 ```
 
 ## From your plugins.txt
