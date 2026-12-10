@@ -7,7 +7,10 @@ name: Wheels
 #
 # Publishes jenkins-lint to PyPI when a GitHub release is published: one
 # wheel per platform with the jenkins-lint binary, built from
-# crates/jenkins-lint with maturin, and an sdist. The root pyproject.toml,
+# crates/jenkins-lint with maturin, and an sdist. On Linux that binary is the
+# static musl build, tagged both manylinux and musllinux, so that it also runs
+# where there is no /lib/ld-linux*, such as NixOS. The glibc builds are only
+# release assets. The root pyproject.toml,
 # which pre-commit installs, pins that version. Pull requests and manual
 # runs build and test without publishing. A manual run with
 # "publish: testpypi" goes through the same jobs against TestPyPI, as a dry
@@ -93,8 +96,10 @@ jobs:
         manylinux: ${{ matrix.manylinux || 'auto' }}
         container: ${{ matrix.container }}
         docker-options: ${{ matrix.docker-options }}
-        args: --release --out dist
+        # With the musllinux_1_2 of manylinux above, a musl wheel gets both tags.
+        args: --release --out dist ${{ contains(matrix.target, '-linux-musl') && '--compatibility manylinux2014' || '' }}
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+      if: ${{ !contains(matrix.target, '-linux-gnu') }}
       with:
         name: wheel-${{ matrix.target }}
         path: crates/jenkins-lint/dist/*.whl
@@ -114,6 +119,10 @@ jobs:
           (cd archive && 7z a "../$file" jenkins-lint.exe LICENSE)
         else
           cp "crates/jenkins-lint/target/$TARGET/release/jenkins-lint" archive/
+          if [[ "$TARGET" == *musl* ]] && readelf -l archive/jenkins-lint | grep -q 'program interpreter'; then
+            echo "The musl binary must be static"
+            exit 1
+          fi
           file="jenkins-lint-$TARGET.tar.gz"
           tar -czf "$file" -C archive jenkins-lint LICENSE
         fi
@@ -155,22 +164,23 @@ jobs:
     # Install the exact files that will be published, on the platform each
     # wheel is for, and run jenkins-lint. No Rust is involved: --only-binary
     # refuses to build it from source.
-    name: Test ${{ matrix.target }}
+    name: Test ${{ matrix.target }} ${{ matrix.image }}
     needs: [wheels]
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {runner: ubuntu-latest, target: x86_64-unknown-linux-gnu}
-          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu}
+          # The musl wheels on glibc, and on musl in Alpine.
+          - {runner: ubuntu-latest, target: x86_64-unknown-linux-musl}
+          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
           - {runner: ubuntu-latest, target: x86_64-unknown-linux-musl, image: 'python:3-alpine'}
           - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, image: 'python:3-alpine'}
           # 32-bit userlands on a 64-bit kernel, the case that needs these
           # wheels: the container's Python is 32-bit, its machine is x86_64.
-          - {runner: ubuntu-latest, target: i686-unknown-linux-gnu, image: 'python:3-slim', platform: linux/386}
+          - {runner: ubuntu-latest, target: i686-unknown-linux-musl, image: 'python:3-slim', platform: linux/386}
           - {runner: ubuntu-latest, target: i686-unknown-linux-musl, image: 'python:3-alpine', platform: linux/386}
-          - {runner: ubuntu-latest, target: armv7-unknown-linux-gnueabihf, image: 'python:3-slim', platform: linux/arm/v7, qemu: arm}
+          - {runner: ubuntu-latest, target: armv7-unknown-linux-musleabihf, image: 'python:3-slim', platform: linux/arm/v7, qemu: arm}
           - {runner: ubuntu-latest, target: armv7-unknown-linux-musleabihf, image: 'python:3-alpine', platform: linux/arm/v7, qemu: arm}
           - {runner: macos-15-intel, target: x86_64-apple-darwin}
           - {runner: macos-latest, target: aarch64-apple-darwin}

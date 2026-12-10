@@ -2,6 +2,11 @@ use std::process::ExitCode;
 
 use jenkins_lint::{check, cli};
 
+// musl's allocator makes a check about 40% slower; mimalloc matches glibc.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() -> ExitCode {
     // The parser recurses: check on a thread with a stack of known size.
     match std::thread::Builder::new().stack_size(check::STACK_SIZE).spawn(run) {
