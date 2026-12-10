@@ -21,4 +21,4 @@ body:
     id: version
     attributes:
       label: Version, and how you installed it
-      placeholder: jenkins-lint 2.4.0, pip on macOS
+      placeholder: jenkins-lint 2.4.1, pip on macOS
