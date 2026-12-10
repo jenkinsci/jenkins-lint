@@ -153,7 +153,7 @@ Add the hook to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/jenkinsci/jenkins-lint
-    rev: v2.4.0
+    rev: v2.4.1
     hooks:
       - id: jenkins-lint
 ```
