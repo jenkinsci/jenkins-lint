@@ -168,13 +168,13 @@ fn read_lossy(path: &Path) -> Option<String> {
 /// the Git root, or below here outside Git, count: not `~/src` or Docker's `/src`.
 pub fn is_library_dir(dir: &Path) -> bool {
     let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    let Ok(full) = dir.canonicalize() else { return false };
+    let Ok(full) = dunce::canonicalize(dir) else { return false };
     let root = full
         .ancestors()
         .find(|d| d.join(".git").exists())
         .map(Path::to_path_buf)
         .or_else(|| {
-            let cwd = std::env::current_dir().ok()?.canonicalize().ok()?;
+            let cwd = dunce::canonicalize(std::env::current_dir().ok()?).ok()?;
             full.starts_with(&cwd).then_some(cwd)
         });
     let Some(rel) = root.as_deref().and_then(|r| full.strip_prefix(r).ok()) else {
@@ -275,7 +275,7 @@ pub fn find_files(dir: &Path) -> Vec<PathBuf> {
 /// which no file was found.
 pub fn expand_paths(paths: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
     // One key for `Jenkinsfile`, `./Jenkinsfile` and its absolute path.
-    let key = |p: &Path| p.canonicalize().unwrap_or_else(|_| normalize(p));
+    let key = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| normalize(p));
     let mut seen: HashSet<PathBuf> = paths.iter().filter(|p| !p.is_dir()).map(|p| key(p)).collect();
     let mut given: HashSet<PathBuf> = HashSet::new();
     let mut files = Vec::new();
