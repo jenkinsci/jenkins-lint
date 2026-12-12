@@ -101,8 +101,9 @@ for pre-commit, which installs a hook's repository from source. It has the
 same version as `crates/jenkins-lint/Cargo.toml` and pins `jenkins-lint` to
 it, so that a hook installs the wheel of its tag.
 
-To release, bump the version in `Cargo.toml` and in both places in the root
-`pyproject.toml`, then publish a GitHub release tagged `v<version>`.
+To release, bump the version in `Cargo.toml`, `Cargo.lock` and in both
+places in the root `pyproject.toml`, then publish a GitHub release tagged
+`v<version>`. The docs name no version, so they need no change.
 `crates/jenkins-lint/scripts/check_version.py` checks that these agree, and
 the release workflow runs it first.
 

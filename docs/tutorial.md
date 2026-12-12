@@ -153,12 +153,13 @@ Add the hook to `.pre-commit-config.yaml`:
 ```yaml
 repos:
   - repo: https://github.com/jenkinsci/jenkins-lint
-    rev: v2.4.1
+    rev: vX.Y.Z  # the latest release
     hooks:
       - id: jenkins-lint
 ```
 
 ```bash
+pre-commit autoupdate --repo https://github.com/jenkinsci/jenkins-lint  # sets rev to the latest release
 pre-commit install
 ```
 

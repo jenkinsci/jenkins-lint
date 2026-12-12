@@ -9,13 +9,14 @@ every commit that touches a Jenkinsfile is automatically validated.
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/jenkinsci/jenkins-lint
-    rev: # use the latest version
+    rev: vX.Y.Z  # the latest release
     hooks:
       - id: jenkins-lint
 ```
 
 ```bash
 pip install pre-commit
+pre-commit autoupdate --repo https://github.com/jenkinsci/jenkins-lint  # sets rev to the latest release
 pre-commit install
 ```
 
