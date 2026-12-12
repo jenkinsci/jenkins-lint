@@ -118,8 +118,7 @@ pub fn find(dir: &Path) -> Result<Option<PathBuf>, String> {
 /// Read and check a config file. The error names the file and the line.
 pub fn load(path: &Path) -> Result<Config, String> {
     let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let dir = path
-        .canonicalize()
+    let dir = dunce::canonicalize(path)
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| path.parent().map(Path::to_path_buf).unwrap_or_default());

@@ -492,12 +492,12 @@ fn plan(files: &[PathBuf], o: &Options) -> Result<Plan, String> {
     let mut by_config: HashMap<Option<PathBuf>, usize> = HashMap::new();
     let mut by_dir: HashMap<PathBuf, Option<PathBuf>> = HashMap::new();
     let cwd = std::env::current_dir().unwrap_or_default();
-    let cwd = cwd.canonicalize().unwrap_or(cwd);
+    let cwd = dunce::canonicalize(&cwd).unwrap_or(cwd);
     let mut jobs = Vec::new();
     // The rules.<id>.ignore patterns that match a file: (settings, pattern).
     let mut used: HashSet<(usize, usize)> = HashSet::new();
     for path in files {
-        let full = path.canonicalize().unwrap_or_else(|_| cwd.join(path));
+        let full = dunce::canonicalize(path).unwrap_or_else(|_| cwd.join(path));
         let key = match &o.config {
             ConfigChoice::Off => None,
             ConfigChoice::File(c) => Some(c.path.clone()),
@@ -699,6 +699,7 @@ fn load_baselines(plan: &Plan, o: &Options) -> Result<Baselines, ExitCode> {
         }
         let b = Baseline::load(path).map_err(|e| {
             eprintln!("Error reading the baseline {e}");
+            eprintln!("Fix the file or delete it, then run --write-baseline again.");
             ExitCode::from(2)
         })?;
         out.insert(baseline_key(path), b);
@@ -712,7 +713,7 @@ fn load_baselines(plan: &Plan, o: &Options) -> Result<Baselines, ExitCode> {
 
 /// One key for the paths of the same baseline file.
 fn baseline_key(path: &Path) -> PathBuf {
-    match (path.parent().and_then(|p| p.canonicalize().ok()), path.file_name()) {
+    match (path.parent().and_then(|p| dunce::canonicalize(p).ok()), path.file_name()) {
         (Some(dir), Some(name)) => dir.join(name),
         _ => path.to_path_buf(),
     }

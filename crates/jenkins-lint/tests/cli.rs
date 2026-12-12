@@ -716,8 +716,7 @@ fn baselined() -> tempfile::TempDir {
             "Wrote 2 findings to {}\n"
                 .replace(
                     "{}",
-                    &dir.path()
-                        .canonicalize()
+                    &dunce::canonicalize(dir.path())
                         .unwrap()
                         .join(".jenkins-lint-baseline.json")
                         .display()
@@ -937,6 +936,35 @@ fn prune_removes_fixed_findings_and_adds_none() {
     );
     let r = run(dir.path(), &["--output-format", "concise", "."]);
     assert_eq!(r.code, 1, "the new finding still fails: {}", r.out);
+}
+
+#[test]
+fn a_moved_file_leaves_no_entries_behind() {
+    let dir = baselined();
+    std::fs::create_dir(dir.path().join("ci")).unwrap();
+    std::fs::rename(dir.path().join("Jenkinsfile"), dir.path().join("ci/Jenkinsfile")).unwrap();
+    let path = dir.path().join(".jenkins-lint-baseline.json");
+    let r = run(dir.path(), &["--prune-baseline", "--output-format", "concise", "."]);
+    assert!(r.out.contains("Removed 2 fixed findings from "), "{}", r.out);
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("\"file\""));
+    let r = run(dir.path(), &["--write-baseline", "."]);
+    assert!(r.out.contains("Wrote 2 findings to "), "{}", r.out);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("\"Jenkinsfile\"") && text.contains("\"ci/Jenkinsfile\""), "{text}");
+}
+
+#[test]
+fn a_broken_baseline_says_how_to_recover() {
+    let dir = baselined();
+    write(dir.path(), ".jenkins-lint-baseline.json", "{\"version\": 1, \"findings\": [");
+    let r = run(dir.path(), &["--write-baseline", "."]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.err.contains("Fix the file or delete it, then run --write-baseline again."),
+        "{}",
+        r.err
+    );
+    assert!(!r.err.contains(r"\\?\"), "{}", r.err);
 }
 
 #[test]

@@ -39,7 +39,7 @@ struct Entry {
 
 /// The nearest baseline file, looking up to the Git root.
 pub fn find(start: &Path) -> Option<PathBuf> {
-    let start = start.canonicalize().ok()?;
+    let start = dunce::canonicalize(start).ok()?;
     for dir in start.ancestors() {
         let path = dir.join(FILE_NAME);
         if path.is_file() {
@@ -54,7 +54,7 @@ pub fn find(start: &Path) -> Option<PathBuf> {
 
 /// Where --write-baseline writes by default: the Git root, or here.
 pub fn default_path(start: &Path) -> PathBuf {
-    let start = start.canonicalize().unwrap_or_else(|_| start.to_path_buf());
+    let start = dunce::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
     let root = start.ancestors().find(|d| d.join(".git").exists()).unwrap_or(&start);
     root.join(FILE_NAME)
 }
@@ -108,14 +108,14 @@ impl Baseline {
     pub fn load(path: &Path) -> Result<Baseline, String> {
         // `base.json` has the parent "", which is the current directory.
         let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let root = parent.canonicalize().unwrap_or_else(|_| parent.to_path_buf());
+        let root = dunce::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
         let mut entries = BTreeMap::new();
         match std::fs::read_to_string(path) {
             Ok(text) => {
                 let parsed: FileFormat = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
                 for e in parsed.findings {
                     // Older versions wrote an absolute path for `--baseline base.json`.
-                    let file = match Path::new(&e.file).strip_prefix(&root) {
+                    let file = match dunce::simplified(Path::new(&e.file)).strip_prefix(&root) {
                         Ok(rel) if Path::new(&e.file).is_absolute() => slashes(rel),
                         _ => e.file,
                     };
@@ -136,7 +136,7 @@ impl Baseline {
 
     /// The file's name relative to the baseline, with `/` separators.
     fn file_key(&self, path: &Path) -> String {
-        let full = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+        let full = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         match relative(&full, &self.root) {
             Some(rel) => slashes(&rel),
             None => {
@@ -165,6 +165,11 @@ impl Baseline {
         (new, known)
     }
 
+    /// Whether an entry's file was not checked and no longer exists, as after a move.
+    fn gone(&self, file: &str) -> bool {
+        !self.checked.contains(file) && !self.root.join(file).exists()
+    }
+
     /// How many findings of the baseline, in the files checked, are gone.
     pub fn fixed(&self) -> usize {
         self.left
@@ -174,23 +179,26 @@ impl Baseline {
             .sum()
     }
 
-    /// Write what this run found, keeping files it did not check.
+    /// Write what this run found, keeping files it did not check that still exist.
     pub fn write(&self) -> Result<usize, String> {
         let mut all: BTreeMap<&Key, usize> = self
             .entries
             .iter()
-            .filter(|((file, _, _), _)| !self.checked.contains(file))
+            .filter(|((file, _, _), _)| !self.checked.contains(file) && !self.gone(file))
             .map(|(k, n)| (k, *n))
             .collect();
         all.extend(self.found.iter().map(|(k, n)| (k, *n)));
         self.save(all)
     }
 
-    /// Remove the findings that are gone, and add none. Returns how many it removed.
+    /// Remove the findings that are gone, also of files that no longer exist, and add none. Returns how many it removed.
     pub fn prune(&self) -> Result<usize, String> {
-        let removed = self.fixed();
+        let gone: usize = self.entries.iter().filter(|(k, _)| self.gone(&k.0)).map(|(_, n)| n).sum();
+        let removed = self.fixed() + gone;
         let kept = self.entries.iter().filter_map(|(k, n)| {
-            let n = if self.checked.contains(&k.0) {
+            let n = if self.gone(&k.0) {
+                0
+            } else if self.checked.contains(&k.0) {
                 (*n).min(self.found.get(k).copied().unwrap_or(0))
             } else {
                 *n

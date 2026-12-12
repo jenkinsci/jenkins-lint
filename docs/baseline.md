@@ -31,7 +31,9 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
 - When findings are fixed, jenkins-lint says so. `--prune-baseline` removes
   them and adds nothing, so new findings still fail: use it from then on, and
   `--write-baseline` only to start. Both keep the entries of the files they
-  did not check.
+  did not check, and remove those of files that no longer exist.
+- Moving or renaming a file makes its findings new. Run `--write-baseline`
+  again after the move.
 - jenkins-lint reads `.jenkins-lint-baseline.json` from the current
   directory or a parent, up to the root of the Git repository.
   `--baseline FILE` reads another file, and `--no-baseline` shows every finding.
