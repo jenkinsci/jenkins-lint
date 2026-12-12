@@ -159,7 +159,7 @@ repos:
 ```
 
 ```bash
-pre-commit autoupdate --repo https://github.com/jenkinsci/jenkins-lint  # sets rev to the latest release
+pre-commit autoupdate
 pre-commit install
 ```
 
