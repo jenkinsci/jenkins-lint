@@ -154,11 +154,12 @@ fn finding(r: &Request) -> Option<Finding> {
 
 /// A version that names one commit: a tag that looks like a release
 /// (`1.2`, `v1.2.3`, `2.0.0-rc.1`, `refs/tags/x`) or a commit SHA. Branches
-/// can be named like this too, but rarely are.
+/// can be named like this too, but rarely are, except maintenance branches: `1.x`.
 fn pinned(version: &str) -> bool {
     let v = version.strip_prefix(['v', 'V']).unwrap_or(version);
-    let release =
-        v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'));
+    let release = v.starts_with(|c: char| c.is_ascii_digit())
+        && v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+        && !v.split('.').any(|part| part.eq_ignore_ascii_case("x"));
     let sha = (7..=40).contains(&version.len()) && version.chars().all(|c| c.is_ascii_hexdigit());
     release || sha || version.starts_with("refs/tags/")
 }
@@ -194,6 +195,9 @@ mod tests {
             "1.2/fix",
             "",
             "refs/heads/main",
+            "1.x",
+            "v2.X",
+            "1.2.x",
         ] {
             assert!(!pinned(v), "{v}");
         }

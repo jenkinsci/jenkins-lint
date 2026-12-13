@@ -235,6 +235,16 @@ mod tests {
     }
 
     #[test]
+    fn format_and_concat_return_their_arguments() {
+        let src = format!(
+            "{CREDS}\n sh String.format('a %s', P)\n sh 'a %s'.format(P)\n sh 'a '.concat(P)\n sh \"${{new Date().format('yyyy')}}\"\n}}"
+        );
+        let m = messages(&src, Filter::default());
+        assert_eq!(m.len(), 3, "{m:?}");
+        assert!(m[0].contains("format or concat puts it into the sh script"), "{}", m[0]);
+    }
+
+    #[test]
     fn filter() {
         use super::super::{Confidence, Persona, Severity};
         let src = format!("{CREDS}\n sh \"$U:$P\"\n echo \"$P\"\n}}");

@@ -36,6 +36,7 @@ It finds the value however it gets there:
 - `${X.trim()}`, `${X.toLowerCase()}`, `${X - 'origin/'}`, `${X ?: 'none'}`,
   and other expressions that keep the text
 - `sh 'echo ' + X`, joined with `+`
+- `sh String.format('echo %s', X)` and `sh 'echo '.concat(X)`
 - `def branch = env.CHANGE_BRANCH`, and later `sh "git push origin ${branch}"`
 - an environment variable set from it, with `environment { T = "${env.CHANGE_TITLE}" }`,
   `withEnv(["T=${env.CHANGE_TITLE}"])` or `env.T = env.CHANGE_TITLE`, and
@@ -160,7 +161,8 @@ finding appears.
 - **`docker.build("image:${tag}")` and `docker.image(...)`**: Docker Pipeline
   passes the image name in the environment.
 - **What a step or method returns**: in `def r = api.lookup(env.CHANGE_TITLE)`,
-  `r` is not the title.
+  `r` is not the title. `format` and `concat` are the exceptions: they
+  return their arguments as text.
 - **Variables of the file with the same name**: in
   `def call(Map params) { sh "deploy ${params.target}" }`, `params` is the
   step's argument, not the build parameters, and a method or closure

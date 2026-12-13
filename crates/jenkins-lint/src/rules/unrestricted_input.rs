@@ -49,8 +49,8 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
             confidence: Confidence::High,
             persona: Persona::Pedantic,
             message: format!(
-                "input has no submitter, so any user who can reach this build can approve it, and the steps \
-                 it guards then run. Name the users or groups who may approve, as in {fix}."
+                "input has no submitter, so any user who can reach this build can approve it and let the \
+                 build go on. Name the users or groups who may approve, as in {fix}."
             ),
             span: Span {
                 start: section.pos,

@@ -34,8 +34,8 @@ It reads the version wherever a pipeline names a library:
 
 A version that looks like a release tag (`1.2`, `v1.2.3`, `2.0.0-rc.1`), a
 commit SHA, or `refs/tags/...` is pinned and not reported. Any other
-version, such as `main`, `master`, `develop` or `feature/x`, is reported as
-a branch.
+version, such as `main`, `master`, `develop`, `feature/x` or a maintenance
+branch like `1.x`, is reported as a branch.
 
 ## Why it matters
 
