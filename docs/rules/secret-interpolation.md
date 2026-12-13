@@ -37,6 +37,7 @@ It also finds the secret when it gets there another way:
 - `sh "... $PASS ..."` and `sh "... ${env.PASS} ..."`
 - `sh "... ${PASS.trim()} ..."`, or any expression that uses the secret
 - `sh 'curl -u admin:' + PASS`, joined with `+`
+- `sh String.format('curl -u admin:%s', PASS)` and `sh 'curl -u admin:'.concat(PASS)`
 - `def cmd = "... ${PASS} ..."` and later `sh cmd` or `sh "${cmd}"`, and
   `def pw = env.PASS` and later `sh "... ${pw} ..."`
 - an environment variable set from the secret, with `environment`,
