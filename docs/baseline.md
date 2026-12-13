@@ -32,8 +32,8 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
   them and adds nothing, so new findings still fail: use it from then on, and
   `--write-baseline` only to start. Both keep the entries of the files they
   did not check, and remove those of files that no longer exist.
-- Moving or renaming a file makes its findings new. Run `--write-baseline`
-  again after the move.
+- Moving or renaming a file makes its findings new: see
+  [After moving a file](#after-moving-a-file).
 - jenkins-lint reads `.jenkins-lint-baseline.json` from the current
   directory or a parent, up to the root of the Git repository.
   `--baseline FILE` reads another file, and `--no-baseline` shows every finding.
@@ -41,6 +41,22 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
   from any directory the command runs in.
 - In SARIF, findings in the baseline are marked as suppressed. The JSON and
   `github` outputs leave them out.
+
+## After moving a file
+
+The baseline knows a finding by its file, so the old findings do not follow a
+file that moves: they are new at the new path, and the run fails.
+
+```console
+$ mkdir ci && git mv Jenkinsfile ci/Jenkinsfile
+$ jenkins-lint .
+...
+2 findings (2 high)
+```
+
+Run `jenkins-lint --write-baseline .` once: it removes the entries of the old
+path and adds those of the new one. It also records any other new finding of
+that run, so run it in the commit that moves the file, before other changes.
 
 ## With pre-commit
 
