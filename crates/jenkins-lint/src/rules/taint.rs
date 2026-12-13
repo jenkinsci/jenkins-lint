@@ -35,6 +35,8 @@ pub enum How {
     Joined,
     /// The whole argument: `sh X`.
     Whole,
+    /// An argument of `String.format`, `'%s'.format(X)` or `.concat(X)`.
+    Formatted,
 }
 
 /// A labeled value that ends up in a step's argument.
@@ -101,9 +103,11 @@ pub fn how_it_gets_there(u: &Use, step: &str) -> String {
         (Some(var), How::Whole) => format!("Groovy puts it into {var}, which {becomes} {target}"),
         (Some(var), How::Joined) => format!("Groovy puts it into {var}, which + joins into {target}"),
         (Some(var), How::Interpolated) => format!("Groovy puts it into {var} and interpolates that into {target}"),
+        (Some(var), How::Formatted) => format!("Groovy puts it into {var}, which format or concat puts into {target}"),
         (None, How::Whole) => format!("it {is} {target}"),
         (None, How::Joined) => format!("+ joins it into {target}"),
         (None, How::Interpolated) => format!("Groovy interpolates it into {target}"),
+        (None, How::Formatted) => format!("format or concat puts it into {target}"),
     }
 }
 
@@ -590,6 +594,10 @@ impl Walker {
                             self.collect(arg, at, how, deep, out);
                         }
                     }
+                } else if matches!(callee.as_ref(), Expr::Prop { name, .. } if AS_TEXT.contains(&name.as_str())) {
+                    for a in args {
+                        self.collect(arg_value(a), at, How::Formatted, deep, out);
+                    }
                 }
                 if escapes(callee, args) {
                     out[start..].iter_mut().for_each(|u| u.escaped = true);
@@ -676,6 +684,9 @@ const JENKINS_VARIABLES: &[&str] = &[
     "WORKSPACE",
     "WORKSPACE_TMP",
 ];
+
+/// Methods that return their arguments as text.
+const AS_TEXT: &[&str] = &["format", "concat"];
 
 /// Methods and properties whose result tells something about a string
 /// without holding its text: a length, a boolean.
