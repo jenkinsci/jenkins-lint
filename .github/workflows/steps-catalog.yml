@@ -57,7 +57,10 @@ jobs:
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           open=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&state=open" --jq length)
           if [ "$open" = 0 ]; then
-            gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Update the step catalog" -f head="$BRANCH" -f base=main \
-              -f body="The weekly update of the step catalog of \`--plugins\`: $SUMMARY. Made by \`scripts/steps_catalog.py\`."
+            number=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="Update the step catalog" -f head="$BRANCH" -f base=main \
+              -f body="The weekly update of the step catalog of \`--plugins\`: $SUMMARY. Made by \`scripts/steps_catalog.py\`." \
+              --jq .number)
+            # The autolabeler does not run on PRs opened with GITHUB_TOKEN.
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${number}/labels" -f "labels[]=chore"
           fi
           gh workflow run main.yml --ref "$BRANCH"
