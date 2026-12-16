@@ -174,14 +174,14 @@ jobs:
           # The musl wheels on glibc, and on musl in Alpine.
           - {runner: ubuntu-latest, target: x86_64-unknown-linux-musl}
           - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl}
-          - {runner: ubuntu-latest, target: x86_64-unknown-linux-musl, image: 'mirror.gcr.io/library/python:3-alpine'}
-          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, image: 'mirror.gcr.io/library/python:3-alpine'}
+          - {runner: ubuntu-latest, target: x86_64-unknown-linux-musl, image: 'public.ecr.aws/docker/library/python:3-alpine'}
+          - {runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, image: 'public.ecr.aws/docker/library/python:3-alpine'}
           # 32-bit userlands on a 64-bit kernel, the case that needs these
           # wheels: the container's Python is 32-bit, its machine is x86_64.
-          - {runner: ubuntu-latest, target: i686-unknown-linux-musl, image: 'mirror.gcr.io/library/python:3-slim', platform: linux/386}
-          - {runner: ubuntu-latest, target: i686-unknown-linux-musl, image: 'mirror.gcr.io/library/python:3-alpine', platform: linux/386}
-          - {runner: ubuntu-latest, target: armv7-unknown-linux-musleabihf, image: 'mirror.gcr.io/library/python:3-slim', platform: linux/arm/v7, qemu: arm}
-          - {runner: ubuntu-latest, target: armv7-unknown-linux-musleabihf, image: 'mirror.gcr.io/library/python:3-alpine', platform: linux/arm/v7, qemu: arm}
+          - {runner: ubuntu-latest, target: i686-unknown-linux-musl, image: 'public.ecr.aws/docker/library/python:3-slim', platform: linux/386}
+          - {runner: ubuntu-latest, target: i686-unknown-linux-musl, image: 'public.ecr.aws/docker/library/python:3-alpine', platform: linux/386}
+          - {runner: ubuntu-latest, target: armv7-unknown-linux-musleabihf, image: 'public.ecr.aws/docker/library/python:3-slim', platform: linux/arm/v7, qemu: arm}
+          - {runner: ubuntu-latest, target: armv7-unknown-linux-musleabihf, image: 'public.ecr.aws/docker/library/python:3-alpine', platform: linux/arm/v7, qemu: arm}
           - {runner: macos-15-intel, target: x86_64-apple-darwin}
           - {runner: macos-latest, target: aarch64-apple-darwin}
           - {runner: windows-latest, target: x86_64-pc-windows-msvc}
@@ -289,7 +289,7 @@ jobs:
         PLATFORM: ${{ matrix.platform }}
       run: >
         docker run --rm --platform "$PLATFORM"
-        -v "$PWD:/work" -w /work mirror.gcr.io/library/debian:stable-slim
+        -v "$PWD:/work" -w /work public.ecr.aws/docker/library/debian:stable-slim
         sh smoke-test.sh
 
   docker:
