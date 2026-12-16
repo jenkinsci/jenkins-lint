@@ -47,6 +47,8 @@ It also finds the secret when it gets there another way:
 - the arguments of `docker.build(image, args)`, and of `run(args, command)`
   and `withRun(args, command)` on an image, which Docker Pipeline joins
   into a `sh` command line
+- a method or closure of the same file that the secret is passed to, as in
+  `deploy(PASS)` with `def deploy(String pw) { sh "... ${pw} ..." }`
 
 The secrets it knows:
 

@@ -42,6 +42,8 @@ It finds the value however it gets there:
   `withEnv(["T=${env.CHANGE_TITLE}"])` or `env.T = env.CHANGE_TITLE`, and
   later interpolated as `${T}` or `${env.T}`
 - `sh script: "...", returnStdout: true`, and `"""..."""` strings
+- a method or closure of the same file that the value is passed to, as in
+  `notify(env.CHANGE_TITLE)` with `def notify(String t) { sh "echo ${t}" }`
 
 The values it knows, and who chooses them:
 
@@ -166,7 +168,8 @@ finding appears.
 - **Variables of the file with the same name**: in
   `def call(Map params) { sh "deploy ${params.target}" }`, `params` is the
   step's argument, not the build parameters, and a method or closure
-  parameter named `CHANGE_TITLE` is not the pull request title.
+  parameter named `CHANGE_TITLE` is not the pull request title, unless the
+  title is passed to it.
 - **Values checked before use.** The rule does not follow `if` conditions.
   See [When to ignore it](#when-to-ignore-it).
 

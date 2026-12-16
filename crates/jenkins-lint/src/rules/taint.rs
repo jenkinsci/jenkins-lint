@@ -125,12 +125,54 @@ pub fn flows(stmts: &[Stmt]) -> (Vec<Flow>, Vec<Script>) {
         prefixes: sources.prefixes,
         images: docker_images(stmts),
         checked_out: has_default_declarative_checkout(stmts),
+        helpers: methods(stmts),
+        calling: Vec::new(),
         flows: Vec::new(),
         scripts: Vec::new(),
     };
     w.block(stmts);
+    // A helper's body is walked again for each call that passes it a value,
+    // so the same flow can be met more than once.
+    let mut seen = Vec::new();
+    w.flows.retain(|f| {
+        let key = (f.sink, f.step.clone(), f.value.name.clone(), f.value.span);
+        let new = !seen.contains(&key);
+        seen.push(key);
+        new
+    });
     (w.flows, w.scripts)
 }
+
+/// A method or a closure of the file, which the walk follows its
+/// arguments into.
+#[derive(Clone, Copy)]
+struct Helper<'a> {
+    params: &'a [String],
+    body: &'a [Stmt],
+    /// A method sees only the build's variables; a closure, the ones
+    /// around it.
+    method: bool,
+}
+
+/// The methods a file defines: Groovy can call them before their
+/// definition.
+fn methods(stmts: &[Stmt]) -> HashMap<String, Vec<Helper<'_>>> {
+    let mut out: HashMap<String, Vec<Helper>> = HashMap::new();
+    for s in stmts {
+        if let Stmt::MethodDef { name, params, body, .. } = s {
+            let helper = Helper {
+                params,
+                body,
+                method: true,
+            };
+            out.entry(name.clone()).or_default().push(helper);
+        }
+    }
+    out
+}
+
+/// How deep the walk follows calls into helpers.
+const MAX_CALL_DEPTH: usize = 4;
 
 /// What a name refers to.
 #[derive(Debug, Clone)]
@@ -142,7 +184,7 @@ enum Binding {
     Holds(Vec<Use>, bool),
 }
 
-struct Walker {
+struct Walker<'a> {
     /// Names in scope, innermost last; the first holds the inputs every
     /// build can read.
     scopes: Vec<HashMap<String, Binding>>,
@@ -154,12 +196,16 @@ struct Walker {
     /// Whether the workspace holds checked-out source (`checkout scm` or a
     /// declarative `pipeline` without `skipDefaultCheckout`).
     checked_out: bool,
+    /// Methods and closures of the file, by name.
+    helpers: HashMap<String, Vec<Helper<'a>>>,
+    /// The helpers whose bodies the walk is in, for a call into them.
+    calling: Vec<String>,
     flows: Vec<Flow>,
     scripts: Vec<Script>,
 }
 
-impl Walker {
-    fn block(&mut self, stmts: &[Stmt]) {
+impl<'a> Walker<'a> {
+    fn block(&mut self, stmts: &'a [Stmt]) {
         self.scopes.push(HashMap::new());
         self.environment(stmts);
         for s in stmts {
@@ -168,7 +214,7 @@ impl Walker {
         self.scopes.pop();
     }
 
-    fn scoped(&mut self, names: HashMap<String, Binding>, body: &[Stmt]) {
+    fn scoped(&mut self, names: HashMap<String, Binding>, body: &'a [Stmt]) {
         self.scopes.push(names);
         self.block(body);
         self.scopes.pop();
@@ -180,7 +226,7 @@ impl Walker {
 
     /// `environment { ... }` in this block: `X = credentials('id')` binds
     /// secrets, and any other variable holds what its value holds.
-    fn environment(&mut self, stmts: &[Stmt]) {
+    fn environment(&mut self, stmts: &'a [Stmt]) {
         for s in stmts {
             let Stmt::Expr(Expr::Call { callee, args, .. }) = s else { continue };
             if callee.method_name() != Some("environment") {
@@ -209,7 +255,7 @@ impl Walker {
         }
     }
 
-    fn stmt(&mut self, s: &Stmt) {
+    fn stmt(&mut self, s: &'a Stmt) {
         match s {
             Stmt::Expr(e) => self.expr(e, e.pos().line),
             Stmt::Decl { names, value, pos } => {
@@ -225,6 +271,14 @@ impl Walker {
                 for name in names {
                     self.bind(name, Binding::Holds(held.clone(), false));
                 }
+                if let ([name], Some(Expr::Closure { params, body, .. })) = (names.as_slice(), value) {
+                    let helper = Helper {
+                        params,
+                        body,
+                        method: false,
+                    };
+                    self.helpers.insert(name.clone(), vec![helper]);
+                }
             }
             // Its parameters hide the variables of the same name outside.
             Stmt::MethodDef { params, body, .. } => self.scoped(locals(params), body),
@@ -237,7 +291,7 @@ impl Walker {
         }
     }
 
-    fn expr(&mut self, e: &Expr, line: usize) {
+    fn expr(&mut self, e: &'a Expr, line: usize) {
         match e {
             Expr::Call { callee, args, .. } => {
                 match (callee.method_name(), callee.as_ref()) {
@@ -284,6 +338,9 @@ impl Walker {
                                 if matches!(value, Expr::Str { .. }) {
                                     self.sink(Sink::Argument, s, value, false, line, None);
                                 }
+                            }
+                            if let Some(helper) = self.helper(s, args) {
+                                self.call(s, helper, args);
                             }
                         }
                     },
@@ -356,6 +413,63 @@ impl Walker {
             Expr::New { args, .. } => args.iter().for_each(|a| self.expr(arg_value(a), line)),
             Expr::Ident { .. } | Expr::Num { .. } => {}
         }
+    }
+
+    /// The helper a call runs: the one that takes that many arguments, or
+    /// the only one, which may have default values.
+    fn helper(&self, name: &str, args: &[Arg]) -> Option<Helper<'a>> {
+        let helpers = self.helpers.get(name)?;
+        let named = args.iter().any(|a| matches!(a, Arg::Named { .. }));
+        let count = args.iter().filter(|a| matches!(a, Arg::Pos(_))).count() + usize::from(named);
+        // A closure without parameters takes one, `it`.
+        let arity = |h: &Helper| if h.params.is_empty() && !h.method { 1 } else { h.params.len() };
+        match helpers.iter().find(|h| arity(h) == count) {
+            Some(h) => Some(*h),
+            None if helpers.len() == 1 && arity(&helpers[0]) > count => Some(helpers[0]),
+            None => None,
+        }
+    }
+
+    /// `deploy(TOKEN)`: walk the body of the helper `deploy` again, with
+    /// its parameters holding what the arguments hold.
+    fn call(&mut self, name: &str, helper: Helper<'a>, args: &'a [Arg]) {
+        if self.calling.len() >= MAX_CALL_DEPTH || self.calling.iter().any(|c| c == name) {
+            return;
+        }
+        // Groovy passes named arguments as a Map, first.
+        let named: Vec<Use> = args
+            .iter()
+            .filter(|a| matches!(a, Arg::Named { .. }))
+            .flat_map(|a| self.uses(arg_value(a), true))
+            .collect();
+        let has_named = args.iter().any(|a| matches!(a, Arg::Named { .. }));
+        let positional = args.iter().filter_map(|a| match a {
+            Arg::Pos(e) => Some(self.uses(e, true)),
+            Arg::Named { .. } => None,
+        });
+        let held: Vec<Vec<Use>> = if has_named {
+            std::iter::once(named).chain(positional).collect()
+        } else {
+            positional.collect()
+        };
+        if held.iter().all(Vec::is_empty) {
+            return;
+        }
+        let it = [String::from("it")];
+        let names = if helper.params.is_empty() && !helper.method {
+            &it[..]
+        } else {
+            helper.params
+        };
+        let mut params = locals(names);
+        for (param, held) in names.iter().zip(held) {
+            params.insert(param.clone(), Binding::Holds(held, false));
+        }
+        let outer = if helper.method { self.scopes.split_off(1) } else { Vec::new() };
+        self.calling.push(name.to_string());
+        self.scoped(params, helper.body);
+        self.calling.pop();
+        self.scopes.extend(outer);
     }
 
     /// Record the labeled values in `value` as flows into `step`, once per
@@ -459,7 +573,7 @@ impl Walker {
     }
 
     /// `withCredentials([bindings]) { body }`: the body sees the variables.
-    fn with_credentials(&mut self, args: &[Arg]) {
+    fn with_credentials(&mut self, args: &'a [Arg]) {
         let mut vars = HashMap::new();
         let mut bodies = Vec::new();
         for a in args {
@@ -480,7 +594,7 @@ impl Walker {
 
     /// `withEnv(["NAME=${value}"]) { body }`: in the body, NAME holds what
     /// the value holds.
-    fn with_env(&mut self, args: &[Arg], line: usize) {
+    fn with_env(&mut self, args: &'a [Arg], line: usize) {
         let mut names = HashMap::new();
         let mut bodies = Vec::new();
         for a in args {

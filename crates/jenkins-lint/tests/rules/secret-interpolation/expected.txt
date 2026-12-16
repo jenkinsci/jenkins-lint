@@ -29,6 +29,9 @@ none
 [tn09_shadowing_declaration]
 none
 
+[tn10_helper_safe]
+none
+
 [tp01_username_password]
 7:33 low high pedantic USER
 7:41 high high regular PASS
@@ -100,3 +103,9 @@ none
 11:41 high high regular B_AUTH
 11:63 high high regular STORE_PASS
 11:77 low high pedantic ALIAS
+
+[tp19_helper_method]
+2:27 high high regular TOKEN
+6:25 high high regular TOKEN
+10:51 high high regular TOKEN
+11:37 high high regular TOKEN
