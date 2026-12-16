@@ -8,4 +8,7 @@ node {
 
     def count = readFile('count.txt').trim().toInteger()
     sh "make -j${count}"
+
+    def patch = sh(script: 'git show --format=%H HEAD', returnStdout: true)
+    sh "echo ${patch}"
 }

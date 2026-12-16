@@ -32,6 +32,9 @@ none
 [tn10_shadowed_names]
 none
 
+[tn11_workspace_ids]
+none
+
 [tp01_pull_request]
 6:35 high high regular CHANGE_TITLE
 7:34 high high regular CHANGE_BRANCH
@@ -131,5 +134,6 @@ none
 3:49 low low auditor CHANGE_TARGET
 
 [tp19_workspace]
-4:35 low low auditor readFile
+4:35 low low auditor readFile(...)
 7:23 low low auditor git
+13:14 low low auditor git

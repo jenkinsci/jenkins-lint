@@ -586,10 +586,11 @@ impl Walker {
                 }
                 if self.checked_out {
                     if let Some((src_name, input)) = workspace_source(callee, args) {
+                        let step = callee.method_name().unwrap_or_default();
                         out.push(Use {
-                            name: src_name.to_string(),
+                            name: src_name,
                             label: Label::Input(input),
-                            span: at.unwrap_or_else(|| ident_span(*pos, src_name)),
+                            span: at.unwrap_or_else(|| ident_span(*pos, step)),
                             how,
                             via: None,
                             via_env: false,
@@ -942,9 +943,9 @@ const UNTRUSTED_GIT_SUBCOMMANDS: &[&str] = &[
     "rev-list",
 ];
 
-/// Whether a shell script invokes a git command that reads commit or repository
-/// metadata from the checked-out workspace.
-fn invokes_untrusted_git(script: &str) -> bool {
+/// The git subcommand of a shell script that reads commit or repository
+/// metadata from the checked-out workspace, if it runs one.
+fn invokes_untrusted_git(script: &str) -> Option<&'static str> {
     let tokens: Vec<&str> = script.split_whitespace().collect();
     for (i, tok) in tokens.iter().enumerate() {
         let cmd = tok.trim_start_matches(['(', ';', '&', '|', '`']);
@@ -961,22 +962,77 @@ fn invokes_untrusted_git(script: &str) -> bool {
             } else if t.starts_with('-') {
                 j += 1;
             } else {
-                if UNTRUSTED_GIT_SUBCOMMANDS.contains(&t) {
-                    return true;
+                if let Some(sub) = UNTRUSTED_GIT_SUBCOMMANDS.iter().find(|s| **s == t) {
+                    let rest: Vec<&str> = tokens[j + 1..]
+                        .iter()
+                        .take_while(|t| !matches!(**t, "|" | "||" | "&&" | ";") && !t.starts_with('|'))
+                        .copied()
+                        .collect();
+                    if !prints_only_ids(sub, &rest) {
+                        return Some(sub);
+                    }
                 }
                 break;
             }
         }
     }
-    false
+    None
+}
+
+/// Whether `git <sub> <rest>` prints only hashes, dates or counts: `rev-list`
+/// without a format, or `log`/`show` with a format of such placeholders.
+fn prints_only_ids(sub: &str, rest: &[&str]) -> bool {
+    // Without `-s`, `git show` prints the diff too.
+    if sub == "show" && !rest.iter().any(|t| matches!(*t, "-s" | "--no-patch")) {
+        return false;
+    }
+    let format = rest.iter().enumerate().find_map(|(i, t)| {
+        let t = t.trim_matches(['\'', '"']);
+        for flag in ["--format", "--pretty"] {
+            if let Some(v) = t.strip_prefix(flag) {
+                return match v.strip_prefix('=') {
+                    Some(v) => Some(v.to_string()),
+                    None if v.is_empty() => rest.get(i + 1).map(|v| v.to_string()),
+                    None => None,
+                };
+            }
+        }
+        None
+    });
+    match (sub, format) {
+        ("rev-list", None) => true,
+        ("log" | "show" | "rev-list", Some(f)) => {
+            let f = f.trim_matches(['\'', '"']);
+            let f = f.strip_prefix("format:").or_else(|| f.strip_prefix("tformat:")).unwrap_or(f);
+            f.contains('%') && only_id_placeholders(f)
+        }
+        _ => false,
+    }
+}
+
+/// Whether every `%` placeholder of a git pretty format is a hash or a date.
+fn only_id_placeholders(format: &str) -> bool {
+    const IDS: &[&str] = &[
+        "H", "h", "T", "t", "P", "p", "n", "%", "ad", "aD", "ar", "at", "ai", "aI", "as", "ah", "cd", "cD", "cr", "ct", "ci", "cI", "cs",
+        "ch",
+    ];
+    let mut rest = format;
+    while let Some(i) = rest.find('%') {
+        rest = &rest[i + 1..];
+        match IDS.iter().filter(|id| rest.starts_with(**id)).max_by_key(|id| id.len()) {
+            Some(id) => rest = &rest[id.len()..],
+            None => return false,
+        }
+    }
+    true
 }
 
 /// Whether `callee(args)` reads a value from the checked-out workspace:
 /// `readFile(...)` or a shell step with `returnStdout: true` running a git
 /// metadata command.
-fn workspace_source(callee: &Expr, args: &[Arg]) -> Option<(&'static str, &'static Input)> {
+fn workspace_source(callee: &Expr, args: &[Arg]) -> Option<(String, &'static Input)> {
     match callee.method_name()? {
-        "readFile" => Some(("readFile", script_injection::workspace_file())),
+        "readFile" => Some(("readFile(...)".into(), script_injection::workspace_file())),
         step if SHELL_STEPS.contains(&step) => {
             let returns_stdout = args.iter().any(|a| {
                 matches!(
@@ -997,7 +1053,7 @@ fn workspace_source(callee: &Expr, args: &[Arg]) -> Option<(&'static str, &'stat
                 _ => None,
             })?;
             let Expr::Str { value, .. } = script else { return None };
-            invokes_untrusted_git(value).then(|| ("git", script_injection::workspace_git()))
+            invokes_untrusted_git(value).map(|sub| (format!("git {sub} output"), script_injection::workspace_git()))
         }
         _ => None,
     }

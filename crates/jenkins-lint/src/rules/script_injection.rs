@@ -202,12 +202,12 @@ static FILTERED_WEBHOOK_VARIABLE: Input = Input {
     tier: Tier::Filtered,
 };
 static WORKSPACE_FILE: Input = Input {
-    what: "a file read from the checked-out workspace",
+    what: "text from a file in the checked-out workspace",
     who: WORKSPACE_WRITER,
     tier: Tier::Workspace,
 };
 static WORKSPACE_GIT: Input = Input {
-    what: "output from git in the checked-out workspace",
+    what: "text from the checked-out repository",
     who: WORKSPACE_WRITER,
     tier: Tier::Workspace,
 };
@@ -605,8 +605,8 @@ mod tests {
         assert!(audit_script_injection(src, super::Persona::Regular).is_empty());
         let findings = audit_script_injection(src, super::Persona::Auditor);
         assert_eq!(findings.len(), 2, "{findings:?}");
-        assert!(findings[0].starts_with("readFile is a file read from the checked-out workspace"));
-        assert!(findings[1].starts_with("git is output from git in the checked-out workspace"));
+        assert!(findings[0].starts_with("readFile(...) is text from a file in the checked-out workspace"));
+        assert!(findings[1].starts_with("git log output is text from the checked-out repository"));
     }
 
     #[test]
