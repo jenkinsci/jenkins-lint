@@ -7,7 +7,7 @@
 # Build and run it with:
 #   python3 tests/jenkins_server.py start
 
-FROM mirror.gcr.io/jenkins/jenkins:lts-jdk21
+FROM jenkins/jenkins:lts-jdk21
 
 LABEL org.opencontainers.image.source="https://github.com/jenkinsci/jenkins-lint"
 LABEL org.opencontainers.image.description="Minimal Jenkins image for Declarative Pipeline syntax validation"
