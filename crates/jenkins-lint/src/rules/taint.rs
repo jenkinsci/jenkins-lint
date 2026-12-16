@@ -124,6 +124,7 @@ pub fn flows(stmts: &[Stmt]) -> (Vec<Flow>, Vec<Script>) {
         scopes: vec![root],
         prefixes: sources.prefixes,
         images: docker_images(stmts),
+        checked_out: has_default_declarative_checkout(stmts),
         flows: Vec::new(),
         scripts: Vec::new(),
     };
@@ -150,6 +151,9 @@ struct Walker {
     prefixes: Vec<(String, &'static Input)>,
     /// Variables that hold a Docker image: `def img = docker.image(...)`.
     images: HashSet<String>,
+    /// Whether the workspace holds checked-out source (`checkout scm` or a
+    /// declarative `pipeline` without `skipDefaultCheckout`).
+    checked_out: bool,
     flows: Vec<Flow>,
     scripts: Vec<Script>,
 }
@@ -240,6 +244,9 @@ impl Walker {
                     (Some(name), _) => match name {
                         "withCredentials" => return self.with_credentials(args),
                         "withEnv" => return self.with_env(args, line),
+                        "checkout" => {
+                            self.checked_out = true;
+                        }
                         // `block` binds the variables of an `environment`
                         // block; their values can still hold steps. In
                         // `when { environment name: 'X', value: "..." }`,
@@ -571,9 +578,25 @@ impl Walker {
                 self.collect(then, at, how, deep, out);
                 self.collect(other, at, how, deep, out);
             }
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, pos, .. } => {
                 if let Expr::Prop { name, .. } = callee.as_ref() {
                     if TELLS_ABOUT.contains(&name.as_str()) {
+                        return;
+                    }
+                }
+                if self.checked_out {
+                    if let Some((src_name, input)) = workspace_source(callee, args) {
+                        let step = callee.method_name().unwrap_or_default();
+                        out.push(Use {
+                            name: src_name,
+                            label: Label::Input(input),
+                            span: at.unwrap_or_else(|| ident_span(*pos, step)),
+                            how,
+                            via: None,
+                            via_env: false,
+                            escaped: false,
+                            origin: None,
+                        });
                         return;
                     }
                 }
@@ -872,4 +895,166 @@ fn docker_images(stmts: &[Stmt]) -> HashSet<String> {
         _ => {}
     });
     images
+}
+
+/// Whether the file has a declarative `pipeline { ... }` block that does not
+/// disable Jenkins's implicit default checkout with `skipDefaultCheckout()`.
+fn has_default_declarative_checkout(stmts: &[Stmt]) -> bool {
+    let mut has_pipeline = false;
+    let mut skips_default = false;
+    visit(stmts, &mut |node| {
+        let Node::Expr(Expr::Call { callee, args, .. }) = node else {
+            return;
+        };
+        match callee.method_name() {
+            Some("pipeline") if args.iter().any(|a| matches!(arg_value(a), Expr::Closure { .. })) => {
+                has_pipeline = true;
+            }
+            Some("skipDefaultCheckout") => {
+                // `skipDefaultCheckout()` and `skipDefaultCheckout(true)` disable default checkout;
+                // `skipDefaultCheckout(false)` keeps it enabled.
+                let explicit_false = matches!(
+                    args.first().map(arg_value),
+                    Some(Expr::Ident { name, .. }) if name == "false"
+                );
+                if !explicit_false {
+                    skips_default = true;
+                }
+            }
+            _ => {}
+        }
+    });
+    has_pipeline && !skips_default
+}
+
+/// Git subcommands whose stdout can carry attacker-controlled commit metadata,
+/// file contents, branch names or tag names from a checked-out pull request.
+const UNTRUSTED_GIT_SUBCOMMANDS: &[&str] = &[
+    "log",
+    "show",
+    "diff",
+    "branch",
+    "tag",
+    "shortlog",
+    "for-each-ref",
+    "describe",
+    "name-rev",
+    "cat-file",
+    "rev-list",
+];
+
+/// The git subcommand of a shell script that reads commit or repository
+/// metadata from the checked-out workspace, if it runs one.
+fn invokes_untrusted_git(script: &str) -> Option<&'static str> {
+    let tokens: Vec<&str> = script.split_whitespace().collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        let cmd = tok.trim_start_matches(['(', ';', '&', '|', '`']);
+        if cmd != "git" {
+            continue;
+        }
+        // Skip global git flags (such as `-C <dir>`, `--no-pager`, `-c k=v`)
+        // to find the subcommand.
+        let mut j = i + 1;
+        while j < tokens.len() {
+            let t = tokens[j];
+            if matches!(t, "-C" | "-c" | "--git-dir" | "--work-tree") {
+                j += 2;
+            } else if t.starts_with('-') {
+                j += 1;
+            } else {
+                if let Some(sub) = UNTRUSTED_GIT_SUBCOMMANDS.iter().find(|s| **s == t) {
+                    let rest: Vec<&str> = tokens[j + 1..]
+                        .iter()
+                        .take_while(|t| !matches!(**t, "|" | "||" | "&&" | ";") && !t.starts_with('|'))
+                        .copied()
+                        .collect();
+                    if !prints_only_ids(sub, &rest) {
+                        return Some(sub);
+                    }
+                }
+                break;
+            }
+        }
+    }
+    None
+}
+
+/// Whether `git <sub> <rest>` prints only hashes, dates or counts: `rev-list`
+/// without a format, or `log`/`show` with a format of such placeholders.
+fn prints_only_ids(sub: &str, rest: &[&str]) -> bool {
+    // Without `-s`, `git show` prints the diff too.
+    if sub == "show" && !rest.iter().any(|t| matches!(*t, "-s" | "--no-patch")) {
+        return false;
+    }
+    let format = rest.iter().enumerate().find_map(|(i, t)| {
+        let t = t.trim_matches(['\'', '"']);
+        for flag in ["--format", "--pretty"] {
+            if let Some(v) = t.strip_prefix(flag) {
+                return match v.strip_prefix('=') {
+                    Some(v) => Some(v.to_string()),
+                    None if v.is_empty() => rest.get(i + 1).map(|v| v.to_string()),
+                    None => None,
+                };
+            }
+        }
+        None
+    });
+    match (sub, format) {
+        ("rev-list", None) => true,
+        ("log" | "show" | "rev-list", Some(f)) => {
+            let f = f.trim_matches(['\'', '"']);
+            let f = f.strip_prefix("format:").or_else(|| f.strip_prefix("tformat:")).unwrap_or(f);
+            f.contains('%') && only_id_placeholders(f)
+        }
+        _ => false,
+    }
+}
+
+/// Whether every `%` placeholder of a git pretty format is a hash or a date.
+fn only_id_placeholders(format: &str) -> bool {
+    const IDS: &[&str] = &[
+        "H", "h", "T", "t", "P", "p", "n", "%", "ad", "aD", "ar", "at", "ai", "aI", "as", "ah", "cd", "cD", "cr", "ct", "ci", "cI", "cs",
+        "ch",
+    ];
+    let mut rest = format;
+    while let Some(i) = rest.find('%') {
+        rest = &rest[i + 1..];
+        match IDS.iter().filter(|id| rest.starts_with(**id)).max_by_key(|id| id.len()) {
+            Some(id) => rest = &rest[id.len()..],
+            None => return false,
+        }
+    }
+    true
+}
+
+/// Whether `callee(args)` reads a value from the checked-out workspace:
+/// `readFile(...)` or a shell step with `returnStdout: true` running a git
+/// metadata command.
+fn workspace_source(callee: &Expr, args: &[Arg]) -> Option<(String, &'static Input)> {
+    match callee.method_name()? {
+        "readFile" => Some(("readFile(...)".into(), script_injection::workspace_file())),
+        step if SHELL_STEPS.contains(&step) => {
+            let returns_stdout = args.iter().any(|a| {
+                matches!(
+                    a,
+                    Arg::Named {
+                        key,
+                        value: Expr::Ident { name, .. },
+                        ..
+                    } if key == "returnStdout" && name == "true"
+                )
+            });
+            if !returns_stdout {
+                return None;
+            }
+            let script = args.iter().find_map(|a| match a {
+                Arg::Named { key, value, .. } if key == "script" => Some(value),
+                Arg::Pos(e) => Some(e),
+                _ => None,
+            })?;
+            let Expr::Str { value, .. } = script else { return None };
+            invokes_untrusted_git(value).map(|sub| (format!("git {sub} output"), script_injection::workspace_git()))
+        }
+        _ => None,
+    }
 }

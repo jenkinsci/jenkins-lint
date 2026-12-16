@@ -47,6 +47,8 @@ pub enum Tier {
     Filtered,
     /// Base64-encoded.
     Encoded,
+    /// Read from the checked-out workspace (`readFile` or git command output).
+    Workspace,
 }
 
 /// A value from outside the pipeline.
@@ -69,6 +71,7 @@ const PUSH: &str = "anyone who can push to the repository";
 const BUILD: &str = "anyone who can start the build";
 const WEBHOOK: &str = "whoever sends the webhook";
 const OPEN_WEBHOOK: &str = "anyone who can read the webhook token in this file";
+const WORKSPACE_WRITER: &str = "anyone who can open a pull request or push to the repository";
 
 macro_rules! inputs {
     ($($name:literal => $what:literal, $who:ident, $tier:ident;)*) => {
@@ -198,6 +201,16 @@ static FILTERED_WEBHOOK_VARIABLE: Input = Input {
     who: WEBHOOK,
     tier: Tier::Filtered,
 };
+static WORKSPACE_FILE: Input = Input {
+    what: "text from a file in the checked-out workspace",
+    who: WORKSPACE_WRITER,
+    tier: Tier::Workspace,
+};
+static WORKSPACE_GIT: Input = Input {
+    what: "text from the checked-out repository",
+    who: WORKSPACE_WRITER,
+    tier: Tier::Workspace,
+};
 
 /// The inputs a file can read: the ones every build can have, its build
 /// parameters and its webhook variables.
@@ -261,6 +274,17 @@ pub fn sources(stmts: &[Stmt]) -> Sources {
 /// What `params.X` holds when the file does not declare X.
 pub fn undeclared_parameter() -> &'static Input {
     &UNDECLARED_PARAMETER
+}
+
+/// What `readFile(...)` returns after checking out the repository.
+pub fn workspace_file() -> &'static Input {
+    &WORKSPACE_FILE
+}
+
+/// What `sh(..., returnStdout: true)` returns from a git read command after
+/// checking out the repository.
+pub fn workspace_git() -> &'static Input {
+    &WORKSPACE_GIT
 }
 
 /// The name of a call, `name(...)`, or the class of a map, `[$class: 'name', ...]`.
@@ -459,7 +483,7 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
             Tier::Structured => (Severity::Low, Confidence::High, Persona::Pedantic),
             Tier::Webhook => (Severity::High, Confidence::Medium, Persona::Regular),
             Tier::CheckedParameter | Tier::Filtered => (Severity::Low, Confidence::High, Persona::Auditor),
-            Tier::Writers | Tier::FixedFormat | Tier::Encoded => (Severity::Low, Confidence::Low, Persona::Auditor),
+            Tier::Writers | Tier::FixedFormat | Tier::Encoded | Tier::Workspace => (Severity::Low, Confidence::Low, Persona::Auditor),
         };
         findings.push(Finding {
             rule: RULE.id,
@@ -491,6 +515,7 @@ fn message(u: &Use, input: &Input, step: &str) -> String {
         Tier::FixedFormat => format!("{who} chooses it, though the field it comes from usually has a fixed format"),
         Tier::Filtered => "its regexpFilter leaves no shell syntax in it".into(),
         Tier::Encoded => format!("{who} chooses it, but it is Base64-encoded, which is safe until something decodes it"),
+        Tier::Workspace => format!("{who} can control it in a pull request build, and shell syntax in it runs on the agent"),
     };
     // Build parameters are environment variables too.
     let fix = match &u.via {
@@ -502,6 +527,7 @@ fn message(u: &Use, input: &Input, step: &str) -> String {
             )
         }
         Some(v) => format!("Read {v} from the environment instead: {}", read(step, v)),
+        None if input.tier == Tier::Workspace => "Store it in a variable and pass it in the environment with withEnv instead".into(),
         None => format!(
             "Read it from the environment instead: {}",
             read(step, u.name.strip_prefix("params.").unwrap_or(&u.name))
@@ -548,5 +574,82 @@ mod tests {
         ] {
             assert!(!is_safe_filter(f), "{f}");
         }
+    }
+
+    fn audit_script_injection(src: &str, persona: super::Persona) -> Vec<String> {
+        let filter = crate::rules::Filter {
+            persona,
+            ..crate::rules::Filter::default()
+        };
+        let (tokens, comments) = crate::lexer::tokenize_with_comments(src).unwrap();
+        let annotations = crate::rules::annotations(&tokens);
+        let stmts = crate::parser::parse(tokens).unwrap();
+        crate::rules::find(src, &stmts, &comments, &annotations, &filter)
+            .into_iter()
+            .filter(|f| f.rule == super::RULE.id)
+            .map(|f| f.message)
+            .collect()
+    }
+
+    #[test]
+    fn workspace_sources_after_checkout_auditor_only() {
+        let src = r#"node {
+    checkout scm
+    def version = readFile('version.txt').trim()
+    sh "docker tag app:latest app:${version}"
+    def author = sh(script: 'git -C repo log -1 --format=%an', returnStdout: true).trim()
+    sh "echo Built by ${author}"
+    def sha = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
+    sh "echo ${sha}"
+}"#;
+        assert!(audit_script_injection(src, super::Persona::Regular).is_empty());
+        let findings = audit_script_injection(src, super::Persona::Auditor);
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        assert!(findings[0].starts_with("readFile(...) is text from a file in the checked-out workspace"));
+        assert!(findings[1].starts_with("git log output is text from the checked-out repository"));
+    }
+
+    #[test]
+    fn workspace_sources_before_checkout_not_reported() {
+        let src = r#"node {
+    def version = readFile('version.txt').trim()
+    sh "docker tag app:latest app:${version}"
+    checkout scm
+}"#;
+        assert!(audit_script_injection(src, super::Persona::Auditor).is_empty());
+    }
+
+    #[test]
+    fn declarative_default_checkout_and_skip_default_checkout() {
+        let with_default = r#"pipeline {
+    agent any
+    stages {
+        stage('Build') {
+            steps {
+                script {
+                    def v = readFile('version.txt').trim()
+                    sh "echo ${v}"
+                }
+            }
+        }
+    }
+}"#;
+        assert_eq!(audit_script_injection(with_default, super::Persona::Auditor).len(), 1);
+
+        let skipped = r#"pipeline {
+    agent any
+    options { skipDefaultCheckout() }
+    stages {
+        stage('Build') {
+            steps {
+                script {
+                    def v = readFile('version.txt').trim()
+                    sh "echo ${v}"
+                }
+            }
+        }
+    }
+}"#;
+        assert!(audit_script_injection(skipped, super::Persona::Auditor).is_empty());
     }
 }
