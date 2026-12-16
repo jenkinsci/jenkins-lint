@@ -124,6 +124,7 @@ pub fn flows(stmts: &[Stmt]) -> (Vec<Flow>, Vec<Script>) {
         scopes: vec![root],
         prefixes: sources.prefixes,
         images: docker_images(stmts),
+        checked_out: has_default_declarative_checkout(stmts),
         flows: Vec::new(),
         scripts: Vec::new(),
     };
@@ -150,6 +151,9 @@ struct Walker {
     prefixes: Vec<(String, &'static Input)>,
     /// Variables that hold a Docker image: `def img = docker.image(...)`.
     images: HashSet<String>,
+    /// Whether the workspace holds checked-out source (`checkout scm` or a
+    /// declarative `pipeline` without `skipDefaultCheckout`).
+    checked_out: bool,
     flows: Vec<Flow>,
     scripts: Vec<Script>,
 }
@@ -240,6 +244,9 @@ impl Walker {
                     (Some(name), _) => match name {
                         "withCredentials" => return self.with_credentials(args),
                         "withEnv" => return self.with_env(args, line),
+                        "checkout" => {
+                            self.checked_out = true;
+                        }
                         // `block` binds the variables of an `environment`
                         // block; their values can still hold steps. In
                         // `when { environment name: 'X', value: "..." }`,
@@ -571,9 +578,24 @@ impl Walker {
                 self.collect(then, at, how, deep, out);
                 self.collect(other, at, how, deep, out);
             }
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, pos, .. } => {
                 if let Expr::Prop { name, .. } = callee.as_ref() {
                     if TELLS_ABOUT.contains(&name.as_str()) {
+                        return;
+                    }
+                }
+                if self.checked_out {
+                    if let Some((src_name, input)) = workspace_source(callee, args) {
+                        out.push(Use {
+                            name: src_name.to_string(),
+                            label: Label::Input(input),
+                            span: at.unwrap_or_else(|| ident_span(*pos, src_name)),
+                            how,
+                            via: None,
+                            via_env: false,
+                            escaped: false,
+                            origin: None,
+                        });
                         return;
                     }
                 }
@@ -872,4 +894,111 @@ fn docker_images(stmts: &[Stmt]) -> HashSet<String> {
         _ => {}
     });
     images
+}
+
+/// Whether the file has a declarative `pipeline { ... }` block that does not
+/// disable Jenkins's implicit default checkout with `skipDefaultCheckout()`.
+fn has_default_declarative_checkout(stmts: &[Stmt]) -> bool {
+    let mut has_pipeline = false;
+    let mut skips_default = false;
+    visit(stmts, &mut |node| {
+        let Node::Expr(Expr::Call { callee, args, .. }) = node else {
+            return;
+        };
+        match callee.method_name() {
+            Some("pipeline") if args.iter().any(|a| matches!(arg_value(a), Expr::Closure { .. })) => {
+                has_pipeline = true;
+            }
+            Some("skipDefaultCheckout") => {
+                // `skipDefaultCheckout()` and `skipDefaultCheckout(true)` disable default checkout;
+                // `skipDefaultCheckout(false)` keeps it enabled.
+                let explicit_false = matches!(
+                    args.first().map(arg_value),
+                    Some(Expr::Ident { name, .. }) if name == "false"
+                );
+                if !explicit_false {
+                    skips_default = true;
+                }
+            }
+            _ => {}
+        }
+    });
+    has_pipeline && !skips_default
+}
+
+/// Git subcommands whose stdout can carry attacker-controlled commit metadata,
+/// file contents, branch names or tag names from a checked-out pull request.
+const UNTRUSTED_GIT_SUBCOMMANDS: &[&str] = &[
+    "log",
+    "show",
+    "diff",
+    "branch",
+    "tag",
+    "shortlog",
+    "for-each-ref",
+    "describe",
+    "name-rev",
+    "cat-file",
+    "rev-list",
+];
+
+/// Whether a shell script invokes a git command that reads commit or repository
+/// metadata from the checked-out workspace.
+fn invokes_untrusted_git(script: &str) -> bool {
+    let tokens: Vec<&str> = script.split_whitespace().collect();
+    for (i, tok) in tokens.iter().enumerate() {
+        let cmd = tok.trim_start_matches(['(', ';', '&', '|', '`']);
+        if cmd != "git" {
+            continue;
+        }
+        // Skip global git flags (such as `-C <dir>`, `--no-pager`, `-c k=v`)
+        // to find the subcommand.
+        let mut j = i + 1;
+        while j < tokens.len() {
+            let t = tokens[j];
+            if matches!(t, "-C" | "-c" | "--git-dir" | "--work-tree") {
+                j += 2;
+            } else if t.starts_with('-') {
+                j += 1;
+            } else {
+                if UNTRUSTED_GIT_SUBCOMMANDS.contains(&t) {
+                    return true;
+                }
+                break;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `callee(args)` reads a value from the checked-out workspace:
+/// `readFile(...)` or a shell step with `returnStdout: true` running a git
+/// metadata command.
+fn workspace_source(callee: &Expr, args: &[Arg]) -> Option<(&'static str, &'static Input)> {
+    match callee.method_name()? {
+        "readFile" => Some(("readFile", script_injection::workspace_file())),
+        step if SHELL_STEPS.contains(&step) => {
+            let returns_stdout = args.iter().any(|a| {
+                matches!(
+                    a,
+                    Arg::Named {
+                        key,
+                        value: Expr::Ident { name, .. },
+                        ..
+                    } if key == "returnStdout" && name == "true"
+                )
+            });
+            if !returns_stdout {
+                return None;
+            }
+            let script = args.iter().find_map(|a| match a {
+                Arg::Named { key, value, .. } if key == "script" => Some(value),
+                Arg::Pos(e) => Some(e),
+                _ => None,
+            })?;
+            let Expr::Str { value, .. } = script else { return None };
+            invokes_untrusted_git(value).then(|| ("git", script_injection::workspace_git()))
+        }
+        _ => None,
+    }
 }

@@ -187,7 +187,10 @@ finding appears.
     or for fields with a fixed format, such as `$.after`, when the webhook
     token is not in the file;
   - **Gerrit's Base64-encoded** `GERRIT_CHANGE_COMMIT_MESSAGE` and
-    `GERRIT_EVENT_COMMENT_TEXT`.
+    `GERRIT_EVENT_COMMENT_TEXT`;
+  - **values read from the checked-out workspace** after `checkout scm` (or in
+    a declarative pipeline without `skipDefaultCheckout()`): `readFile(...)` and
+    `sh(..., returnStdout: true)` git metadata commands such as `git log`.
 
 A webhook variable is high severity and high confidence when the webhook's
 token is written in the file, and medium confidence when it is not: then
