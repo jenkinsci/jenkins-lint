@@ -266,12 +266,12 @@ impl<'a> Walker<'a> {
                 }
                 // A declaration makes a new variable in this block, which
                 // hides one of the same name outside it.
-                let held = match (names.as_slice(), value) {
-                    ([_], Some(v)) => self.uses(v, true),
-                    _ => Vec::new(),
+                let binding = match (names.as_slice(), value) {
+                    ([_], Some(v)) => self.binding(v),
+                    _ => Binding::Holds(Vec::new(), false),
                 };
                 for name in names {
-                    self.bind(name, Binding::Holds(held.clone(), false));
+                    self.bind(name, binding.clone());
                 }
                 if let ([name], Some(Expr::Closure { params, body, .. })) = (names.as_slice(), value) {
                     let helper = Helper {
@@ -372,7 +372,23 @@ impl<'a> Walker<'a> {
                             .rposition(|s| s.contains_key(name))
                             .unwrap_or(self.scopes.len() - 1);
                         let env = matches!(self.scopes[level].get(name), Some(Binding::Holds(_, true)));
-                        self.scopes[level].insert(name.clone(), Binding::Holds(held, env));
+                        let binding = match self.binding(value) {
+                            map @ Binding::Map(_) if *op == "=" => map,
+                            _ => Binding::Holds(held, env),
+                        };
+                        self.scopes[level].insert(name.clone(), binding);
+                    }
+                    // `cfg.key = ...` on a Map variable sets that key.
+                    target if key_of(target).is_some_and(|(map, ..)| self.is_map(map)) => {
+                        let (map, key, ..) = key_of(target).expect("checked");
+                        let level = self.scopes.iter().rposition(|s| s.contains_key(map)).expect("checked");
+                        if let Some(Binding::Map(keys)) = self.scopes[level].get_mut(map) {
+                            if *op == "+=" {
+                                keys.entry(key).or_default().append(&mut held);
+                            } else {
+                                keys.insert(key, held);
+                            }
+                        }
                     }
                     // `env.X = ...` sets X for the rest of the build.
                     target => {
@@ -455,7 +471,7 @@ impl<'a> Walker<'a> {
                         Some(map @ Binding::Map(_)) => Some(map.clone()),
                         _ => Some(Binding::Holds(self.uses(e, true), false)),
                     },
-                    _ => Some(Binding::Holds(self.uses(e, true), false)),
+                    _ => Some(self.binding(e)),
                 },
                 Arg::Named { .. } => None,
             })
@@ -648,6 +664,29 @@ impl<'a> Walker<'a> {
         Some(found)
     }
 
+    /// What a variable set to `e` holds: a Map literal with literal keys
+    /// keeps what each key holds.
+    fn binding(&self, e: &Expr) -> Binding {
+        if let Expr::Map { entries, .. } = e {
+            let mut keys: HashMap<String, Vec<Use>> = HashMap::new();
+            let literal = entries.iter().all(|(k, v)| match k {
+                Expr::Str { value, interp: false, .. } => {
+                    keys.entry(value.clone()).or_default().extend(self.uses(v, true));
+                    true
+                }
+                _ => false,
+            });
+            if literal {
+                return Binding::Map(keys);
+            }
+        }
+        Binding::Holds(self.uses(e, true), false)
+    }
+
+    fn is_map(&self, name: &str) -> bool {
+        matches!(self.scopes.iter().rev().find_map(|s| s.get(name)), Some(Binding::Map(_)))
+    }
+
     fn lookup_held(&self, name: &str) -> Vec<Use> {
         match self.scopes.iter().rev().find_map(|s| s.get(name)) {
             Some(Binding::Holds(held, _)) => held.clone(),
@@ -789,13 +828,14 @@ impl<'a> Walker<'a> {
                 }
             }
             Expr::List { items, .. } => items.iter().for_each(|i| self.collect(i, at, how, deep, out)),
+            Expr::Map { entries, .. } => entries.iter().for_each(|(_, v)| self.collect(v, at, how, deep, out)),
             Expr::New { args, .. } => {
                 for a in args {
                     self.collect(arg_value(a), at, how, deep, out);
                 }
             }
             Expr::Assign { value, .. } => self.collect(value, at, how, deep, out),
-            Expr::Ident { .. } | Expr::Num { .. } | Expr::Map { .. } | Expr::Closure { .. } => {}
+            Expr::Ident { .. } | Expr::Num { .. } | Expr::Closure { .. } => {}
         }
     }
 
