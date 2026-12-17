@@ -11,6 +11,7 @@ node {
     withCredentials([string(credentialsId: 'deploy-token', variable: 'TOKEN')]) {
         deploy(TOKEN)
         again(TOKEN)
+        publish(token: TOKEN, env: 'prod')
     }
     deploy('literal')
 }
@@ -28,4 +29,13 @@ node {
         show(TOKEN)
         show('x', TOKEN)
     }
+}
+
+def publish(Map cfg) {
+    sh "publish --env ${cfg.env} ${cfg['env']}"
+    check(cfg)
+}
+
+def check(Map cfg) {
+    sh "check ${cfg.get('env', 'dev')} ${cfg.region}"
 }

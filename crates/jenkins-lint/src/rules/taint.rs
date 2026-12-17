@@ -182,6 +182,8 @@ enum Binding {
     /// A variable that holds these values, maybe none: a local variable,
     /// or an environment variable (`true`) set from them.
     Holds(Vec<Use>, bool),
+    /// A method's Map parameter given named arguments: what each key holds.
+    Map(HashMap<String, Vec<Use>>),
 }
 
 struct Walker<'a> {
@@ -437,22 +439,33 @@ impl<'a> Walker<'a> {
             return;
         }
         // Groovy passes named arguments as a Map, first.
-        let named: Vec<Use> = args
-            .iter()
-            .filter(|a| matches!(a, Arg::Named { .. }))
-            .flat_map(|a| self.uses(arg_value(a), true))
-            .collect();
+        let mut keys: HashMap<String, Vec<Use>> = HashMap::new();
+        for a in args {
+            if let Arg::Named { key, value, .. } = a {
+                keys.entry(key.clone()).or_default().extend(self.uses(value, true));
+            }
+        }
         let has_named = args.iter().any(|a| matches!(a, Arg::Named { .. }));
-        let positional = args.iter().filter_map(|a| match a {
-            Arg::Pos(e) => Some(self.uses(e, true)),
-            Arg::Named { .. } => None,
-        });
-        let held: Vec<Vec<Use>> = if has_named {
-            std::iter::once(named).chain(positional).collect()
-        } else {
-            positional.collect()
+        // A Map passed on keeps its keys.
+        let positional: Vec<Binding> = args
+            .iter()
+            .filter_map(|a| match a {
+                Arg::Pos(e) => match e {
+                    Expr::Ident { name, .. } => match self.scopes.iter().rev().find_map(|s| s.get(name)) {
+                        Some(map @ Binding::Map(_)) => Some(map.clone()),
+                        _ => Some(Binding::Holds(self.uses(e, true), false)),
+                    },
+                    _ => Some(Binding::Holds(self.uses(e, true), false)),
+                },
+                Arg::Named { .. } => None,
+            })
+            .collect();
+        let empty = |b: &Binding| match b {
+            Binding::Map(keys) => keys.values().all(Vec::is_empty),
+            Binding::Holds(held, _) => held.is_empty(),
+            Binding::Source(_) => false,
         };
-        if held.iter().all(Vec::is_empty) {
+        if positional.iter().all(empty) && keys.values().all(Vec::is_empty) {
             return;
         }
         let it = [String::from("it")];
@@ -462,8 +475,14 @@ impl<'a> Walker<'a> {
             helper.params
         };
         let mut params = locals(names);
-        for (param, held) in names.iter().zip(held) {
-            params.insert(param.clone(), Binding::Holds(held, false));
+        let positional = positional.into_iter();
+        let bindings: Vec<Binding> = if has_named {
+            std::iter::once(Binding::Map(keys)).chain(positional).collect()
+        } else {
+            positional.collect()
+        };
+        for (param, binding) in names.iter().zip(bindings) {
+            params.insert(param.clone(), binding);
         }
         let outer = if helper.method { self.scopes.split_off(1) } else { Vec::new() };
         self.calling.push(name.to_string());
@@ -534,7 +553,7 @@ impl<'a> Walker<'a> {
         } else {
             match binding(&name) {
                 Some(Binding::Source(_) | Binding::Holds(_, true)) => &name,
-                Some(Binding::Holds(_, false)) => return None,
+                Some(Binding::Holds(_, false) | Binding::Map(_)) => return None,
                 None if self.prefixes.iter().any(|(p, _)| name.starts_with(p.as_str())) || JENKINS_VARIABLES.contains(&name.as_str()) => {
                     &name
                 }
@@ -632,6 +651,7 @@ impl<'a> Walker<'a> {
     fn lookup_held(&self, name: &str) -> Vec<Use> {
         match self.scopes.iter().rev().find_map(|s| s.get(name)) {
             Some(Binding::Holds(held, _)) => held.clone(),
+            Some(Binding::Map(keys)) => keys.values().flatten().cloned().collect(),
             _ => Vec::new(),
         }
     }
@@ -648,6 +668,23 @@ impl<'a> Walker<'a> {
     /// `at` is the placeholder that `e` is in, where its values enter the
     /// string; outside one, they are where their names are.
     fn collect(&self, e: &Expr, at: Option<Span>, how: How, deep: bool, out: &mut Vec<Use>) {
+        if let Some((map, key, span, default)) = key_of(e) {
+            if let Some(Binding::Map(keys)) = self.scopes.iter().rev().find_map(|s| s.get(map)) {
+                let held = keys.get(&key).map(Vec::as_slice).unwrap_or_default();
+                out.extend(held.iter().map(|u| Use {
+                    span: at.unwrap_or(span),
+                    how,
+                    via: Some(map.to_string()),
+                    via_env: false,
+                    origin: u.origin.or(Some(u.span)),
+                    ..u.clone()
+                }));
+                if let Some(d) = default {
+                    self.collect(d, at, how, deep, out);
+                }
+                return;
+            }
+        }
         if let Some((name, span)) = self.name_of(e) {
             if self.lookup(&name, at.unwrap_or(span), how, out) {
                 return;
@@ -778,6 +815,14 @@ impl<'a> Walker<'a> {
         };
         match self.scopes.iter().rev().find_map(|s| s.get(var)) {
             Some(Binding::Source(label)) => out.push(source(*label)),
+            Some(Binding::Map(keys)) => out.extend(keys.values().flatten().map(|u| Use {
+                span,
+                how,
+                via: Some(var.to_string()),
+                via_env: false,
+                origin: u.origin.or(Some(u.span)),
+                ..u.clone()
+            })),
             Some(Binding::Holds(held, env)) => out.extend(held.iter().map(|u| Use {
                 span,
                 how,
@@ -918,6 +963,48 @@ fn escapes(callee: &Expr, args: &[Arg]) -> bool {
 /// Parameters of a method or closure: variables that hold nothing known.
 fn locals(names: &[String]) -> HashMap<String, Binding> {
     names.iter().map(|n| (n.clone(), Binding::Holds(Vec::new(), false))).collect()
+}
+
+/// `cfg.key`, `cfg['key']` or `cfg.get('key', default)`: the map, the key,
+/// where it is read and the default.
+fn key_of(e: &Expr) -> Option<(&str, String, Span, Option<&Expr>)> {
+    fn ident(obj: &Expr) -> Option<&str> {
+        match obj {
+            Expr::Ident { name, .. } => Some(name),
+            _ => None,
+        }
+    }
+    let whole = |obj: &Expr| ident_span(obj.pos(), ident(obj).unwrap_or_default());
+    let literal = |e: &Expr| match e {
+        Expr::Str { value, interp: false, .. } => Some(value.clone()),
+        _ => None,
+    };
+    match e {
+        Expr::Prop { obj, name, pos } => Some((
+            ident(obj)?,
+            name.clone(),
+            Span {
+                start: obj.pos(),
+                end: ident_span(Pos { col: pos.col + 1, ..*pos }, name).end,
+            },
+            None,
+        )),
+        Expr::Index { obj, index, .. } => {
+            let [key] = index.as_slice() else { return None };
+            Some((ident(obj)?, literal(key)?, whole(obj), None))
+        }
+        Expr::Call { callee, args, .. } => {
+            let Expr::Prop { obj, name, .. } = callee.as_ref() else {
+                return None;
+            };
+            if name != "get" && name != "getOrDefault" {
+                return None;
+            }
+            let key = literal(arg_value(args.first()?))?;
+            Some((ident(obj)?, key, whole(obj), args.get(1).map(arg_value)))
+        }
+        _ => None,
+    }
 }
 
 fn arg_value(a: &Arg) -> &Expr {

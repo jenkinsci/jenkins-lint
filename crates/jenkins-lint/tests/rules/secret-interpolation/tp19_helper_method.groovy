@@ -15,5 +15,15 @@ node {
         publish(token: TOKEN)
         upload(TOKEN)
         login(TOKEN)
+        release(key: TOKEN, env: 'prod')
     }
+}
+
+def release(Map cfg) {
+    sh "release --key ${cfg['key']}"
+    notify(cfg)
+}
+
+def notify(Map cfg) {
+    sh "notify --key ${cfg.get('key')}"
 }
