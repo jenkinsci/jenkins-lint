@@ -141,3 +141,6 @@ none
 [tp20_helper_method]
 2:14 high high regular CHANGE_TITLE
 10:25 high high regular CHANGE_BRANCH
+
+[tp21_map_literal]
+3:14 high high regular CHANGE_TITLE
