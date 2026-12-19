@@ -101,6 +101,7 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Finding> {
             stmt_line: pos.line,
             fix: None,
             related: Vec::new(),
+            help: None,
         });
     });
     findings

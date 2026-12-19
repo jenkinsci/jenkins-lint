@@ -1,0 +1,26 @@
+# What the audit finds in each case, with --persona auditor: one line per
+# finding, as line:column severity confidence persona, then the first word
+# of the message, or none.
+# tp cases are true positives, tn cases true negatives.
+
+[tn01_replacement]
+none
+
+[tn02_own_method]
+none
+
+[tn03_not_a_call]
+none
+
+[tn04_ignore_comment]
+none
+
+[tp01_step]
+10:21 medium high regular jacoco
+
+[tp02_scripted]
+3:5 medium high regular cobertura
+
+[tp03_two_plugins]
+3:5 medium high regular publishCoverage
+4:5 medium high regular jacoco

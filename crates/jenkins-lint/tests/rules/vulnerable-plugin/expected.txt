@@ -1,0 +1,25 @@
+# What the audit finds in each case, with --persona auditor: one line per
+# finding, as line:column severity confidence persona, then the first word
+# of the message, or none.
+# tp cases are true positives, tn cases true negatives.
+
+[tn01_healthy_step]
+none
+
+[tn02_own_method]
+none
+
+[tn03_method_of_object]
+none
+
+[tn04_ignore_comment]
+none
+
+[tp01_step]
+6:17 high high regular openshiftBuild
+
+[tp02_class_step]
+3:5 high high regular GhprbPullRequestMerge
+
+[tp03_once_per_plugin]
+2:5 high high regular coverityResults

@@ -48,9 +48,15 @@ new rule, or to report a finding that is wrong, open an issue.
 | [unpinned-image](unpinned-image.md) | A container image without a tag, with `latest`, or without a digest | ❌ | 1.7.0 |
 | [unrestricted-input](unrestricted-input.md) | An `input` without `submitter`, which any user may approve (pedantic) | ❌ | 1.7.0 |
 | [sandbox-rejected](sandbox-rejected.md) | A call that the Groovy sandbox rejects: `Jenkins.instance`, `currentBuild.rawBuild`, `new File(...)` (pedantic) | ❌ | 2.3.0 |
+| [vulnerable-plugin](vulnerable-plugin.md) | A step of a plugin with a security advisory that no release fixes | ❌ | 2.5.0 |
+| [deprecated-plugin](deprecated-plugin.md) | A step of a deprecated plugin | ❌ | 2.5.0 |
+| [unhealthy-plugin](unhealthy-plugin.md) | A step of a plugin up for adoption or with a low health score (pedantic) | ❌ | 2.5.0 |
 
 Fix: ✅ a safe fix, which `--fix` makes; ⚠ an unsafe fix, which
 `--fix --unsafe-fixes` makes and you review; ❌ no fix.
+
+The last three read the [Plugin Health Score](https://plugins.jenkins.io/)
+of the plugin each step comes from, bundled with each release.
 
 The first two follow a value through local variables, environment
 variables, `+` and string methods to the step that runs it, the way Groovy

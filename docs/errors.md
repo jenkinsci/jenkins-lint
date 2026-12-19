@@ -63,10 +63,10 @@ error[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "te
 7 |                 junit testResultz: 'build/test-results/*.xml'
   |                       ^
 
-warning[unknown-step]: Unknown step "publishCoverage": it is not in the steps file
+warning[unknown-step]: Unknown step "recordCoverage": it is not in the steps file
  --> Jenkinsfile:8:17
   |
-8 |                 publishCoverage adapters: []
+8 |                 recordCoverage tools: []
   |                 ^
 
 1 error, 1 warning.

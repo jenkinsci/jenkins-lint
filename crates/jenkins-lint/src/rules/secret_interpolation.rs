@@ -71,6 +71,7 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
             stmt_line: f.stmt_line,
             fix: fix(f, fixes),
             related: Related::origin(&f.value),
+            help: None,
         });
     }
     findings

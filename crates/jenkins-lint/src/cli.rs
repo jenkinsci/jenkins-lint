@@ -17,7 +17,7 @@ use crate::baseline::{self, Baseline};
 use crate::check::{fix, lint_with};
 use crate::config::{self, Config};
 use crate::diag::{Report, Severity};
-use crate::discover::{expand_paths, is_library_dir, path_match, relative_match};
+use crate::discover::{expand_paths, is_library_dir, is_plugins_file, path_match, relative_match};
 use crate::output::{
     diagnostics_full, diagnostics_text, file_json, findings_full, findings_text, fixed_text, github_annotations, renderer, UnreadableJson,
 };
@@ -653,6 +653,9 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
             }
         }
     };
+    if is_plugins_file(path) {
+        return check_plugins_file(src, filter);
+    }
     let parsed = fix(&src, filter, mode);
     let analyzed = parsed.is_ok();
     let (fixed, findings, text, unreadable) = match parsed {
@@ -678,6 +681,30 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
         findings,
         fixed,
         known: 0,
+    }
+}
+
+/// A plugins.txt: the findings of the plugins it names.
+fn check_plugins_file(text: String, filter: &Filter) -> Checked {
+    let (findings, report, analyzed) = match rules::plugin_health::check_plugins(&text) {
+        Ok(f) => (f.into_iter().filter(|f| filter.shows(f)).collect(), Report::default(), true),
+        Err(d) => (
+            Vec::new(),
+            Report {
+                diagnostics: vec![d],
+                declarative: false,
+            },
+            false,
+        ),
+    };
+    Checked {
+        unreadable: None,
+        report,
+        text,
+        findings,
+        fixed: Vec::new(),
+        known: 0,
+        analyzed,
     }
 }
 
@@ -865,7 +892,13 @@ pub fn run(o: Options) -> ExitCode {
             // Shared library files are never pipelines.
             let library = in_library(path);
             if o.verbose {
-                let kind = if library { "shared library" } else { "Scripted" };
+                let kind = if is_plugins_file(path) {
+                    "plugins file"
+                } else if library {
+                    "shared library"
+                } else {
+                    "Scripted"
+                };
                 let _ = writeln!(out, "✓ {}: Valid ({kind})", path.display());
             }
         }

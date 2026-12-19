@@ -154,7 +154,11 @@ pub fn sarif(files: &[Checked]) -> String {
         let suppressed = file.baselined.iter().map(|f| (f, true));
         for (f, baselined) in file.findings.iter().map(|f| (f, false)).chain(suppressed) {
             let index = RULES.iter().position(|r| r.id == f.rule).unwrap_or(0);
-            let mut r = result(f.rule, index, level(f.severity), &f.message, path, region(f.span.start, f.span.end));
+            let message = match &f.help {
+                Some(h) => format!("{}\nhelp: {h}", f.message),
+                None => f.message.clone(),
+            };
+            let mut r = result(f.rule, index, level(f.severity), &message, path, region(f.span.start, f.span.end));
             r["properties"] = json!({"severity": f.severity.name(), "confidence": f.confidence.name()});
             if !f.related.is_empty() {
                 let related: Vec<Value> = f
