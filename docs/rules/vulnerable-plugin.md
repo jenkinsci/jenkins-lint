@@ -1,0 +1,92 @@
+# vulnerable-plugin
+
+A step comes from a plugin with a security advisory that no release fixes
+yet, according to the
+[Plugin Health Score](https://plugins.jenkins.io/) of plugins.jenkins.io.
+
+| Severity | Confidence | Persona |
+|---|---|---|
+| high | high | regular |
+
+<!-- before -->
+```groovy
+openshiftBuild bldCfg: 'frontend'
+```
+
+<!-- after -->
+```groovy
+sh 'oc start-build frontend --follow'
+```
+
+## What it finds
+
+```groovy
+step([$class: 'GhprbPullRequestMerge'])   // GhprbPullRequestMerge is reported
+```
+
+A step, or `step([$class: '...'])` and `wrap([$class: '...'])`, of a plugin
+whose security score on plugins.jenkins.io is 0: its latest release still
+has a published security advisory. The message names the advisories, and
+its help links to the first.
+
+It is reported once per plugin and file, at the first step of the plugin.
+
+In a `plugins.txt`, each plugin it names is checked the same way, except
+those with a download URL. `# jenkins-lint: ignore[vulnerable-plugin]` at the end of a line,
+or on the line above, turns one off:
+
+```text
+ghprb:1.42.2 # jenkins-lint: ignore[vulnerable-plugin] removed with the old jobs
+```
+
+## Why it matters
+
+Every version of the plugin has the vulnerability, so no update fixes it.
+The advisory says what an attacker can do, often with only Overall/Read or
+Item/Configure permission, and whether a workaround exists. Many such
+plugins are no longer maintained, so a fix may never come.
+
+## How to fix it
+
+Remove the plugin: replace its steps with another plugin's, or with a shell
+step that runs the tool directly. If that is not possible yet, apply the
+workaround the advisory gives, and limit who can configure jobs.
+
+## What it does not report
+
+- **A call whose closure takes parameters**, such as
+  `release(pool) { dir -> ... }`: a step's body takes none, so it is a
+  shared library's.
+- **A vulnerability fixed in a later release**: a Jenkinsfile does not say
+  which version is installed. Jenkins and `jenkins-plugin-cli` report those.
+- **Steps that more than one plugin has**, **a method of the file with the
+  step's name**, methods called on an object, and plugins without steps.
+
+## When to ignore it
+
+When a shared library defines a global variable with the same name as the
+step, or when the advisory does not apply to how the controller is set up
+and its administrators have decided to keep the plugin:
+
+```groovy
+// jenkins-lint: ignore[vulnerable-plugin] SECURITY-3553 needs Item/Configure, which only admins have
+openshiftBuild bldCfg: 'frontend'
+```
+
+## How precise it is
+
+On 17,356 public Jenkinsfiles and shared library steps from GitHub, it
+reports 172 findings, most of them `openshiftBuild`, `rocketSend` and
+`getImageVulnsFromQualys`. Together with deprecated-plugin, a random sample
+of 40 findings were all calls of the plugin's step.
+
+The scores are those of plugins.jenkins.io, from the
+[Plugin Health Score](https://github.com/jenkins-infra/plugin-health-scoring)
+service, bundled with each release and updated every week: an advisory
+published since the release is not known, and one fixed since is still
+reported. A newer jenkins-lint has newer scores.
+
+## References
+
+- Jenkins: [Security advisories](https://www.jenkins.io/security/advisories/)
+- Jenkins: [Plugin Health Score](https://github.com/jenkins-infra/plugin-health-scoring)

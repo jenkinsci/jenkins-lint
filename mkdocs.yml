@@ -60,6 +60,9 @@ nav:
           - unpinned-image: rules/unpinned-image.md
           - unrestricted-input: rules/unrestricted-input.md
           - sandbox-rejected: rules/sandbox-rejected.md
+          - vulnerable-plugin: rules/vulnerable-plugin.md
+          - deprecated-plugin: rules/deprecated-plugin.md
+          - unhealthy-plugin: rules/unhealthy-plugin.md
       - Errors and warnings: errors.md
       - Configuration: configuration.md
       - CLI: cli.md

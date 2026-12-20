@@ -106,6 +106,9 @@ pub fn findings_full(path: &str, src: &str, findings: &[Finding], mode: Mode, r:
             if f.fix.as_ref().is_some_and(|x| mode.applies(x.disposition)) {
                 group = group.element(Level::HELP.message("[*] fixable with the `--fix` option"));
             }
+            if let Some(h) = &f.help {
+                group = group.element(Level::HELP.message(h));
+            }
             let help = help_url(f.rule);
             let report = [group.element(Level::NOTE.with_name("help").message(help))];
             r.render(&report) + "\n\n"
@@ -136,8 +139,9 @@ pub fn findings_text(path: &str, findings: &[Finding], mode: Mode) -> String {
             } else {
                 ""
             };
+            let hint = f.help.as_ref().map(|h| format!("  help: {h}\n")).unwrap_or_default();
             format!(
-                "{path}:{}:{}: {}: {}: {fixable}{}\n  help: {}\n",
+                "{path}:{}:{}: {}: {}: {fixable}{}\n{hint}  help: {}\n",
                 f.span.start.line,
                 f.span.start.col,
                 f.severity,
@@ -182,7 +186,10 @@ pub fn github_annotations(path: &str, report: &Report, findings: &[Finding]) -> 
             Severity::Low => "notice",
         };
         let title = format!("jenkins-lint ({})", f.rule);
-        let message = format!("{} See {}", f.message, help_url(f.rule));
+        let message = match &f.help {
+            Some(h) => format!("{}\nhelp: {h}\nSee {}", f.message, help_url(f.rule)),
+            None => format!("{} See {}", f.message, help_url(f.rule)),
+        };
         let end = Some((f.span.end.line, f.span.end.col));
         out += &annotation(level, path, f.span.start.line, f.span.start.col, end, &title, &message);
     }
@@ -246,6 +253,8 @@ struct FindingJson<'a> {
     end_line: usize,
     end_column: usize,
     help: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hint: Option<&'a str>,
     fix: Option<FixJson<'a>>,
     related: Vec<RelatedJson<'a>>,
 }
@@ -311,6 +320,7 @@ fn finding_json(f: &Finding) -> FindingJson<'_> {
         end_line: f.span.end.line,
         end_column: f.span.end.col,
         help: help_url(f.rule),
+        hint: f.help.as_deref(),
         fix: f.fix.as_ref().map(fix_json),
         related: f
             .related
@@ -447,6 +457,6 @@ mod tests {
         let invalid = "pipeline {\n    agent\n    stages { stage('A') { steps { echo 'x' } } }\n}\n";
         let report = lint(invalid);
         assert!(diagnostics_text("J", &report).starts_with("J:2:5: error: Not a valid section definition"));
-        assert!(sarif(&[checked("J", invalid)]).contains("\"ruleId\":\"invalid-pipeline\",\"ruleIndex\":7,\"level\":\"error\""));
+        assert!(sarif(&[checked("J", invalid)]).contains("\"ruleId\":\"invalid-pipeline\",\"ruleIndex\":10,\"level\":\"error\""));
     }
 }

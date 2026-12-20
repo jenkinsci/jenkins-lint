@@ -47,8 +47,11 @@ pytest tests/ -m docker            # needs Docker; builds and starts tests/jenki
 The step catalog of `--plugins`, `crates/jenkins-lint/catalog/steps.json`,
 is made by `scripts/steps_catalog.py` from the
 [Pipeline Steps Reference](https://www.jenkins.io/doc/pipeline/steps/) and
-the update center. A weekly workflow runs it and opens a pull request when
-the catalog changes; it is not edited by hand.
+the update center. The plugin health scores of the plugin rules,
+`catalog/plugin-health.json`, are made by `scripts/plugin_health.py` from the
+[Plugin Health Score](https://plugin-health.jenkins.io/). A weekly workflow
+runs both and opens a pull request when they change; they are not edited by
+hand.
 
 A change to the parser, the validator or an audit rule should also be checked
 on public Jenkinsfiles. `corpus/diff.py` compares the engine with the one on

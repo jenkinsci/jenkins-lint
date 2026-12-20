@@ -1,4 +1,5 @@
-//! The security rules: ways a pipeline can be attacked or can leak secrets.
+//! The security rules: ways a pipeline can be attacked or can leak secrets,
+//! and the plugins it needs that are deprecated or unhealthy.
 //!
 //! Each rule reports findings with a severity (how bad it is if real), a
 //! confidence (how likely it is real) and the persona that sees it:
@@ -9,6 +10,7 @@
 
 mod controller_execution;
 pub mod fix;
+pub mod plugin_health;
 mod sandbox_rejected;
 mod script_injection;
 mod secret_interpolation;
@@ -99,6 +101,9 @@ pub static RULES: &[&Rule] = &[
     &unpinned_image::RULE,
     &unrestricted_input::RULE,
     &sandbox_rejected::RULE,
+    &plugin_health::VULNERABLE,
+    &plugin_health::DEPRECATED,
+    &plugin_health::UNHEALTHY,
 ];
 
 #[derive(Debug, Clone)]
@@ -118,6 +123,8 @@ pub struct Finding {
     pub fix: Option<fix::Fix>,
     /// Other places that explain it, such as where the value was read.
     pub related: Vec<Related>,
+    /// What to do about it, when the rule's page is not enough.
+    pub help: Option<String>,
 }
 
 /// A place in the file that explains a finding, and what happens there.
@@ -162,7 +169,7 @@ impl Default for Filter {
 }
 
 impl Filter {
-    fn shows(&self, f: &Finding) -> bool {
+    pub fn shows(&self, f: &Finding) -> bool {
         f.persona <= self.persona
             && f.severity >= self.min_severity
             && f.confidence >= self.min_confidence
@@ -195,6 +202,7 @@ pub fn find(src: &str, stmts: &[Stmt], comments: &[Comment], annotations: &[Anno
         .chain(unpinned_image::check(stmts))
         .chain(unrestricted_input::check(stmts))
         .chain(sandbox_rejected::check(src, stmts))
+        .chain(plugin_health::check(stmts))
         .filter(|f| filter.shows(f) && !ignored(f))
         .collect();
     findings.sort_by_key(|f| (f.span.start, f.rule));
@@ -267,7 +275,7 @@ pub fn ignored(comments: &[Comment], code: &str, line: usize) -> bool {
 
 /// The rules that `jenkins-lint: ignore[a, b] why` turns off. The
 /// directive may follow other text in the comment.
-fn ignored_rules(comment: &str) -> Option<Vec<&str>> {
+pub(crate) fn ignored_rules(comment: &str) -> Option<Vec<&str>> {
     const DIRECTIVE: &str = "jenkins-lint:";
     let rest = &comment[comment.find(DIRECTIVE)? + DIRECTIVE.len()..];
     let list = rest.trim_start().strip_prefix("ignore[")?;

@@ -65,6 +65,7 @@ jenkins-lint pipelines/ Jenkinsfile
 | Other `Jenkinsfile*`, like `Jenkinsfile-prod` | If it contains a pipeline |
 | `*.groovy` | If it contains a pipeline |
 | `*.groovy` under any `vars/` or `src/` directory | Always |
+| `plugins.txt` | If it is a list of plugins, which are checked against the [Plugin Health Score](rules/deprecated-plugin.md) |
 
 A file contains a pipeline when it has a `pipeline {`, `node {` or `node(` at
 its top level. Comments, strings and the bodies of methods do not count, so
@@ -72,7 +73,8 @@ plain Groovy helpers are left out. So are notes and copies such as
 `Jenkinsfile.md` and `Jenkinsfile.bak`.
 
 A pipeline with any other name, like `ci/deploy.pipeline`, is not found. Pass
-its path as well: `jenkins-lint . ci/deploy.pipeline`.
+its path as well: `jenkins-lint . ci/deploy.pipeline`. A `.txt` file given by
+name, like `docker/jenkins-plugins.txt`, is read as a plugins.txt.
 
 Directories of tools are left out: `.git`, `.venv`, `venv`, `.tox`,
 `node_modules`, `target`, `site`, `__pycache__` and the like, and `build` next

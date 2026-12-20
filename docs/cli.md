@@ -145,7 +145,7 @@ Documentation: https://jenkinsci.github.io/jenkins-lint/
   the rule, for tools that read lines.
 - `--output-format json`: the engine's report, one object per file. Each
   finding's `related` lists the places that explain it, such as where the
-  value was read.
+  value was read, and `hint`, when there is one, what to do about it.
 - `--output-format sarif`: SARIF 2.1.0, for GitHub code scanning and other tools.
   Errors that make Jenkins reject a file are results of the rule
   `invalid-pipeline`. The places that explain a finding are its

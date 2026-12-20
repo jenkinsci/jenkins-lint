@@ -5,7 +5,7 @@ pipeline {
             steps {
                 sh './gradlew test'
                 junit testResultz: 'build/test-results/*.xml'
-                publishCoverage adapters: []
+                recordCoverage tools: []
             }
         }
     }
