@@ -5,7 +5,7 @@ name: Wheels
 # change that breaks a platform (the cross-compiled TLS of --remote, say)
 # shows up before a release, not during one. Nothing is uploaded then.
 #
-# Publishes jenkins-lint to PyPI on a release: one
+# Publishes jenkins-lint to PyPI when a GitHub release is published: one
 # wheel per platform with the jenkins-lint binary, built from
 # crates/jenkins-lint with maturin, and an sdist. On Linux that binary is the
 # static musl build, tagged both manylinux and musllinux, so that it also runs
@@ -16,16 +16,10 @@ name: Wheels
 # "publish: testpypi" goes through the same jobs against TestPyPI, as a dry
 # run of a release.
 #
-# A release also uploads the binaries and pushes the Docker image.
-#
-# Merging the release PR (release-pr.yml) puts an untagged version on main:
-# then this publishes the release draft once the builds pass.
+# A release also uploads the binaries and pushes the Docker image. Merging
+# the release PR publishes the draft and runs this on its tag.
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'crates/jenkins-lint/Cargo.toml'
   release:
     types: [published]
   pull_request:
@@ -53,44 +47,19 @@ jobs:
   version:
     name: Check the version
     runs-on: ubuntu-latest
-    outputs:
-      # The tag to release, empty when nothing is released.
-      tag: ${{ steps.tag.outputs.tag }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         persist-credentials: false
-    - name: Find the tag
-      id: tag
-      env:
-        GH_TOKEN: ${{ github.token }}
-        EVENT: ${{ github.event_name }}
-        RELEASE_TAG: ${{ github.event.release.tag_name }}
-      run: |
-        tag=$RELEASE_TAG
-        if [ "$EVENT" = push ]; then
-          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/jenkins-lint/Cargo.toml | head -1)
-          if out=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" 2>&1); then
-            echo "v$version is released."
-          elif grep -q 'HTTP 404' <<< "$out"; then
-            tag=v$version
-          else
-            echo "$out"
-            exit 1
-          fi
-        fi
-        echo "tag=$tag" >> "$GITHUB_OUTPUT"
     - name: Check the version
       # Cargo.toml, the root pyproject.toml and its pin agree, and a release
       # is tagged with that version.
       env:
-        TAG: ${{ steps.tag.outputs.tag }}
+        TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
       run: python3 crates/jenkins-lint/scripts/check_version.py ${TAG:+--tag "$TAG"}
 
   wheels:
     name: Wheel (${{ matrix.target }})
-    needs: [version]
-    if: github.event_name != 'push' || needs.version.outputs.tag != ''
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -169,8 +138,6 @@ jobs:
 
   sdist:
     name: sdist
-    needs: [version]
-    if: github.event_name != 'push' || needs.version.outputs.tag != ''
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -326,32 +293,9 @@ jobs:
         -v "$PWD:/work" -w /work public.ecr.aws/docker/library/debian:stable-slim
         sh smoke-test.sh
 
-  # Publishes the release draft once everything is built and tested.
-  release:
-    name: Publish the release
-    needs: [version, test, test-binaries, sdist]
-    if: github.event_name == 'push' && needs.version.outputs.tag != ''
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-    - name: Publish the release draft
-      env:
-        GH_TOKEN: ${{ github.token }}
-        TAG: ${{ needs.version.outputs.tag }}
-      run: |
-        id=$(gh api "repos/$GITHUB_REPOSITORY/releases" --jq "[.[] | select(.draft and .tag_name == \"$TAG\")][0].id // empty")
-        if [ -z "$id" ]; then
-          echo "::error::No release draft for $TAG."
-          exit 1
-        fi
-        gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" \
-          -f target_commitish="$GITHUB_SHA" -F draft=false -f make_latest=true --jq .html_url
-
   docker:
     name: Docker image
-    needs: [version, wheels, test, release]
-    if: ${{ !cancelled() && !failure() && (github.event_name != 'push' || needs.version.outputs.tag != '') }}
+    needs: [version, wheels, test]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -387,7 +331,7 @@ jobs:
         docker exec "$id" test -s /etc/ssl/certs/ca-certificates.crt
         docker stop -t 1 "$id"
     - name: Push the image
-      if: needs.version.outputs.tag != ''
+      if: startsWith(github.ref, 'refs/tags/')
       env:
         TOKEN: ${{ github.token }}
         ACTOR: ${{ github.actor }}
@@ -401,8 +345,8 @@ jobs:
 
   release-assets:
     name: Upload the binaries to the release
-    needs: [version, test, test-binaries, release]
-    if: ${{ !cancelled() && !failure() && needs.version.outputs.tag != '' }}
+    needs: [version, test, test-binaries]
+    if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -421,18 +365,18 @@ jobs:
     - name: Upload
       env:
         GH_TOKEN: ${{ github.token }}
-        TAG: ${{ needs.version.outputs.tag }}
+        TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
       run: gh release upload "$TAG" binaries/* --clobber --repo "$GITHUB_REPOSITORY"
 
   # The publish job serves both a release (PyPI) and a dry run (TestPyPI).
   publish:
     name: Publish jenkins-lint
-    needs: [version, test, sdist, release]
-    if: ${{ !cancelled() && !failure() && (needs.version.outputs.tag != '' || inputs.publish == 'testpypi') }}
+    needs: [version, test, sdist]
+    if: startsWith(github.ref, 'refs/tags/') || inputs.publish == 'testpypi'
     runs-on: ubuntu-latest
     environment:
-      name: ${{ needs.version.outputs.tag != '' && 'pypi' || 'testpypi' }}
-      url: ${{ needs.version.outputs.tag != '' && 'https://pypi.org' || 'https://test.pypi.org' }}/p/jenkins-lint
+      name: ${{ startsWith(github.ref, 'refs/tags/') && 'pypi' || 'testpypi' }}
+      url: ${{ startsWith(github.ref, 'refs/tags/') && 'https://pypi.org' || 'https://test.pypi.org' }}/p/jenkins-lint
     permissions:
       id-token: write  # required for PyPI Trusted Publishing (OIDC)
     steps:
@@ -441,18 +385,18 @@ jobs:
         pattern: '{wheel-*,sdist}'
         path: dist
         merge-multiple: true
-    - name: Publish to ${{ needs.version.outputs.tag != '' && 'PyPI' || 'TestPyPI' }}
+    - name: Publish to ${{ startsWith(github.ref, 'refs/tags/') && 'PyPI' || 'TestPyPI' }}
       uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
       with:
-        repository-url: ${{ needs.version.outputs.tag != '' && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}
+        repository-url: ${{ startsWith(github.ref, 'refs/tags/') && 'https://upload.pypi.org/legacy/' || 'https://test.pypi.org/legacy/' }}
         # A dry run re-run on the same commit has the same version.
-        skip-existing: ${{ needs.version.outputs.tag == '' }}
+        skip-existing: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
   verify:
     # Install what was just uploaded from the index, as a user would.
     name: Install from the index (${{ matrix.os }})
-    needs: [version, publish]
-    if: ${{ !cancelled() && !failure() && (needs.version.outputs.tag != '' || inputs.publish == 'testpypi') }}
+    needs: [publish]
+    if: startsWith(github.ref, 'refs/tags/') || inputs.publish == 'testpypi'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -475,7 +419,7 @@ jobs:
         python-version: '3.x'
     - name: Install jenkins-lint
       env:
-        INDEX: ${{ needs.version.outputs.tag != '' && 'https://pypi.org/simple/' || 'https://test.pypi.org/simple/' }}
+        INDEX: ${{ startsWith(github.ref, 'refs/tags/') && 'https://pypi.org/simple/' || 'https://test.pypi.org/simple/' }}
       run: |
         version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/jenkins-lint/Cargo.toml | head -1)
         # A new upload can take a minute to show up in the index.

@@ -105,22 +105,21 @@ same version as `crates/jenkins-lint/Cargo.toml` and pins `jenkins-lint` to
 it, so that a hook installs the wheel of its tag.
 
 To release, merge the open `chore: release <version>` pull request.
-`.github/workflows/release-pr.yml` keeps it up to date after each push to
-main: the version is the release draft's, which the labels of the merged
-pull requests decide (`minor` or `major`, else a patch), and
-`crates/jenkins-lint/scripts/bump_version.py` sets it in `Cargo.toml`,
-`Cargo.lock` and both places in the root `pyproject.toml`. The docs name no
-version. A pull request opened by the workflow starts no CI by itself, so
-the workflow starts it.
+`.github/workflows/release-drafter.yml` keeps it up to date after each push
+to main, with the version of the release draft, which the labels of the
+merged pull requests decide (`minor` or `major`, else a patch). Once it is
+merged, the same workflow publishes the draft, tagged at the merge commit,
+and runs `.github/workflows/release.yml` on that tag. The docs name no
+version. `crates/jenkins-lint/scripts/check_version.py` checks that the
+versions agree, and the release workflow runs it first.
 
-Merging it runs `.github/workflows/release.yml`, which sees a version of
-`Cargo.toml` with no tag yet. It checks with `check_version.py` that the
-versions agree, builds the wheels, the sdist and the binaries, tests them,
-publishes the release draft tagged at the merge commit, uploads the
-binaries, pushes the Docker image, publishes to PyPI, and finally installs
-`jenkins-lint` from PyPI on Linux, macOS and Windows. Publishing a release
-by hand runs the same jobs. Pull requests that touch `crates/` or
-`pyproject.toml` run the same workflow without uploading.
+The release workflow builds the wheels and the sdist, installs each wheel
+on its platform, uploads them with the binaries and the Docker image, and
+finally installs `jenkins-lint` from PyPI on Linux, macOS and Windows.
+Publishing a release by hand, or running the workflow on a tag, does the
+same. Pull
+requests that touch `crates/` or `pyproject.toml` run the same workflow
+without uploading.
 
 To rehearse a release, run it by hand with `publish: testpypi`:
 
