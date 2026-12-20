@@ -9,9 +9,10 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 
+use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::error::ErrorKind;
 use clap::parser::ValueSource;
-use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
+use clap::{ColorChoice, Command, CommandFactory, FromArgMatches, Parser, ValueEnum};
 
 use crate::baseline::{self, Baseline};
 use crate::check::{fix, lint_with};
@@ -28,6 +29,12 @@ use crate::sarif::{sarif, Checked as SarifFile};
 use crate::steps::{self, Catalog};
 
 const NAME: &str = "jenkins-lint";
+
+const STYLES: Styles = Styles::styled()
+    .header(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .usage(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .literal(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .placeholder(AnsiColor::Cyan.on_default());
 
 /// Printed with --verbose when files are checked offline only.
 pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent \
@@ -69,7 +76,7 @@ enum PersonaArg {
 #[command(
     name = "jenkins-lint",
     version,
-    override_usage = "jenkins-lint [check] [OPTIONS] <PATH>...",
+    styles = STYLES,
     after_help = "Documentation: https://jenkinsci.github.io/jenkins-lint/"
 )]
 struct Args {
@@ -161,6 +168,17 @@ struct Args {
     /// Show what is checked, skipped and found
     #[arg(short, long)]
     verbose: bool,
+}
+
+/// Help and errors in color like the output: NO_COLOR is handled by clap, FORCE_COLOR here.
+fn command() -> Command {
+    let force = std::env::var_os("FORCE_COLOR").is_some_and(|v| !v.is_empty());
+    let (lit, ph) = (STYLES.get_literal(), STYLES.get_placeholder());
+    Args::command()
+        .color(if force { ColorChoice::Always } else { ColorChoice::Auto })
+        .override_usage(format!(
+            "{lit}jenkins-lint{lit:#} [{lit}check{lit:#}] {ph}[OPTIONS] <PATH>...{ph:#}"
+        ))
 }
 
 fn rule_id(name: &str) -> Result<&'static str, String> {
@@ -267,10 +285,10 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         let _ = e.print();
         ExitCode::from(e.exit_code() as u8)
     };
-    let matches = Args::command().try_get_matches_from(argv).map_err(fail)?;
+    let matches = command().try_get_matches_from(argv).map_err(fail)?;
     let a = Args::from_arg_matches(&matches).map_err(fail)?;
     let given = |id: &str| matches.value_source(id) == Some(ValueSource::CommandLine);
-    let error = |kind: ErrorKind, message: &str| fail(Args::command().error(kind, message));
+    let error = |kind: ErrorKind, message: &str| fail(command().error(kind, message));
     if a.diff && !a.output_format.is_text() {
         return Err(error(
             ErrorKind::ArgumentConflict,
