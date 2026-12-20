@@ -104,15 +104,20 @@ for pre-commit, which installs a hook's repository from source. It has the
 same version as `crates/jenkins-lint/Cargo.toml` and pins `jenkins-lint` to
 it, so that a hook installs the wheel of its tag.
 
-To release, bump the version in `Cargo.toml`, `Cargo.lock` and in both
-places in the root `pyproject.toml`, then publish a GitHub release tagged
-`v<version>`. The docs name no version, so they need no change.
-`crates/jenkins-lint/scripts/check_version.py` checks that these agree, and
-the release workflow runs it first.
+To release, merge the open `chore: release <version>` pull request.
+`.github/workflows/release-drafter.yml` keeps it up to date after each push
+to main, with the version of the release draft, which the labels of the
+merged pull requests decide (`minor` or `major`, else a patch). Once it is
+merged, the same workflow publishes the draft, tagged at the merge commit,
+and runs `.github/workflows/release.yml` on that tag. The docs name no
+version. `crates/jenkins-lint/scripts/check_version.py` checks that the
+versions agree, and the release workflow runs it first.
 
-Publishing the release runs `.github/workflows/release.yml`. It builds the
-wheels and the sdist, installs each wheel on its platform, uploads them, and
-finally installs `jenkins-lint` from PyPI on Linux, macOS and Windows. Pull
+The release workflow builds the wheels and the sdist, installs each wheel
+on its platform, uploads them with the binaries and the Docker image, and
+finally installs `jenkins-lint` from PyPI on Linux, macOS and Windows.
+Publishing a release by hand, or running the workflow on a tag, does the
+same. Pull
 requests that touch `crates/` or `pyproject.toml` run the same workflow
 without uploading.
 
