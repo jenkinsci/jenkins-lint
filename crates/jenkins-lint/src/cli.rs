@@ -9,9 +9,10 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc};
 
+use clap::builder::styling::{AnsiColor, Effects, Styles};
 use clap::error::ErrorKind;
 use clap::parser::ValueSource;
-use clap::{CommandFactory, FromArgMatches, Parser, ValueEnum};
+use clap::{ColorChoice, Command, CommandFactory, FromArgMatches, Parser, ValueEnum};
 
 use crate::baseline::{self, Baseline};
 use crate::check::{fix, lint_with};
@@ -29,22 +30,23 @@ use crate::steps::{self, Catalog};
 
 const NAME: &str = "jenkins-lint";
 
+const STYLES: Styles = Styles::styled()
+    .header(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .usage(AnsiColor::Green.on_default().effects(Effects::BOLD))
+    .literal(AnsiColor::Cyan.on_default().effects(Effects::BOLD))
+    .placeholder(AnsiColor::Cyan.on_default());
+
 /// Printed with --verbose when files are checked offline only.
 pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent \
      checks are skipped. Pass --plugins, --steps or --remote to also check them.";
 
 #[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum Format {
-    /// Each error and finding with the code it is about, and a summary
     #[value(alias = "text")]
     Full,
-    /// One line per error and finding, with a summary
     Concise,
-    /// One object per file
     Json,
-    /// SARIF 2.1.0, for code scanning
     Sarif,
-    /// GitHub Actions annotations, shown on the lines of a pull request
     Github,
 }
 
@@ -64,34 +66,25 @@ enum Level {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum PersonaArg {
-    /// What is worth fixing
     Regular,
-    /// Adds lower-confidence findings and hardening advice
     Pedantic,
-    /// Everything, for a security review
     Auditor,
 }
 
-/// Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure
-/// and security. With --remote, the files that pass are also validated by
-/// your Jenkins.
+/// Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure and security
 #[derive(Debug, Parser)]
 #[command(
     name = "jenkins-lint",
     version,
-    override_usage = "jenkins-lint [check] [OPTIONS] <PATH>...",
+    styles = STYLES,
     after_help = "Documentation: https://jenkinsci.github.io/jenkins-lint/"
 )]
 struct Args {
-    /// Jenkinsfiles and shared library files, or directories to search. In a
-    /// directory: Jenkinsfile and *.jenkinsfile, Jenkinsfile* and *.groovy
-    /// files that contain a pipeline, and every *.groovy under vars/ and src/
+    /// Files or directories to check
     #[arg(required = true, value_name = "PATH")]
     paths: Vec<PathBuf>,
 
-    /// Also validate the files that pass offline with this Jenkins, which
-    /// knows its own plugins. Without a URL, uses JENKINS_URL, which never
-    /// turns this on by itself
+    /// Also validate with this Jenkins; without a URL, uses JENKINS_URL
     #[arg(long, value_name = "URL", num_args = 0..=1, require_equals = true, default_missing_value = "", help_heading = "Jenkins")]
     remote: Option<String>,
     /// Jenkins username, with --remote [env: JENKINS_USER]
@@ -100,15 +93,13 @@ struct Args {
     /// Jenkins API token, with --remote [env: JENKINS_TOKEN]
     #[arg(long, value_name = "TOKEN", requires = "remote", help_heading = "Jenkins")]
     token: Option<String>,
-    /// Check step names and parameters offline against this steps file,
-    /// exported from your Jenkins. Can be given more than once
+    /// Check steps against a steps file exported from your Jenkins
     #[arg(long, value_name = "FILE", help_heading = "Jenkins")]
     steps: Vec<PathBuf>,
-    /// Check step names and parameters offline against the latest version
-    /// of the plugins in this plugins.txt, and of the plugins they need
+    /// Check steps against the plugins in this plugins.txt
     #[arg(long, value_name = "FILE", conflicts_with = "steps", help_heading = "Jenkins")]
     plugins: Option<PathBuf>,
-    /// Files to send to Jenkins at the same time
+    /// Files to send to Jenkins at once
     #[arg(short, long, value_name = "N", default_value_t = 8, value_parser = clap::value_parser!(u16).range(1..), help_heading = "Jenkins")]
     jobs: u16,
 
@@ -117,17 +108,17 @@ struct Args {
     fix: bool,
     #[arg(long, overrides_with = "fix", hide = true)]
     no_fix: bool,
-    /// Include the fixes that can change what a pipeline does: review them
+    /// Include fixes that can change what a pipeline does
     #[arg(long, overrides_with = "no_unsafe_fixes", help_heading = "Fixes")]
     unsafe_fixes: bool,
     #[arg(long, overrides_with = "unsafe_fixes", hide = true)]
     no_unsafe_fixes: bool,
-    /// Name each fix that --fix made
+    /// List the fixes that were applied
     #[arg(long, overrides_with = "no_show_fixes", help_heading = "Fixes")]
     show_fixes: bool,
     #[arg(long, overrides_with = "show_fixes", hide = true)]
     no_show_fixes: bool,
-    /// Print what the fixes would change, and change nothing
+    /// Show the fixes as a diff, without applying them
     #[arg(long, conflicts_with = "remote", help_heading = "Fixes")]
     diff: bool,
 
@@ -140,45 +131,54 @@ struct Args {
     /// Leave out findings below this confidence
     #[arg(long, value_enum, value_name = "LEVEL", default_value_t = Level::Low, help_heading = "Rules")]
     min_confidence: Level,
-    /// Turn off rules in every file, such as unpinned-library or unknown-step
+    /// Rules to turn off, such as unknown-step
     #[arg(long, value_name = "RULE", value_delimiter = ',', value_parser = rule_id, help_heading = "Rules")]
     ignore: Vec<&'static str>,
 
-    /// Skip the files that match this glob, such as 'vars/*.groovy'
+    /// Skip files that match this glob
     #[arg(long, value_name = "PATTERN", help_heading = "Files")]
     skip: Vec<String>,
-    /// Check only the files that match one of these globs
+    /// Check only files that match this glob
     #[arg(long, value_name = "PATTERN", help_heading = "Files")]
     include: Vec<String>,
 
-    /// Findings in this file do not fail the run [default: .jenkins-lint-baseline.json, up to the Git root]
+    /// Findings in this file do not fail the run [default: .jenkins-lint-baseline.json]
     #[arg(long, value_name = "FILE", help_heading = "Baseline")]
     baseline: Option<PathBuf>,
-    /// Write the findings to the baseline file, so that only new ones fail
+    /// Write all findings to the baseline file
     #[arg(long, conflicts_with_all = ["fix", "diff", "no_baseline"], help_heading = "Baseline")]
     write_baseline: bool,
-    /// Remove the fixed findings from the baseline file, and add none
+    /// Remove fixed findings from the baseline file
     #[arg(long, conflicts_with_all = ["fix", "diff", "no_baseline", "write_baseline"], help_heading = "Baseline")]
     prune_baseline: bool,
-    /// Report the findings in the baseline too
+    /// Ignore the baseline file
     #[arg(long, conflicts_with = "baseline", help_heading = "Baseline")]
     no_baseline: bool,
 
-    /// Read the settings from this file only, instead of the nearest
-    /// .jenkins-lint.yml of each file
+    /// Use this settings file instead of .jenkins-lint.yml
     #[arg(long, value_name = "FILE", conflicts_with = "no_config", help_heading = "Settings")]
     config: Option<PathBuf>,
     /// Read no .jenkins-lint.yml
     #[arg(long, help_heading = "Settings")]
     no_config: bool,
 
-    /// Output format. sarif exits with 0 when there are findings, so that the
-    /// report can be uploaded
+    /// Output format
     #[arg(long, value_enum, value_name = "FORMAT", default_value_t = Format::Full)]
     output_format: Format,
-    /// Say what is checked, skipped and found
+    /// Show what is checked, skipped and found
     #[arg(short, long)]
     verbose: bool,
+}
+
+/// Help and errors in color like the output: NO_COLOR is handled by clap, FORCE_COLOR here.
+fn command() -> Command {
+    let force = std::env::var_os("FORCE_COLOR").is_some_and(|v| !v.is_empty());
+    let (lit, ph) = (STYLES.get_literal(), STYLES.get_placeholder());
+    Args::command()
+        .color(if force { ColorChoice::Always } else { ColorChoice::Auto })
+        .override_usage(format!(
+            "{lit}jenkins-lint{lit:#} [{lit}check{lit:#}] {ph}[OPTIONS] <PATH>...{ph:#}"
+        ))
 }
 
 fn rule_id(name: &str) -> Result<&'static str, String> {
@@ -285,10 +285,10 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         let _ = e.print();
         ExitCode::from(e.exit_code() as u8)
     };
-    let matches = Args::command().try_get_matches_from(argv).map_err(fail)?;
+    let matches = command().try_get_matches_from(argv).map_err(fail)?;
     let a = Args::from_arg_matches(&matches).map_err(fail)?;
     let given = |id: &str| matches.value_source(id) == Some(ValueSource::CommandLine);
-    let error = |kind: ErrorKind, message: &str| fail(Args::command().error(kind, message));
+    let error = |kind: ErrorKind, message: &str| fail(command().error(kind, message));
     if a.diff && !a.output_format.is_text() {
         return Err(error(
             ErrorKind::ArgumentConflict,

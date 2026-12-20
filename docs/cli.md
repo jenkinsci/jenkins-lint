@@ -6,131 +6,57 @@ same command.
 <!-- example: help -->
 ```console
 $ jenkins-lint --help
-Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure and security. With
---remote, the files that pass are also validated by your Jenkins
+Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure and security
 
 Usage: jenkins-lint [check] [OPTIONS] <PATH>...
 
 Arguments:
-  <PATH>...
-          Jenkinsfiles and shared library files, or directories to search. In a directory:
-          Jenkinsfile and *.jenkinsfile, Jenkinsfile* and *.groovy files that contain a pipeline,
-          and every *.groovy under vars/ and src/
+  <PATH>...  Files or directories to check
 
 Options:
-      --output-format <FORMAT>
-          Output format. sarif exits with 0 when there are findings, so that the report can be
-          uploaded
-
-          Possible values:
-          - full:    Each error and finding with the code it is about, and a summary
-          - concise: One line per error and finding, with a summary
-          - json:    One object per file
-          - sarif:   SARIF 2.1.0, for code scanning
-          - github:  GitHub Actions annotations, shown on the lines of a pull request
-
-          [default: full]
-
-  -v, --verbose
-          Say what is checked, skipped and found
-
-  -h, --help
-          Print help (see a summary with '-h')
-
-  -V, --version
-          Print version
+      --output-format <FORMAT>  Output format [default: full] [possible values: full, concise, json,
+                                sarif, github]
+  -v, --verbose                 Show what is checked, skipped and found
+  -h, --help                    Print help
+  -V, --version                 Print version
 
 Jenkins:
-      --remote[=<URL>]
-          Also validate the files that pass offline with this Jenkins, which knows its own plugins.
-          Without a URL, uses JENKINS_URL, which never turns this on by itself
-
-      --username <USER>
-          Jenkins username, with --remote [env: JENKINS_USER]
-
-      --token <TOKEN>
-          Jenkins API token, with --remote [env: JENKINS_TOKEN]
-
-      --steps <FILE>
-          Check step names and parameters offline against this steps file, exported from your
-          Jenkins. Can be given more than once
-
-      --plugins <FILE>
-          Check step names and parameters offline against the latest version of the plugins in this
-          plugins.txt, and of the plugins they need
-
-  -j, --jobs <N>
-          Files to send to Jenkins at the same time
-
-          [default: 8]
+      --remote[=<URL>]   Also validate with this Jenkins; without a URL, uses JENKINS_URL
+      --username <USER>  Jenkins username, with --remote [env: JENKINS_USER]
+      --token <TOKEN>    Jenkins API token, with --remote [env: JENKINS_TOKEN]
+      --steps <FILE>     Check steps against a steps file exported from your Jenkins
+      --plugins <FILE>   Check steps against the plugins in this plugins.txt
+  -j, --jobs <N>         Files to send to Jenkins at once [default: 8]
 
 Fixes:
-      --fix
-          Apply fixes to the files
-
-      --unsafe-fixes
-          Include the fixes that can change what a pipeline does: review them
-
-      --show-fixes
-          Name each fix that --fix made
-
-      --diff
-          Print what the fixes would change, and change nothing
+      --fix           Apply fixes to the files
+      --unsafe-fixes  Include fixes that can change what a pipeline does
+      --show-fixes    List the fixes that were applied
+      --diff          Show the fixes as a diff, without applying them
 
 Rules:
-      --persona <PERSONA>
-          How many security findings to show
-
-          Possible values:
-          - regular:  What is worth fixing
-          - pedantic: Adds lower-confidence findings and hardening advice
-          - auditor:  Everything, for a security review
-
-          [default: regular]
-
-      --min-severity <LEVEL>
-          Leave out findings below this severity
-
-          [default: low]
-          [possible values: low, medium, high]
-
-      --min-confidence <LEVEL>
-          Leave out findings below this confidence
-
-          [default: low]
-          [possible values: low, medium, high]
-
-      --ignore <RULE>
-          Turn off rules in every file, such as unpinned-library or unknown-step
+      --persona <PERSONA>       How many security findings to show [default: regular] [possible
+                                values: regular, pedantic, auditor]
+      --min-severity <LEVEL>    Leave out findings below this severity [default: low] [possible
+                                values: low, medium, high]
+      --min-confidence <LEVEL>  Leave out findings below this confidence [default: low] [possible
+                                values: low, medium, high]
+      --ignore <RULE>           Rules to turn off, such as unknown-step
 
 Files:
-      --skip <PATTERN>
-          Skip the files that match this glob, such as 'vars/*.groovy'
-
-      --include <PATTERN>
-          Check only the files that match one of these globs
+      --skip <PATTERN>     Skip files that match this glob
+      --include <PATTERN>  Check only files that match this glob
 
 Baseline:
-      --baseline <FILE>
-          Findings in this file do not fail the run [default: .jenkins-lint-baseline.json, up to the
-          Git root]
-
-      --write-baseline
-          Write the findings to the baseline file, so that only new ones fail
-
-      --prune-baseline
-          Remove the fixed findings from the baseline file, and add none
-
-      --no-baseline
-          Report the findings in the baseline too
+      --baseline <FILE>  Findings in this file do not fail the run [default:
+                         .jenkins-lint-baseline.json]
+      --write-baseline   Write all findings to the baseline file
+      --prune-baseline   Remove fixed findings from the baseline file
+      --no-baseline      Ignore the baseline file
 
 Settings:
-      --config <FILE>
-          Read the settings from this file only, instead of the nearest .jenkins-lint.yml of each
-          file
-
-      --no-config
-          Read no .jenkins-lint.yml
+      --config <FILE>  Use this settings file instead of .jenkins-lint.yml
+      --no-config      Read no .jenkins-lint.yml
 
 Documentation: https://jenkinsci.github.io/jenkins-lint/
 ```
