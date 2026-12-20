@@ -35,16 +35,11 @@ pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step names, step parameter
 
 #[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum Format {
-    /// Each error and finding with the code it is about, and a summary
     #[value(alias = "text")]
     Full,
-    /// One line per error and finding, with a summary
     Concise,
-    /// One object per file
     Json,
-    /// SARIF 2.1.0, for code scanning
     Sarif,
-    /// GitHub Actions annotations, shown on the lines of a pull request
     Github,
 }
 
@@ -64,17 +59,12 @@ enum Level {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum PersonaArg {
-    /// What is worth fixing
     Regular,
-    /// Adds lower-confidence findings and hardening advice
     Pedantic,
-    /// Everything, for a security review
     Auditor,
 }
 
-/// Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure
-/// and security. With --remote, the files that pass are also validated by
-/// your Jenkins.
+/// Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure and security
 #[derive(Debug, Parser)]
 #[command(
     name = "jenkins-lint",
@@ -83,15 +73,11 @@ enum PersonaArg {
     after_help = "Documentation: https://jenkinsci.github.io/jenkins-lint/"
 )]
 struct Args {
-    /// Jenkinsfiles and shared library files, or directories to search. In a
-    /// directory: Jenkinsfile and *.jenkinsfile, Jenkinsfile* and *.groovy
-    /// files that contain a pipeline, and every *.groovy under vars/ and src/
+    /// Files or directories to check
     #[arg(required = true, value_name = "PATH")]
     paths: Vec<PathBuf>,
 
-    /// Also validate the files that pass offline with this Jenkins, which
-    /// knows its own plugins. Without a URL, uses JENKINS_URL, which never
-    /// turns this on by itself
+    /// Also validate with this Jenkins; without a URL, uses JENKINS_URL
     #[arg(long, value_name = "URL", num_args = 0..=1, require_equals = true, default_missing_value = "", help_heading = "Jenkins")]
     remote: Option<String>,
     /// Jenkins username, with --remote [env: JENKINS_USER]
@@ -100,15 +86,13 @@ struct Args {
     /// Jenkins API token, with --remote [env: JENKINS_TOKEN]
     #[arg(long, value_name = "TOKEN", requires = "remote", help_heading = "Jenkins")]
     token: Option<String>,
-    /// Check step names and parameters offline against this steps file,
-    /// exported from your Jenkins. Can be given more than once
+    /// Check steps against a steps file exported from your Jenkins
     #[arg(long, value_name = "FILE", help_heading = "Jenkins")]
     steps: Vec<PathBuf>,
-    /// Check step names and parameters offline against the latest version
-    /// of the plugins in this plugins.txt, and of the plugins they need
+    /// Check steps against the plugins in this plugins.txt
     #[arg(long, value_name = "FILE", conflicts_with = "steps", help_heading = "Jenkins")]
     plugins: Option<PathBuf>,
-    /// Files to send to Jenkins at the same time
+    /// Files to send to Jenkins at once
     #[arg(short, long, value_name = "N", default_value_t = 8, value_parser = clap::value_parser!(u16).range(1..), help_heading = "Jenkins")]
     jobs: u16,
 
@@ -117,17 +101,17 @@ struct Args {
     fix: bool,
     #[arg(long, overrides_with = "fix", hide = true)]
     no_fix: bool,
-    /// Include the fixes that can change what a pipeline does: review them
+    /// Include fixes that can change what a pipeline does
     #[arg(long, overrides_with = "no_unsafe_fixes", help_heading = "Fixes")]
     unsafe_fixes: bool,
     #[arg(long, overrides_with = "unsafe_fixes", hide = true)]
     no_unsafe_fixes: bool,
-    /// Name each fix that --fix made
+    /// List the fixes that were applied
     #[arg(long, overrides_with = "no_show_fixes", help_heading = "Fixes")]
     show_fixes: bool,
     #[arg(long, overrides_with = "show_fixes", hide = true)]
     no_show_fixes: bool,
-    /// Print what the fixes would change, and change nothing
+    /// Show the fixes as a diff, without applying them
     #[arg(long, conflicts_with = "remote", help_heading = "Fixes")]
     diff: bool,
 
@@ -140,43 +124,41 @@ struct Args {
     /// Leave out findings below this confidence
     #[arg(long, value_enum, value_name = "LEVEL", default_value_t = Level::Low, help_heading = "Rules")]
     min_confidence: Level,
-    /// Turn off rules in every file, such as unpinned-library or unknown-step
+    /// Rules to turn off, such as unknown-step
     #[arg(long, value_name = "RULE", value_delimiter = ',', value_parser = rule_id, help_heading = "Rules")]
     ignore: Vec<&'static str>,
 
-    /// Skip the files that match this glob, such as 'vars/*.groovy'
+    /// Skip files that match this glob
     #[arg(long, value_name = "PATTERN", help_heading = "Files")]
     skip: Vec<String>,
-    /// Check only the files that match one of these globs
+    /// Check only files that match this glob
     #[arg(long, value_name = "PATTERN", help_heading = "Files")]
     include: Vec<String>,
 
-    /// Findings in this file do not fail the run [default: .jenkins-lint-baseline.json, up to the Git root]
+    /// Findings in this file do not fail the run [default: .jenkins-lint-baseline.json]
     #[arg(long, value_name = "FILE", help_heading = "Baseline")]
     baseline: Option<PathBuf>,
-    /// Write the findings to the baseline file, so that only new ones fail
+    /// Write all findings to the baseline file
     #[arg(long, conflicts_with_all = ["fix", "diff", "no_baseline"], help_heading = "Baseline")]
     write_baseline: bool,
-    /// Remove the fixed findings from the baseline file, and add none
+    /// Remove fixed findings from the baseline file
     #[arg(long, conflicts_with_all = ["fix", "diff", "no_baseline", "write_baseline"], help_heading = "Baseline")]
     prune_baseline: bool,
-    /// Report the findings in the baseline too
+    /// Ignore the baseline file
     #[arg(long, conflicts_with = "baseline", help_heading = "Baseline")]
     no_baseline: bool,
 
-    /// Read the settings from this file only, instead of the nearest
-    /// .jenkins-lint.yml of each file
+    /// Use this settings file instead of .jenkins-lint.yml
     #[arg(long, value_name = "FILE", conflicts_with = "no_config", help_heading = "Settings")]
     config: Option<PathBuf>,
     /// Read no .jenkins-lint.yml
     #[arg(long, help_heading = "Settings")]
     no_config: bool,
 
-    /// Output format. sarif exits with 0 when there are findings, so that the
-    /// report can be uploaded
+    /// Output format
     #[arg(long, value_enum, value_name = "FORMAT", default_value_t = Format::Full)]
     output_format: Format,
-    /// Say what is checked, skipped and found
+    /// Show what is checked, skipped and found
     #[arg(short, long)]
     verbose: bool,
 }
