@@ -1,0 +1,75 @@
+name: Release PR
+
+# Keeps "chore: release X" open, X being the release draft's version.
+# Merging it releases X (release.yml). A GITHUB_TOKEN PR starts no CI, so this does.
+
+on:
+  workflow_run:
+    workflows: [Release Drafter]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-pr
+  cancel-in-progress: true
+
+jobs:
+  release-pr:
+    if: >-
+      github.repository == 'jenkinsci/jenkins-lint' &&
+      (github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      BRANCH: chore/release
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Read the release draft
+        id: draft
+        run: |
+          gh api "repos/${GITHUB_REPOSITORY}/releases" --jq '[.[] | select(.draft)][0] // {}' > draft.json
+          tag=$(jq -r '.tag_name // empty' draft.json)
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/jenkins-lint/Cargo.toml | head -1)
+          if [ -z "$tag" ]; then
+            echo "No release draft."
+          elif [ "${tag#v}" = "$version" ]; then
+            echo "main is already at $version; release.yml releases it."
+          else
+            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Open or update the pull request
+        if: steps.draft.outputs.version
+        env:
+          VERSION: ${{ steps.draft.outputs.version }}
+        run: |
+          python3 crates/jenkins-lint/scripts/bump_version.py "$VERSION"
+          python3 crates/jenkins-lint/scripts/check_version.py --tag "v$VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          git commit -am "chore: release $VERSION"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
+
+          title="chore: release $VERSION"
+          jq -r --arg v "$VERSION" '"Merging this releases \($v): it publishes the release draft, the wheels, the binaries and the Docker image.\n\n" + .body' draft.json > body.md
+          number=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&state=open" --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            number=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="$title" -f head="$BRANCH" -f base=main -F body=@body.md --jq .number)
+            gh api "repos/${GITHUB_REPOSITORY}/issues/$number/labels" -f 'labels[]=chore' -f 'labels[]=skip-changelog' --silent
+          else
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/pulls/$number" -f title="$title" -F body=@body.md --silent
+          fi
+          gh workflow run main.yml --ref "$BRANCH"
