@@ -65,7 +65,7 @@ jenkins-lint pipelines/ Jenkinsfile
 | Other `Jenkinsfile*`, like `Jenkinsfile-prod` | If it contains a pipeline |
 | `*.groovy` | If it contains a pipeline |
 | `*.groovy` under any `vars/` or `src/` directory | Always |
-| `plugins.txt` | Always: its plugins are checked against the [Plugin Health Score](rules/deprecated-plugin.md) |
+| `plugins.txt` | If it is a list of plugins, which are checked against the [Plugin Health Score](rules/deprecated-plugin.md) |
 
 A file contains a pipeline when it has a `pipeline {`, `node {` or `node(` at
 its top level. Comments, strings and the bodies of methods do not count, so

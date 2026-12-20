@@ -194,8 +194,9 @@ pub fn is_plugins_file(path: &Path) -> bool {
 /// and the content confirms those that could be something else.
 fn is_pipeline_file(path: &Path, in_library: bool) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    // Other tools name their lists plugins.txt too.
     if name == "plugins.txt" {
-        return path.is_file();
+        return std::fs::read_to_string(path).is_ok_and(|t| crate::rules::plugin_health::check_plugins(&t).is_ok());
     }
     if NOT_PIPELINE_SUFFIXES.iter().any(|s| name.ends_with(s)) || !path.is_file() {
         return false;
@@ -526,6 +527,7 @@ mod tests {
             ("Jenkinsfile-notes", HELPER, false),
             ("docker/plugins.txt", "git\n", true),
             ("requirements.txt", "git\n", false),
+            ("docs/plugins.txt", "mkdocs-material>=9.0\n", false),
         ] {
             let dir = tempfile::tempdir().unwrap();
             write(dir.path(), &[name], text);

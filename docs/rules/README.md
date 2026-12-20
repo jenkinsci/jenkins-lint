@@ -55,12 +55,12 @@ new rule, or to report a finding that is wrong, open an issue.
 Fix: ✅ a safe fix, which `--fix` makes; ⚠ an unsafe fix, which
 `--fix --unsafe-fixes` makes and you review; ❌ no fix.
 
-The last three read the [Plugin Health Score](https://plugins.jenkins.io/)
-of the plugin each step comes from, bundled with each release.
-
 The first two follow a value through local variables, environment
 variables, `+` and string methods to the step that runs it, the way Groovy
 evaluates it.
+
+The last three read the [Plugin Health Score](https://plugins.jenkins.io/)
+of the plugin each step comes from, bundled with each release.
 
 ## Choosing what to see
 
