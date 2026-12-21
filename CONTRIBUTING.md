@@ -49,7 +49,8 @@ is made by `scripts/steps_catalog.py` from the
 [Pipeline Steps Reference](https://www.jenkins.io/doc/pipeline/steps/) and
 the update center. The plugin health scores of the plugin rules,
 `catalog/plugin-health.json`, are made by `scripts/plugin_health.py` from the
-[Plugin Health Score](https://plugin-health.jenkins.io/). A weekly workflow
+[Plugin Health Score](https://plugin-health.jenkins.io/), with the security
+advisories of the update center and the versions they affect. A weekly workflow
 runs both and opens a pull request when they change; they are not edited by
 hand.
 

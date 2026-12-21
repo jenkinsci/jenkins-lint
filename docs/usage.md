@@ -66,7 +66,7 @@ jenkins-lint pipelines/ Jenkinsfile
 | Files without an extension under a `Jenkinsfile.d/` directory | If it contains a pipeline or runs code |
 | `*.groovy` | If it contains a pipeline |
 | `*.groovy` under any `vars/` or `src/` directory | Always, but not under Maven or Gradle's `src/main/`, `src/test/` or `src/it/` |
-| `plugins.txt` | If it is a list of plugins, which are checked against the [Plugin Health Score](rules/deprecated-plugin.md) |
+| `plugins.txt` | If it is a list of plugins, which are checked against the [Plugin Health Score](rules/deprecated-plugin.md), and the versions it pins against [security advisories](rules/vulnerable-plugin.md) |
 
 A file contains a pipeline when it has a `pipeline {`, `node {` or `node(` at
 its top level. It runs code when a statement at its top level is a call or a
