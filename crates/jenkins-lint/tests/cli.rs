@@ -12,8 +12,9 @@ const SCRIPTED: &str = "node {\n    sh 'make'\n}\n";
 const HELPER: &str = "def greet(name) {\n    echo name\n}\n";
 const LEAK: &str = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {\n    sh \"deploy --token ${TOKEN}\"\n}\n";
 const INJECTION: &str = "pipeline {\n  agent any\n  stages { stage('a') { steps {\n    sh \"echo ${env.CHANGE_TITLE}\"\n  } } }\n}\n";
-const NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent checks are skipped. \
-     Pass --plugins, --steps or --remote to also check them.";
+const NOTE: &str = "ℹ Checking offline: step parameters are checked against the latest version of each plugin, \
+     and step names and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to check them \
+     against your plugins.";
 
 struct Run {
     code: i32,
@@ -1050,9 +1051,16 @@ fn steps_file() {
     );
     assert!(r.out.contains("\"ruleId\":\"invalid-step-parameter\""), "{}", r.out);
 
-    // Without --steps, steps are not checked.
-    let r = run(dir.path(), &["Jenkinsfile", "Typo.jenkinsfile"]);
-    assert_eq!((r.code, r.err.as_str()), (0, ""));
+    // Without --steps, parameters are checked against the latest plugins,
+    // and only warn. Step names are not checked.
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile", "Typo.jenkinsfile"]);
+    assert_eq!(
+        (r.code, r.err.as_str()),
+        (
+            0,
+            "Jenkinsfile:4:24: warning: invalid-step-parameter: Invalid parameter \"returnStdot\", did you mean \"returnStdout\"? (latest workflow-durable-task-step plugin)\n"
+        )
+    );
 }
 
 #[test]

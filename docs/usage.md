@@ -11,8 +11,10 @@ see [Scripted Pipelines](how-it-works.md#scripted-pipelines).
 the plugins it has installed: step names and parameters, plugin agent types
 and tools. Files with an offline error are reported without a request.
 
-[`--plugins` and `--steps`](steps.md) check step names and parameters offline
-too, against your `plugins.txt` or a file exported from your Jenkins once.
+Offline, the parameters of known steps are checked against the latest
+version of every plugin, as warnings. [`--plugins` and `--steps`](steps.md)
+check step names and parameters against your `plugins.txt` or a file
+exported from your Jenkins once, still offline.
 
 | | Offline (default) | `--plugins FILE` | `--steps FILE` | `--remote URL` |
 |---|---|---|---|---|
@@ -20,7 +22,8 @@ too, against your `plugins.txt` or a file exported from your Jenkins once.
 | Speed | milliseconds | milliseconds | milliseconds | a network round trip per file |
 | Groovy syntax and Declarative structure | ✓ | ✓ | ✓ | ✓ |
 | Security rules | ✓ | ✓ | ✓ | ✓ |
-| Step names and parameters | — | ✓ warnings | ✓ | ✓ |
+| Step parameters | ✓ warnings | ✓ warnings | ✓ | ✓ |
+| Step names | — | ✓ warnings | ✓ | ✓ |
 | Plugin agent types and tools | — | — | — | ✓ |
 
 Only `--remote` turns remote checking on. `JENKINS_URL` alone never does:
@@ -47,7 +50,7 @@ or `1 error. 3 findings (1 high, 2 medium)`. The files that pass are not named:
 With `--verbose`, an offline run also starts by saying what it does not check:
 
 ```text
-ℹ Checking offline: step names, step parameters and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to also check them.
+ℹ Checking offline: step parameters are checked against the latest version of each plugin, and step names and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to check them against your plugins.
 ```
 
 ## Checking a directory

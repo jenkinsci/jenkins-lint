@@ -1,14 +1,15 @@
 # Errors and warnings
 
 Besides the [security rules](rules/README.md), jenkins-lint reports what
-Jenkins itself would reject, and with [`--plugins` or `--steps`](steps.md),
-steps and parameters your plugins do not have. Errors fail the run.
+Jenkins itself would reject, step parameters that no version of a step
+takes any more, and with [`--plugins` or `--steps`](steps.md), steps and
+parameters your plugins do not have. Errors fail the run.
 Warnings are printed and do not.
 
 | Name | Level | Reported |
 |---|---|---|
 | [invalid-pipeline](#invalid-pipeline) | error | Always |
-| [invalid-step-parameter](#invalid-step-parameter) | error, or warning | With `--plugins` or `--steps` |
+| [invalid-step-parameter](#invalid-step-parameter) | warning, or error with `--steps` | Always |
 | [unknown-step](#unknown-step) | warning | With `--plugins` or `--steps` |
 | [declarative-in-scripted](#declarative-in-scripted) | warning | Always |
 | [step-in-noncps](#step-in-noncps) | warning | Always |
@@ -52,7 +53,8 @@ would reject always fails.
 A parameter that a step does not take, a required one left out, or a value
 for a step that takes no single value. With `--steps`, in a Declarative
 Pipeline, it is an error, because Jenkins rejects the file. In Scripted code,
-`script { }`, and with `--plugins`, it is a warning:
+`script { }`, with `--plugins`, and without either, it is a warning. Without
+either, see [what is checked](steps.md#without-plugins-or-steps):
 
 <!-- example: unknown-step -->
 ```console

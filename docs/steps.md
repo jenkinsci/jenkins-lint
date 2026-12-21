@@ -74,6 +74,37 @@ curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
   | jq -r '.plugins[] | "\(.shortName):\(.version)"' | sort > plugins.txt
 ```
 
+## Without --plugins or --steps
+
+Without either, jenkins-lint checks the parameters of the steps it knows
+against the latest version of every plugin in the catalog, and warns. It
+catches a misspelled or made-up parameter, such as `junit testResultz:` or
+`archiveArtifacts allowEmpty: true`, and one that a newer version of the
+plugin no longer takes, such as `recordIssues referenceJobName:`:
+
+```console
+$ jenkins-lint Jenkinsfile
+warning[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "testResults"? (latest junit plugin)
+ --> Jenkinsfile:7:23
+  |
+7 |                 junit testResultz: 'build/test-results/*.xml'
+  |                       ^
+
+1 warning.
+```
+
+Since your plugins are not known, it leaves out what it cannot be sure of:
+
+- step names, as a step can come from a plugin or library it does not know
+- required parameters left out, and a single unnamed value
+- the steps of deprecated plugins, which [deprecated-plugin](rules/deprecated-plugin.md) reports
+- in a shared library, or a file that loads one, a call that the step
+  takes none of the parameters of: it is likely the library's own step of
+  the same name
+
+A step of another plugin or library with the same name can still be
+reported. Turn it off on its line, or with `--ignore invalid-step-parameter`.
+
 ## Export the steps file
 
 An administrator runs [export-steps.groovy](export-steps.groovy) once in
