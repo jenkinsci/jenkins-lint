@@ -7,8 +7,14 @@ use std::path::{Component, Path, PathBuf};
 /// Copies and notes named after a Jenkinsfile. They can hold a whole
 /// pipeline, so the content check would pick them.
 const NOT_PIPELINE_SUFFIXES: [&str; 10] = [".adoc", ".bak", ".md", ".old", ".orig", ".rej", ".rst", ".swp", ".tmp", ".txt"];
-/// Shared library directories: every `*.groovy` under them is checked.
-const LIBRARY_DIRS: [&str; 2] = ["src", "vars"];
+/// Maven and Gradle source sets, as in src/main/resources: not a library's src/.
+const SOURCE_SETS: [&str; 3] = ["main", "test", "it"];
+/// Files of other languages named after a Jenkinsfile, like jenkinsfile_tool.py.
+const OTHER_LANGUAGES: [&str; 17] = [
+    "bat", "cmd", "gradle", "java", "js", "json", "kt", "kts", "ps1", "py", "rb", "sh", "toml", "ts", "xml", "yaml", "yml",
+];
+/// Statements that only declare something, like a helper method.
+const DECLARATIONS: [&str; 5] = ["class", "def", "enum", "interface", "trait"];
 /// Directories of tools. Other hidden directories, like .jenkins, are searched.
 const TOOL_DIRS: [&str; 18] = [
     ".cache",
@@ -113,10 +119,9 @@ fn code_only(src: &[char]) -> Vec<char> {
     out
 }
 
-/// Whether the text has a top-level `pipeline {`, `node {` or `node(`.
-/// Comments and strings are ignored, and so is anything inside a block, such
-/// as a helper method that runs a `node`.
-pub fn looks_like_pipeline(text: &str) -> bool {
+/// The code at the top level of `text`: comments, strings and what is
+/// inside brackets are left out, but the brackets stay.
+fn top_level(text: &str) -> Vec<char> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let chars: Vec<char> = text.chars().collect();
     let mut top = Vec::new();
@@ -139,33 +144,59 @@ pub fn looks_like_pipeline(text: &str) -> bool {
             _ => {}
         }
     }
+    top
+}
+
+/// For each statement at the top level: its first word, and the character
+/// after it and any spaces.
+fn statements(top: &[char]) -> impl Iterator<Item = (String, Option<char>)> + '_ {
     let starts = (0..top.len()).filter(|&i| i == 0 || top[i - 1] == '\n' || top[i - 1] == ';');
-    for i in starts {
+    starts.map(|i| {
         let mut j = i;
         while j < top.len() && top[j].is_whitespace() {
             j += 1;
         }
-        let word = |w: &str| w.chars().enumerate().all(|(k, c)| top.get(j + k) == Some(&c));
-        let after = |len: usize, ends: &[char]| {
-            let mut k = j + len;
-            while k < top.len() && top[k].is_whitespace() {
-                k += 1;
-            }
-            top.get(k).is_some_and(|c| ends.contains(c))
-        };
-        if (word("pipeline") && after(8, &['{'])) || (word("node") && after(4, &['(', '{'])) {
-            return true;
+        let mut word = String::new();
+        while j < top.len() && (top[j].is_alphanumeric() || top[j] == '_') {
+            word.push(top[j]);
+            j += 1;
         }
-    }
-    false
+        while j < top.len() && top[j].is_whitespace() {
+            j += 1;
+        }
+        (word, top.get(j).copied())
+    })
+}
+
+/// Whether the text has a top-level `pipeline {`, `node {` or `node(`.
+/// Comments and strings are ignored, and so is anything inside a block, such
+/// as a helper method that runs a `node`.
+pub fn looks_like_pipeline(text: &str) -> bool {
+    statements(&top_level(text)).any(|(word, next)| match word.as_str() {
+        "pipeline" => next == Some('{'),
+        "node" => matches!(next, Some('(' | '{')),
+        _ => false,
+    })
+}
+
+/// Whether the text runs code at its top level, as in `buildPlugin()`,
+/// `timeout(5) { ... }` or `if (...) { ... }`: a Jenkinsfile that only calls
+/// a shared library has no `pipeline` or `node`.
+fn runs_code(text: &str) -> bool {
+    statements(&top_level(text)).any(|(word, next)| {
+        word.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && !DECLARATIONS.contains(&word.as_str())
+            && matches!(next, Some('(' | '{'))
+    })
 }
 
 fn read_lossy(path: &Path) -> Option<String> {
     std::fs::read(path).ok().map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
-/// Whether `dir` is under a vars/ or src/ directory. Only directories below
-/// the Git root, or below here outside Git, count: not `~/src` or Docker's `/src`.
+/// Whether `dir` is under a shared library's vars/ or src/ directory. Only
+/// directories below the Git root, or below here outside Git, count: not
+/// `~/src` or Docker's `/src`, nor Maven's src/main.
 pub fn is_library_dir(dir: &Path) -> bool {
     let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
     let Ok(full) = dunce::canonicalize(dir) else { return false };
@@ -180,8 +211,12 @@ pub fn is_library_dir(dir: &Path) -> bool {
     let Some(rel) = root.as_deref().and_then(|r| full.strip_prefix(r).ok()) else {
         return false;
     };
-    rel.components()
-        .any(|c| c.as_os_str().to_str().is_some_and(|s| LIBRARY_DIRS.contains(&s)))
+    let names: Vec<&str> = rel.components().filter_map(|c| c.as_os_str().to_str()).collect();
+    names.iter().enumerate().any(|(i, name)| match *name {
+        "vars" => true,
+        "src" => !names.get(i + 1).is_some_and(|next| SOURCE_SETS.contains(next)),
+        _ => false,
+    })
 }
 
 /// A plugins.txt, which is checked for the plugins it names: one named
@@ -192,7 +227,7 @@ pub fn is_plugins_file(path: &Path) -> bool {
 
 /// Whether a directory search picks this file: the name finds candidates,
 /// and the content confirms those that could be something else.
-fn is_pipeline_file(path: &Path, in_library: bool) -> bool {
+fn is_pipeline_file(path: &Path, in_library: bool, in_jenkinsfile_d: bool) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
     // Other tools name their lists plugins.txt too.
     if name == "plugins.txt" {
@@ -207,8 +242,15 @@ fn is_pipeline_file(path: &Path, in_library: bool) -> bool {
     if in_library && name.ends_with(".groovy") {
         return true;
     }
-    if name.starts_with("jenkinsfile") || name.ends_with(".groovy") {
+    if name.ends_with(".groovy") {
         return read_lossy(path).is_some_and(|t| looks_like_pipeline(&t));
+    }
+    let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+    // Jenkinsfile_k8s, or Jenkinsfile.d/release, may only call a library step.
+    if name.starts_with("jenkinsfile") && !extension.as_ref().is_some_and(|e| OTHER_LANGUAGES.contains(&e.as_str()))
+        || in_jenkinsfile_d && extension.is_none()
+    {
+        return read_lossy(path).is_some_and(|t| looks_like_pipeline(&t) || runs_code(&t));
     }
     false
 }
@@ -263,9 +305,12 @@ pub fn find_files(dir: &Path) -> Vec<PathBuf> {
         }
         let is_output = files.iter().any(|f| BUILD_FILES.contains(&f.as_str()));
         let in_library = is_library_dir(&current);
+        let in_jenkinsfile_d = current
+            .components()
+            .any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case("jenkinsfile.d"));
         for name in files {
             let path = normalize(&current.join(&name));
-            if is_pipeline_file(&path, in_library) {
+            if is_pipeline_file(&path, in_library, in_jenkinsfile_d) {
                 found.push(path);
             }
         }
@@ -446,6 +491,30 @@ mod tests {
     const INVALID: &str = "pipeline {\n  agent any\n}\n";
     const SCRIPTED: &str = "node {\n    sh 'make'\n}\n";
     const HELPER: &str = "def greet(name) {\n    echo name\n}\n";
+    const LIBRARY_CALL: &str = "@Library('lib') _\nbuildDockerAndPublishImage('app', [\n  platforms: ['linux/amd64'],\n])\n";
+
+    #[test]
+    fn top_level_code() {
+        for text in [
+            LIBRARY_CALL,
+            "buildPlugin()\n",
+            "if (env.X) {\n}\nproperties([])\n",
+            "final x = 1\ntimeout(5) {\n}\n",
+        ] {
+            assert!(runs_code(text), "{text:?}");
+        }
+        for text in [
+            HELPER,
+            "",
+            "class A {\n}\n",
+            "// buildPlugin()\n",
+            "def a = 'buildPlugin()'\n",
+            "#!/bin/sh\nif [ -n \"$X\" ]; then\n  exec java -jar a.jar\nfi\n",
+            "Remember to bump the image (see #12).\n",
+        ] {
+            assert!(!runs_code(text), "{text:?}");
+        }
+    }
 
     #[test]
     fn pipelines() {
@@ -525,6 +594,15 @@ mod tests {
             ("Jenkinsfile.dockerfile", "FROM alpine\n", false),
             ("scripts/helper.groovy", HELPER, false),
             ("Jenkinsfile-notes", HELPER, false),
+            ("Jenkinsfile_k8s", LIBRARY_CALL, true),
+            ("Jenkinsfile.infra.ci", "timeout(10) {\n    stage('a') {\n    }\n}\n", true),
+            ("Jenkinsfile_notes", "Remember to bump the image (see #12).\n", false),
+            ("jenkinsfile_tool.py", "import sys\nmain()\n", false),
+            ("Jenkinsfile.d/core/release", VALID, true),
+            ("Jenkinsfile.d/weekly", LIBRARY_CALL, true),
+            ("Jenkinsfile.d/README", "Release pipelines (see the docs).\n", false),
+            ("Jenkinsfile.d/pod.yaml", LIBRARY_CALL, false),
+            ("ci/release", VALID, false),
             ("docker/plugins.txt", "git\n", true),
             ("requirements.txt", "git\n", false),
             ("docs/plugins.txt", "mkdocs-material>=9.0\n", false),
@@ -562,6 +640,22 @@ mod tests {
         write(&repo, &["Jenkinsfile"], VALID);
         write(&repo, &["scripts/other.groovy"], HELPER);
         assert_eq!(found(&repo), ["Jenkinsfile"]);
+        // Maven and Gradle source sets are not a library's src/.
+        write(
+            dir.path(),
+            &[
+                "core/src/main/resources/a/config.groovy",
+                "src/test/resources/b.groovy",
+                "src/it/c/verify.groovy",
+            ],
+            HELPER,
+        );
+        write(dir.path(), &["src/test/resources/pipeline.groovy"], VALID);
+        let maven: Vec<String> = found(dir.path())
+            .into_iter()
+            .filter(|f| f.contains("resources") || f.contains("/it/"))
+            .collect();
+        assert_eq!(maven, ["src/test/resources/pipeline.groovy"]);
     }
 
     #[test]
