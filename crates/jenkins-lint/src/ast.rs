@@ -134,6 +134,8 @@ pub enum Stmt {
     /// if/for/while/try/switch and friends, with their nested bodies.
     Control {
         kind: &'static str,
+        /// The condition of an `if`.
+        cond: Option<Expr>,
         bodies: Vec<Vec<Stmt>>,
         pos: Pos,
     },
@@ -141,6 +143,8 @@ pub enum Stmt {
     /// declarative checks never need to look inside.
     Other {
         kind: &'static str,
+        /// What `return`, `throw` or `assert` evaluates.
+        value: Option<Expr>,
         pos: Pos,
     },
 }
@@ -288,8 +292,17 @@ pub fn visit<'a>(stmts: &'a [Stmt], f: &mut impl FnMut(Node<'a>)) {
                 }
             }
             Stmt::MethodDef { body, .. } => visit(body, f),
-            Stmt::Control { bodies, .. } => bodies.iter().for_each(|b| visit(b, f)),
-            Stmt::Other { .. } => {}
+            Stmt::Control { cond, bodies, .. } => {
+                if let Some(c) = cond {
+                    visit_expr(c, f);
+                }
+                bodies.iter().for_each(|b| visit(b, f));
+            }
+            Stmt::Other { value, .. } => {
+                if let Some(v) = value {
+                    visit_expr(v, f);
+                }
+            }
         }
     }
 }
