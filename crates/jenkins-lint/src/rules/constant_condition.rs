@@ -42,7 +42,11 @@ enum Param {
 
 pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     let params = parameters(stmts);
-    let branch_name_set = assigns_branch_name(stmts);
+    let branch_name_set = assigns(stmts, "BRANCH_NAME");
+    let set = Set {
+        branch: branch_name_set,
+        tag: assigns(stmts, "TAG_NAME"),
+    };
     let compared = branch_names_compared(stmts);
     let mut findings = Vec::new();
     visit(stmts, &mut |node| {
@@ -54,7 +58,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                     if let (Some(name), Some((value, pos))) = (param_ref(a), literal(b)) {
                         compare_param(&params, name, value, pos, equal, &mut findings);
                     }
-                    if let (true, false, Some((value, pos))) = (is_branch_name(a), branch_name_set, literal(b)) {
+                    if let (true, false, Some((value, pos))) = (is_env(a, "BRANCH_NAME"), branch_name_set, literal(b)) {
                         // `BRANCH_NAME == 'main' || BRANCH_NAME == 'origin/main'` still works.
                         let fallback = |r: &str| compared.contains(&&value[r.len()..]);
                         if let Some(remote) = remote_prefix(value).filter(|r| !fallback(r)) {
@@ -83,7 +87,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                 }
                 let Some(section) = e.section() else { return };
                 if section.name == "when" {
-                    conditions(section.body.unwrap_or_default(), &params, &mut findings);
+                    conditions(section.body.unwrap_or_default(), &params, set, &[], &mut findings);
                 }
             }
             _ => {}
@@ -92,13 +96,36 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     findings
 }
 
-/// The conditions of a `when`, in `allOf`, `anyOf` and `not` too.
-fn conditions(body: &[Stmt], params: &HashMap<String, Param>, findings: &mut Vec<Finding>) {
+/// Whether the file sets `BRANCH_NAME` or `TAG_NAME` itself.
+#[derive(Clone, Copy)]
+struct Set {
+    branch: bool,
+    tag: bool,
+}
+
+/// The conditions of a `when`, in `allOf`, `anyOf` and `not` too. `siblings`
+/// are the other conditions of the `anyOf` they are in.
+fn conditions(body: &[Stmt], params: &HashMap<String, Param>, set: Set, siblings: &[Stmt], findings: &mut Vec<Finding>) {
     for s in body {
         let Some(c) = s.section() else { continue };
         match c.name {
-            "allOf" | "anyOf" | "not" => conditions(c.body.unwrap_or_default(), params, findings),
-            "branch" | "tag" => pattern(c.name, &c.args, findings),
+            "anyOf" => {
+                let inner = c.body.unwrap_or_default();
+                conditions(inner, params, set, inner, findings);
+            }
+            "allOf" | "not" => conditions(c.body.unwrap_or_default(), params, set, &[], findings),
+            "branch" if set.branch => {}
+            "tag" if set.tag => {}
+            "branch" | "tag" => {
+                // `anyOf { branch 'main'; branch 'origin/main' }` still works.
+                let also: Vec<&str> = siblings
+                    .iter()
+                    .filter_map(Stmt::section)
+                    .filter(|o| o.name == c.name)
+                    .filter_map(|o| pattern_arg(&o.args))
+                    .collect();
+                pattern(c.name, &c.args, &also, findings);
+            }
             // `equals expected: 'x', actual: params.X`
             "equals" => {
                 let named = |k: &str| {
@@ -120,15 +147,21 @@ fn conditions(body: &[Stmt], params: &HashMap<String, Param>, findings: &mut Vec
 
 /// `branch 'main'`, `branch pattern: 'release-*', comparator: 'GLOB'`, and
 /// the same for `tag`, which match `BRANCH_NAME` and `TAG_NAME`.
-fn pattern(kind: &str, args: &[&Arg], findings: &mut Vec<Finding>) {
+fn pattern(kind: &str, args: &[&Arg], also: &[&str], findings: &mut Vec<Finding>) {
     let mut pattern = None;
     let mut comparator = "GLOB";
     for a in args {
         match a {
             Arg::Pos(v) => pattern = literal(v),
             Arg::Named { key, value, .. } if key == "pattern" => pattern = literal(value),
+            // Jenkins reads it in any case, and an unknown name as GLOB.
             Arg::Named { key, value, .. } if key == "comparator" => match literal(value) {
-                Some((c, _)) => comparator = c,
+                Some((c, _)) => {
+                    comparator = ["REGEXP", "EQUALS"]
+                        .into_iter()
+                        .find(|k| c.eq_ignore_ascii_case(k))
+                        .unwrap_or("GLOB")
+                }
                 None => return,
             },
             _ => {}
@@ -138,12 +171,16 @@ fn pattern(kind: &str, args: &[&Arg], findings: &mut Vec<Finding>) {
     if comparator == "REGEXP" {
         return;
     }
+    let fallback = |prefix: &str| also.contains(&&value[prefix.len()..]);
     let var = if kind == "branch" { "BRANCH_NAME" } else { "TAG_NAME" };
     let prefix = if kind == "branch" {
         remote_prefix(value)
     } else {
         value.starts_with("refs/tags/").then_some("refs/tags/")
     };
+    if prefix.is_some_and(fallback) || (value.starts_with("*/") && fallback("*/")) {
+        return;
+    }
     if let Some(prefix) = prefix {
         findings.push(finding(
             Confidence::High,
@@ -192,6 +229,15 @@ fn looks_like_regex(p: &str) -> bool {
     let before = p[..i].chars().last();
     let other_star = p.replace(".*", "").contains('*');
     !other_star && before.is_none_or(|c| c == '/' || c.is_alphabetic())
+}
+
+/// The pattern of a `branch` or `tag` condition.
+fn pattern_arg<'a>(args: &[&'a Arg]) -> Option<&'a str> {
+    args.iter().find_map(|a| match a {
+        Arg::Pos(v) => literal(v).map(|(v, _)| v),
+        Arg::Named { key, value, .. } if key == "pattern" => literal(value).map(|(v, _)| v),
+        _ => None,
+    })
 }
 
 fn remote_prefix(value: &str) -> Option<&'static str> {
@@ -360,11 +406,11 @@ fn param_ref(e: &Expr) -> Option<&str> {
     }
 }
 
-/// `env.BRANCH_NAME` and `BRANCH_NAME`.
-fn is_branch_name(e: &Expr) -> bool {
+/// `env.NAME` and `NAME`, as in `env.BRANCH_NAME`.
+fn is_env(e: &Expr, var: &str) -> bool {
     match e {
-        Expr::Ident { name, .. } => name == "BRANCH_NAME",
-        Expr::Prop { obj, name, .. } => name == "BRANCH_NAME" && is_ident(obj, "env"),
+        Expr::Ident { name, .. } => name == var,
+        Expr::Prop { obj, name, .. } => name == var && is_ident(obj, "env"),
         _ => false,
     }
 }
@@ -376,7 +422,7 @@ fn branch_names_compared(stmts: &[Stmt]) -> Vec<&str> {
         if let Node::Expr(Expr::Binary { op, lhs, rhs, .. }) = node {
             if op == "==" || op == "!=" {
                 for (a, b) in [(lhs, rhs), (rhs, lhs)] {
-                    if let (true, Some((value, _))) = (is_branch_name(a), literal(b)) {
+                    if let (true, Some((value, _))) = (is_env(a, "BRANCH_NAME"), literal(b)) {
                         found.push(value);
                     }
                 }
@@ -386,12 +432,12 @@ fn branch_names_compared(stmts: &[Stmt]) -> Vec<&str> {
     found
 }
 
-/// The file sets BRANCH_NAME itself, as in `environment { BRANCH_NAME = ... }`.
-fn assigns_branch_name(stmts: &[Stmt]) -> bool {
+/// The file sets the variable itself, as in `environment { BRANCH_NAME = ... }`.
+fn assigns(stmts: &[Stmt], var: &str) -> bool {
     let mut found = false;
     visit(stmts, &mut |node| match node {
-        Node::Expr(Expr::Assign { target, .. }) if is_branch_name(target) => found = true,
-        Node::Stmt(Stmt::Decl { names, .. }) if names.iter().any(|n| n == "BRANCH_NAME") => found = true,
+        Node::Expr(Expr::Assign { target, .. }) if is_env(target, var) => found = true,
+        Node::Stmt(Stmt::Decl { names, .. }) if names.iter().any(|n| n == var) => found = true,
         _ => {}
     });
     found

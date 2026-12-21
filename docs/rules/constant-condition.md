@@ -92,10 +92,11 @@ For a choice, fix the value, or add it to the choices.
 
 ## What it does not report
 
-- **A file that sets `BRANCH_NAME` itself**, as in
+- **A file that sets `BRANCH_NAME` or `TAG_NAME` itself**, as in
   `environment { BRANCH_NAME = ... }`.
-- **`BRANCH_NAME == 'origin/main'` when the file also compares
-  `BRANCH_NAME` with `'main'`**: there it is a fallback that does no harm.
+- **A fallback that does no harm**: `BRANCH_NAME == 'origin/main'` when the
+  file also compares `BRANCH_NAME` with `'main'`, and
+  `anyOf { branch 'main'; branch 'origin/main' }`.
 - **Parameters it cannot see**: those declared in another file, or a choice
   whose choices Groovy computes.
 - **Values set by `parameterizedCron`**: they count as choices too, since a
@@ -104,7 +105,7 @@ For a choice, fix the value, or add it to the choices.
   `build job: '...', parameters: [string(name: 'ENV', value: 'qa')]`. They
   skip the choices, so a value that is not one of them can still arrive.
   It cannot see those, so choice findings have medium confidence.
-- **`branch` with `comparator: 'REGEXP'`**, and globs such as `v1.*` or
+- **`branch` with `comparator: 'REGEXP'`**, in any case, and globs such as `v1.*` or
   `release-*`.
 - **A matrix `exclude` that matches no axis value.** It is rare enough in
   public pipelines that it is not checked.
@@ -122,8 +123,8 @@ when { expression { params.ACTION == 'destroy' } }
 ## How precise it is
 
 On 17,355 public Jenkinsfiles and shared library files from GitHub, it
-reports 53 findings in 30 files with the pedantic persona. All of them were
-checked by hand. The 24 branch and boolean findings, in 14 files, were all
+reports 46 findings in 28 files with the pedantic persona. All of them were
+checked by hand. The 17 branch and boolean findings, in 12 files, were all
 real: the stage or the `if` never ran. Of the 29 choice findings, in 17
 files, most were real typos or code copied from another pipeline with other
 choices. In 2 files, the value looked deliberate: a stage turned off by

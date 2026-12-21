@@ -14,6 +14,12 @@ none
 [tn04_ignore_comment]
 none
 
+[tn05_any_of_fallback]
+none
+
+[tn06_sets_branch_name]
+none
+
 [tp01_boolean_param]
 9:50 medium high pedantic params.DEPLOY
 13:59 medium high pedantic params.SONAR
@@ -37,3 +43,8 @@ none
 [tp05_equals_condition]
 9:43 medium high pedantic params.SKIP_TESTS
 13:37 medium medium pedantic 'complete'
+
+[tp06_not_a_fallback]
+9:27 medium high pedantic branch
+16:28 medium high pedantic branch
+22:36 medium medium pedantic branch
