@@ -6,6 +6,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::OnceLock;
 
 use serde::Deserialize;
 
@@ -134,6 +135,9 @@ pub struct Catalog {
     /// False when some plugins are not in the bundled catalog: their steps
     /// are not known, so unknown steps are not reported.
     complete: bool,
+    /// The steps of every plugin, as no plugins or steps file was given:
+    /// a call that may be another step of the same name is let be.
+    every: bool,
 }
 
 /// The steps of the latest version of each plugin, made by
@@ -189,6 +193,30 @@ impl Catalog {
             ..file
         });
         (c, missing)
+    }
+
+    /// The steps of every plugin in the bundled catalog, but deprecated
+    /// ones: what is checked when no plugins or steps file is given.
+    pub fn every() -> &'static Catalog {
+        static EVERY: OnceLock<Catalog> = OnceLock::new();
+        EVERY.get_or_init(|| {
+            let text = miniz_oxide::inflate::decompress_to_vec(BUNDLED).expect("the bundled catalog");
+            let file = parse(std::str::from_utf8(&text).expect("the bundled catalog")).expect("the bundled catalog");
+            let mut c = Catalog {
+                bundled: true,
+                every: true,
+                ..Catalog::default()
+            };
+            c.add_file(File {
+                steps: file
+                    .steps
+                    .into_iter()
+                    .filter(|s| !s.plugin.as_deref().is_some_and(crate::rules::plugin_health::deprecated))
+                    .collect(),
+                ..file
+            });
+            c
+        })
     }
 
     /// Add the steps of one file's text.
@@ -402,7 +430,7 @@ pub fn check_call(
     let mut best: Option<(&Step, Vec<(Pos, String)>)> = None;
     for step in steps {
         let Some(params) = &step.params else { return };
-        let problems = arguments(name, params, args, pos, ctx);
+        let problems = arguments(name, params, args, pos, ctx, catalog.every);
         if problems.is_empty() {
             return;
         }
@@ -411,6 +439,12 @@ pub fn check_call(
         }
     }
     let Some((step, problems)) = best else { return };
+    // In a shared library, a call that the step takes none of the
+    // parameters of is likely the library's own step of the same name.
+    let named = args.iter().filter(|a| matches!(a, Arg::Named { .. })).count();
+    if catalog.every && scope.library && problems.len() >= named {
+        return;
+    }
     for (at, mut message) in problems {
         // The catalog has the latest version of each plugin: an older one
         // may differ, so this only warns.
@@ -433,8 +467,9 @@ pub fn check_call(
 /// whose arguments are only known at run time, such as a map in a
 /// variable, have nothing wrong. Value types are not checked yet. Scripted
 /// code is only checked for parameters the step does not take: Jenkins
-/// fills in the rest at run time.
-fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context) -> Vec<(Pos, String)> {
+/// fills in the rest at run time. `lenient`, when the plugins are not
+/// known: only parameter names are checked.
+fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context, lenient: bool) -> Vec<(Pos, String)> {
     let mut args: Vec<&Arg> = args.iter().collect();
     // The block of a block step.
     if let Some(Arg::Pos(Expr::Closure { .. })) = args.last() {
@@ -448,7 +483,7 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context)
         })
         .collect();
     let positional = args.len() - named.len();
-    if ctx == Context::Scripted && positional > 0 {
+    if (ctx == Context::Scripted || lenient) && positional > 0 {
         return Vec::new();
     }
     if positional > 1 || (positional == 1 && !named.is_empty()) {
@@ -487,8 +522,9 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context)
             continue;
         }
         // As Jenkins, which says `did you mean "null"` when there are none.
-        // Scripted code is ours to word: only a close name is suggested.
-        let near = nearest_param(key, params).filter(|(d, _)| ctx == Context::Declarative || *d <= 2);
+        // Scripted code and unknown plugins are ours to word: only a close
+        // name is suggested.
+        let near = nearest_param(key, params).filter(|(d, _)| (ctx == Context::Declarative && !lenient) || *d <= 2);
         let message = match near {
             Some((_, near)) => format!("Invalid parameter \"{key}\", did you mean \"{near}\"?"),
             None if params.is_empty() => format!("Invalid parameter \"{key}\": \"{name}\" takes no parameters"),
@@ -497,7 +533,7 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context)
         problems.push((*at, message));
     }
     // Jenkins reports missing parameters only when the others are right.
-    if !problems.is_empty() || ctx == Context::Scripted {
+    if !problems.is_empty() || ctx == Context::Scripted || lenient {
         return problems;
     }
     for p in params.iter().filter(|p| p.required) {
@@ -638,5 +674,40 @@ mod tests {
         // Steps whose arguments are free-form have no parameters.
         let (c, _) = Catalog::bundled(&["workflow-cps".into()]);
         assert!(c.get("parallel").unwrap()[0].params.is_none());
+    }
+
+    #[test]
+    fn every_plugin() {
+        let warnings = |src: &str, library: bool| -> Vec<String> {
+            crate::check::lint_with(src, Some(Catalog::every()), library)
+                .diagnostics
+                .into_iter()
+                .map(|d| format!("{}:{}: {}: {}", d.pos.line, d.pos.col, d.severity, d.message))
+                .collect()
+        };
+        let pipeline = |steps: &str| format!("pipeline {{\n  agent any\n  stages {{ stage('a') {{ steps {{\n{steps}\n  }} }} }}\n}}\n");
+        // Parameters only warn, and only a close name is suggested.
+        let src = pipeline("    junit testResultz: 'x'\n    sh script: 'make', failOnError: true");
+        assert_eq!(
+            warnings(&src, false),
+            [
+                "4:11: warning: Invalid parameter \"testResultz\", did you mean \"testResults\"? (latest junit plugin)",
+                "5:24: warning: Invalid parameter \"failOnError\" (latest workflow-durable-task-step plugin)",
+            ]
+        );
+        // Not checked: step names, required parameters and positional ones.
+        let src = pipeline("    archiveArtifact 'a'\n    junit allowEmptyResults: true\n    slackSend 'hi'");
+        assert_eq!(warnings(&src, false), Vec::<String>::new());
+        // In a library, a call that the step takes none of the parameters
+        // of is the library's own step; one with a known parameter is not.
+        let src = "def call() {\n  junit pattern: 'x'\n  archiveArtifacts artifacts: 'a', allowEmpty: true\n}\n";
+        let found = warnings(src, true);
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("3:36: warning: Invalid parameter \"allowEmpty\""), "{found:?}");
+        assert_eq!(warnings(src, false).len(), 2);
+        // The steps of deprecated plugins are left to deprecated-plugin.
+        let (c, _) = Catalog::bundled(&["openshift-pipeline".into()]);
+        assert!(c.get("openshiftTag").is_some() && Catalog::every().get("openshiftTag").is_none());
+        assert!(Catalog::every().get("sh").is_some());
     }
 }

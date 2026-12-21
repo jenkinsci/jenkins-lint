@@ -48,8 +48,9 @@ It checks Groovy syntax and the Declarative structure: required and allowed
 sections, stages, `agent`, `environment`, `options`, `triggers`, `parameters`,
 `when`, `post`, `matrix` and so on. On the test files of Jenkins's own
 validator it passes all 287 valid files and catches all 90 invalid ones that
-do not depend on plugins. Step names and parameters depend on your plugins:
-[`--plugins` or `--steps`](steps.md) check them offline. Tool installations
+do not depend on plugins. The parameters of known steps are checked against
+the latest version of each plugin; [`--plugins` or `--steps`](steps.md) check
+step names and parameters against yours, still offline. Tool installations
 are not checked, and agent types it does not know only warn: add `--remote`
 for those.
 

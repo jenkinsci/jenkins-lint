@@ -21,7 +21,7 @@ any other Groovy file without a `pipeline { … }` block are checked too:
 | Groovy syntax | error | error |
 | Declarative structure | — | error |
 | [Security rules](rules/README.md) | ✓ | ✓ |
-| Step parameters, with [`--steps`](steps.md) | warning | error |
+| [Step parameters](steps.md) | warning | warning, or error with `--steps` |
 | [Declarative directives](errors.md#declarative-in-scripted), such as `environment { }` | warning | — |
 | [Steps in `@NonCPS` methods](errors.md#step-in-noncps) | warning | warning |
 | [`${env.X}` in single quotes](errors.md#single-quoted-placeholder) | warning | warning |

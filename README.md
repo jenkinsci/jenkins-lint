@@ -143,8 +143,10 @@ Options on the command line win over the file. See
 
 The offline check knows Groovy and Declarative Pipeline, and runs the
 security rules on [Scripted Pipelines](https://jenkinsci.github.io/jenkins-lint/how-it-works/#scripted-pipelines)
-too. Step names and parameters depend on your plugins: [`--plugins`](https://jenkinsci.github.io/jenkins-lint/steps/)
-checks them against the latest version of the plugins in your `plugins.txt`,
+too. Step names and parameters depend on your plugins. Offline, the
+parameters of known steps are checked against the latest version of every
+plugin, as warnings. [`--plugins`](https://jenkinsci.github.io/jenkins-lint/steps/)
+checks names and parameters against the latest version of the plugins in your `plugins.txt`,
 `--steps` against a file exported from your Jenkins, both offline, and
 `--remote` sends the files that pass to your Jenkins:
 
@@ -154,7 +156,8 @@ checks them against the latest version of the plugins in your `plugins.txt`,
 | Speed | milliseconds | milliseconds | milliseconds | a round trip per file |
 | Groovy syntax, Declarative structure | ✓ | ✓ | ✓ | ✓ |
 | Security rules | ✓ | ✓ | ✓ | ✓ |
-| Step names and parameters | | ✓ warnings | ✓ | ✓ |
+| Step parameters | ✓ warnings | ✓ warnings | ✓ | ✓ |
+| Step names | | ✓ warnings | ✓ | ✓ |
 | Plugin agent types and tools | | | | ✓ |
 
 ## FAQ

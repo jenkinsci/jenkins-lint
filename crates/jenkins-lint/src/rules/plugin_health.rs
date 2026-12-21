@@ -84,6 +84,11 @@ fn catalog() -> &'static Catalog {
     })
 }
 
+/// The plugin is deprecated.
+pub fn deprecated(plugin: &str) -> bool {
+    catalog().plugins.get(plugin).is_some_and(|h| !h.deprecation.is_empty())
+}
+
 /// The findings for the plugin of each step a file calls, once per plugin
 /// and rule, at its first call.
 pub fn check(stmts: &[Stmt]) -> Vec<Finding> {

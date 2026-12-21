@@ -37,8 +37,9 @@ const STYLES: Styles = Styles::styled()
     .placeholder(AnsiColor::Cyan.on_default());
 
 /// Printed with --verbose when files are checked offline only.
-pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step names, step parameters and other plugin-dependent \
-     checks are skipped. Pass --plugins, --steps or --remote to also check them.";
+pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step parameters are checked against the latest version of each \
+     plugin, and step names and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to \
+     check them against your plugins.";
 
 #[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum Format {
@@ -710,7 +711,8 @@ fn check_plugins_file(text: String, filter: &Filter) -> Checked {
 
 /// The errors and warnings of a file, less the codes that are turned off.
 fn report(text: &str, path: &Path, filter: &Filter, steps: Option<&Catalog>) -> Report {
-    let mut r = lint_with(text, steps, in_library(path));
+    let steps = steps.unwrap_or_else(|| Catalog::every());
+    let mut r = lint_with(text, Some(steps), in_library(path));
     r.diagnostics.retain(|d| d.code.is_none_or(|c| !filter.ignore.contains(&c)));
     r
 }
