@@ -47,3 +47,8 @@ none
 [tp06_condition_and_return]
 2:12 medium high pedantic currentBuild.rawBuild
 6:9 medium high pedantic currentBuild.rawBuild
+
+[tp07_system_output]
+7:21 medium high pedantic System.out
+8:21 medium high pedantic java.lang.System.err
+10:25 medium high pedantic System.err

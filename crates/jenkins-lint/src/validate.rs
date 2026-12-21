@@ -50,6 +50,25 @@ const MATRIX_SECTIONS: &[&str] = &[
     "tools",
     "when",
 ];
+/// Options that Jenkins allows only for the whole pipeline: job properties,
+/// and the Declarative options that can't be used in a stage.
+const JOB_OPTIONS: &[&str] = &[
+    "buildDiscarder",
+    "copyArtifactPermission",
+    "disableConcurrentBuilds",
+    "disableRestartFromStage",
+    "disableResume",
+    "durabilityHint",
+    "githubProjectProperty",
+    "gitLabConnection",
+    "newContainerPerStage",
+    "overrideIndexTriggers",
+    "parallelsAlwaysFailFast",
+    "preserveStashes",
+    "quietPeriod",
+    "rateLimitBuilds",
+    "skipStagesAfterUnstable",
+];
 const POST_CONDITIONS: &[&str] = &[
     "always",
     "changed",
@@ -337,18 +356,23 @@ impl Validator<'_> {
             }
         }
         for s in &secs {
-            self.section(s, false);
+            self.section(s, false, false);
         }
     }
 
     /// Sections shared by the pipeline, stages and matrix.
-    fn section(&mut self, s: &Section, nested: bool) {
+    fn section(&mut self, s: &Section, nested: bool, in_stage: bool) {
         match s.name {
             "agent" => self.agent(s),
             "stages" => self.stages(s, nested),
             "post" => self.post(s),
             "environment" => self.environment(s),
-            "options" => self.directive_list(s, "options", "Options", "Expected an option", Some("option")),
+            "options" => {
+                self.directive_list(s, "options", "Options", "Expected an option", Some("option"));
+                if in_stage {
+                    self.stage_options(s);
+                }
+            }
             "triggers" => self.directive_list(s, "triggers", "Triggers", "Expected a trigger", Some("trigger")),
             "parameters" => self.directive_list(s, "parameters", "Build parameters", "Expected a build parameter definition", None),
             "tools" => self.tools(s),
@@ -588,7 +612,7 @@ impl Validator<'_> {
                 "matrix" => self.matrix(x),
                 "stages" => self.stages(x, in_nested),
                 "failFast" => {}
-                _ => self.section(x, in_nested),
+                _ => self.section(x, in_nested, true),
             }
         }
     }
@@ -1010,6 +1034,21 @@ impl Validator<'_> {
         }
     }
 
+    /// Options of the whole job, which a stage or matrix can't have.
+    fn stage_options(&mut self, s: &Section) {
+        for d in s.body.unwrap_or(&[]).iter().filter_map(|stmt| stmt.section()) {
+            if d.body.is_none() && JOB_OPTIONS.contains(&d.name) {
+                self.err(
+                    d.pos,
+                    format!(
+                        "Invalid option type \"{}\". It can only be used in the pipeline's options, not in a stage's",
+                        d.name
+                    ),
+                );
+            }
+        }
+    }
+
     fn tools(&mut self, s: &Section) {
         let Some(body) = s.body else {
             self.err(s.pos, "Expected a block for tools");
@@ -1192,7 +1231,7 @@ impl Validator<'_> {
                     Some(b) => self.stage_list(x.pos, b, true),
                     None => self.err(x.pos, "Expected a block for stages"),
                 },
-                _ => self.section(x, true),
+                _ => self.section(x, true, true),
             }
         }
     }

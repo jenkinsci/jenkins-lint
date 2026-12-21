@@ -42,7 +42,7 @@ and other ways to reach the Jenkins instance:
   `new FileWriter(...)`, `new FileInputStream(...)`,
   `new FileOutputStream(...)`, `File.createTempFile(...)`, `File.listRoots()`
 - the Jenkins process: `System.getenv()`, `System.getProperty()`,
-  `System.exit()`, `Runtime.getRuntime()`
+  `System.exit()`, `System.out`, `System.err`, `Runtime.getRuntime()`
 - commands run by Groovy: `'ls -l'.execute()`, `['git', 'status'].execute()`
 
 They are found in Scripted and Declarative Pipelines, in `@NonCPS`
@@ -79,6 +79,7 @@ Use the steps and objects that Pipeline gives:
 | `new File('x').write(text)` | `writeFile file: 'x', text: text` |
 | `new File('x').exists()` | `fileExists 'x'` |
 | `System.getenv('HOME')` | `env.HOME` |
+| `System.out.println('x')` | `echo 'x'` |
 | `'git rev-parse HEAD'.execute().text` | `sh(script: 'git rev-parse HEAD', returnStdout: true)` |
 | `currentBuild.rawBuild.getCauses()` | `currentBuild.getBuildCauses()` |
 | `currentBuild.rawBuild.result` | `currentBuild.result`, `currentBuild.currentResult` |
