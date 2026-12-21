@@ -262,6 +262,9 @@ mod tests {
             "public static final class A {}",
             "public interface I {}",
             "private enum E { X }",
+            "@interface A {}",
+            "public @interface A { boolean deprecated() default false }",
+            "@Retention(RetentionPolicy.RUNTIME)\n@Target([ElementType.METHOD])\n@interface API {\n  String value() default ''\n}",
         ] {
             assert_eq!(messages(src), Vec::<String>::new(), "{src}");
         }

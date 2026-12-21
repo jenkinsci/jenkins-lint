@@ -284,6 +284,11 @@ impl Parser {
     fn stmt_inner(&mut self) -> PResult<Stmt> {
         let t = self.peek().clone();
         let pos = t.pos;
+        // `@interface X { }` declares an annotation type.
+        if t.is_punct("@") && self.peek_at(1).is_ident("interface") {
+            self.next();
+            return self.type_decl(pos);
+        }
         if t.is_punct("@") {
             self.annotation()?;
             while self.eat(";") {}
@@ -503,11 +508,14 @@ impl Parser {
         }
     }
 
-    /// `public class X`, `abstract class X`, `final enum X`, ...
+    /// `public class X`, `abstract class X`, `public @interface X`, ...
     fn modifiers_then_type_decl(&self) -> bool {
         let mut k = 0;
         while matches!(&self.peek_at(k).kind, TokKind::Ident(w) if MODIFIERS.contains(&w.as_str())) {
             k += 1;
+        }
+        if self.peek_at(k).is_punct("@") {
+            return self.peek_at(k + 1).is_ident("interface");
         }
         matches!(&self.peek_at(k).kind, TokKind::Ident(w) if matches!(w.as_str(), "class" | "interface" | "enum" | "trait"))
     }
