@@ -62,14 +62,17 @@ jenkins-lint pipelines/ Jenkinsfile
 | File | Picked |
 |---|---|
 | `Jenkinsfile` and `*.jenkinsfile`, in any case | Always |
-| Other `Jenkinsfile*`, like `Jenkinsfile-prod` | If it contains a pipeline |
+| Other `Jenkinsfile*`, like `Jenkinsfile_k8s` | If it contains a pipeline or runs code |
+| Files without an extension under a `Jenkinsfile.d/` directory | If it contains a pipeline or runs code |
 | `*.groovy` | If it contains a pipeline |
-| `*.groovy` under any `vars/` or `src/` directory | Always |
+| `*.groovy` under any `vars/` or `src/` directory | Always, but not under Maven or Gradle's `src/main/`, `src/test/` or `src/it/` |
 | `plugins.txt` | If it is a list of plugins, which are checked against the [Plugin Health Score](rules/deprecated-plugin.md) |
 
 A file contains a pipeline when it has a `pipeline {`, `node {` or `node(` at
-its top level. Comments, strings and the bodies of methods do not count, so
-plain Groovy helpers are left out. So are notes and copies such as
+its top level. It runs code when a statement at its top level is a call or a
+block, like `buildPlugin()` or `timeout(5) { ... }`, and not only `def` or
+`class`. Comments, strings and the bodies of methods do not count, so plain
+Groovy helpers are left out. So are notes and copies such as
 `Jenkinsfile.md` and `Jenkinsfile.bak`.
 
 A pipeline with any other name, like `ci/deploy.pipeline`, is not found. Pass

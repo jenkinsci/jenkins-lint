@@ -71,7 +71,8 @@ See [Checking with your Jenkins](remote.md) for the server and credentials.
 ## What happens on commit
 
 The hook checks the files named `Jenkinsfile` or `Jenkinsfile*`, `*.jenkinsfile`
-and `*.groovy`, in any case, and leaves out notes and copies such as
+and `*.groovy`, in any case, and files without an extension under a
+`Jenkinsfile.d/` directory. It leaves out notes and copies such as
 `Jenkinsfile.md` and `Jenkinsfile.bak`.
 
 A valid file passes silently:
