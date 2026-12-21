@@ -457,6 +457,6 @@ mod tests {
         let invalid = "pipeline {\n    agent\n    stages { stage('A') { steps { echo 'x' } } }\n}\n";
         let report = lint(invalid);
         assert!(diagnostics_text("J", &report).starts_with("J:2:5: error: Not a valid section definition"));
-        assert!(sarif(&[checked("J", invalid)]).contains("\"ruleId\":\"invalid-pipeline\",\"ruleIndex\":10,\"level\":\"error\""));
+        assert!(sarif(&[checked("J", invalid)]).contains("\"ruleId\":\"invalid-pipeline\",\"ruleIndex\":11,\"level\":\"error\""));
     }
 }

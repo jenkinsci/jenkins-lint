@@ -1,5 +1,6 @@
-//! The security rules: ways a pipeline can be attacked or can leak secrets,
-//! and the plugins it needs that are deprecated or unhealthy.
+//! The rules: ways a pipeline can be attacked or can leak secrets, the
+//! plugins it needs that are deprecated or unhealthy, and conditions that
+//! never change.
 //!
 //! Each rule reports findings with a severity (how bad it is if real), a
 //! confidence (how likely it is real) and the persona that sees it:
@@ -8,6 +9,7 @@
 //! turned off with `// jenkins-lint: ignore[rule-id]` on its line or on
 //! the line above the statement it is in.
 
+mod constant_condition;
 mod controller_execution;
 pub mod fix;
 pub mod plugin_health;
@@ -104,6 +106,7 @@ pub static RULES: &[&Rule] = &[
     &plugin_health::VULNERABLE,
     &plugin_health::DEPRECATED,
     &plugin_health::UNHEALTHY,
+    &constant_condition::RULE,
 ];
 
 #[derive(Debug, Clone)]
@@ -203,6 +206,7 @@ pub fn find(src: &str, stmts: &[Stmt], comments: &[Comment], annotations: &[Anno
         .chain(unrestricted_input::check(stmts))
         .chain(sandbox_rejected::check(src, stmts))
         .chain(plugin_health::check(stmts))
+        .chain(constant_condition::check(stmts))
         .filter(|f| filter.shows(f) && !ignored(f))
         .collect();
     findings.sort_by_key(|f| (f.span.start, f.rule));

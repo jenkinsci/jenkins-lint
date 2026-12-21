@@ -1,0 +1,39 @@
+# What the audit finds in each case, with --persona auditor: one line per
+# finding, as line:column severity confidence persona first-word, or none.
+# tp cases are true positives, tn cases true negatives.
+
+[tn01_right_values]
+none
+
+[tn02_not_declared_here]
+none
+
+[tn03_branch_name_fallback]
+none
+
+[tn04_ignore_comment]
+none
+
+[tp01_boolean_param]
+9:50 medium high pedantic params.DEPLOY
+13:59 medium high pedantic params.SONAR
+19:46 medium high pedantic params.DEPLOY
+
+[tp02_choice_value]
+9:23 medium medium pedantic 'production'
+12:24 medium medium pedantic 'x86'
+
+[tp03_branch_name]
+5:52 medium high pedantic BRANCH_NAME
+11:40 medium high pedantic BRANCH_NAME
+
+[tp04_branch_pattern]
+5:27 medium high pedantic branch
+11:28 medium medium pedantic branch
+12:37 medium medium pedantic branch
+15:41 medium medium pedantic branch
+22:24 medium high pedantic tag
+
+[tp05_equals_condition]
+9:43 medium high pedantic params.SKIP_TESTS
+13:37 medium medium pedantic 'complete'
