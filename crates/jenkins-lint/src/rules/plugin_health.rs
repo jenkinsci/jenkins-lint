@@ -155,9 +155,9 @@ fn class_step<'a>(name: &str, args: &[&'a Arg]) -> Option<(String, &'a str)> {
 
 /// The findings for one plugin, with messages that start with `head`: the
 /// plugin, or "x comes from the p plugin, which". Plugins the bundled scores do not have are healthy,
-/// or not on plugins.jenkins.io. With the version a plugins.txt pins, its
-/// advisories are those of that version.
-fn plugin_findings(plugin: &str, head: &str, version: Option<&str>, span: Span) -> Vec<Finding> {
+/// or not on plugins.jenkins.io. With the version a plugins.txt pins, and where
+/// that ends, its advisories are those of that version.
+fn plugin_findings(plugin: &str, head: &str, version: Option<(&str, Pos)>, span: Span) -> Vec<Finding> {
     let health = catalog().plugins.get(plugin);
     let page = format!("https://plugins.jenkins.io/{plugin}/");
     let finding = |rule: &Rule, severity, persona, message: String, help: String| Finding {
@@ -173,9 +173,14 @@ fn plugin_findings(plugin: &str, head: &str, version: Option<&str>, span: Span) 
         help: Some(help),
     };
     let mut out = Vec::new();
-    if let Some(version) = version {
-        if let Some((message, help)) = pinned_advisories(plugin, version) {
-            out.push(finding(&VULNERABLE, Severity::High, Persona::Regular, message, help));
+    if let Some((version, end)) = version {
+        if let Some((message, help, fixed)) = pinned_advisories(plugin, version) {
+            let mut f = finding(&VULNERABLE, Severity::High, Persona::Regular, message, help);
+            // The baseline keeps this text: with the version only if another one helps.
+            if fixed {
+                f.span.end = end;
+            }
+            out.push(f);
         }
     } else if let Some((h, first)) = health.and_then(|h| Some((h, h.security.first()?))) {
         let ids: Vec<&str> = h.security.iter().map(|a| a.id.as_str()).collect();
@@ -228,8 +233,9 @@ fn plugin_findings(plugin: &str, head: &str, version: Option<&str>, span: Span) 
     out
 }
 
-/// The message and help for the advisories of a pinned version, if it has any.
-fn pinned_advisories(plugin: &str, version: &str) -> Option<(String, String)> {
+/// The message and help for the advisories of a pinned version, if it has any,
+/// and whether a later release fixes one.
+fn pinned_advisories(plugin: &str, version: &str) -> Option<(String, String, bool)> {
     let hit: Vec<&VersionAdvisory> = catalog()
         .advisories
         .get(plugin)?
@@ -257,7 +263,7 @@ fn pinned_advisories(plugin: &str, version: &str) -> Option<(String, String)> {
         }
         _ => format!("update {plugin} to its latest release: https://plugins.jenkins.io/{plugin}/releases/"),
     };
-    Some((message, help))
+    Some((message, help, !fixed.is_empty()))
 }
 
 /// The first ids of a list, and how many more there are.
@@ -368,14 +374,15 @@ pub fn check_plugins(text: &str) -> Result<Vec<Finding>, Diagnostic> {
         // The name, and the version it pins.
         let rest = &code[col - 1..];
         let after = |v: &str| rest[name.len()..].find(v).map(|i| name.len() + i + v.len());
-        let len = version.and_then(after).unwrap_or(name.len());
+        let end = |len: usize| Pos {
+            line,
+            col: col + rest[..len].chars().count(),
+        };
         let span = Span {
             start: Pos { line, col },
-            end: Pos {
-                line,
-                col: col + rest[..len].chars().count(),
-            },
+            end: end(name.len()),
         };
+        let version = version.map(|v| (v, end(after(v).unwrap_or(name.len()))));
         findings.extend(plugin_findings(name, name, version, span));
     }
     findings.retain(|f| {
@@ -515,7 +522,7 @@ mod tests {
                 .map(|f| (f.span.start.line, f.span.start.col, f.span.end.col, f.message))
                 .collect()
         };
-        let f = vulnerable("git:5.2.0\ngit:5.11.1\ngit:latest\ngit\ngit:incrementals;org.jenkins-ci.plugins;5.2.0-rc1\n");
+        let f = vulnerable("git:5.2.0\ngit:99999\ngit:latest\ngit\ngit:incrementals;org.jenkins-ci.plugins;5.2.0-rc1\n");
         assert_eq!(f.len(), 1, "{f:?}");
         assert_eq!((f[0].0, f[0].1, f[0].2), (1, 1, 10));
         assert!(
@@ -524,6 +531,9 @@ mod tests {
             "{}",
             f[0].3
         );
+        // No release fixes it: only the name, so that a baseline outlives an update.
+        let f = vulnerable("ghprb:1.42.2\n");
+        assert_eq!((f[0].1, f[0].2), (1, 6), "{f:?}");
         // SECURITY-1266 excludes 2.61.1 with (?!2[.]61[.].*).
         let ids = |text: &str| vulnerable(text).first().map(|f| f.3.clone()).unwrap_or_default();
         assert!(!ids("workflow-cps:2.61.1\n").contains("SECURITY-1266"));
