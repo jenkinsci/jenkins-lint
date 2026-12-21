@@ -288,7 +288,11 @@ impl Parser {
             self.annotation()?;
             while self.eat(";") {}
             if self.at_eof() || self.peek().is_punct("}") {
-                return Ok(Stmt::Other { kind: "annotation", pos });
+                return Ok(Stmt::Other {
+                    kind: "annotation",
+                    value: None,
+                    pos,
+                });
             }
             // An annotation belongs to a declaration or an import: a call
             // such as `pipeline { }` right after `@Library('lib')` does not
@@ -352,26 +356,40 @@ impl Parser {
         match word.as_str() {
             "import" | "package" => {
                 self.rest_of_line();
-                Ok(Stmt::Other { kind: "import", pos })
+                Ok(Stmt::Other {
+                    kind: "import",
+                    value: None,
+                    pos,
+                })
             }
             "class" | "interface" | "enum" | "trait" => self.type_decl(pos),
             "if" => {
                 self.next();
                 self.expect("(")?;
-                self.grouped(true, |p| p.expr())?;
+                let cond = self.grouped(true, |p| p.expr())?;
                 self.expect(")")?;
                 let mut bodies = vec![self.body()?];
                 if self.peek().is_ident("else") {
                     self.next();
                     bodies.push(self.body()?);
                 }
-                Ok(Stmt::Control { kind: "if", bodies, pos })
+                Ok(Stmt::Control {
+                    kind: "if",
+                    cond: Some(cond),
+                    bodies,
+                    pos,
+                })
             }
             "for" | "while" => {
                 self.next();
                 self.skip_balanced("(", ")")?;
                 let bodies = vec![self.body()?];
-                Ok(Stmt::Control { kind: "loop", bodies, pos })
+                Ok(Stmt::Control {
+                    kind: "loop",
+                    cond: None,
+                    bodies,
+                    pos,
+                })
             }
             "do" => Err(Diagnostic::error(pos, "Unexpected 'do': Groovy 2.4 has no do-while loop")),
             "try" => {
@@ -397,7 +415,12 @@ impl Parser {
                 if !handled {
                     return Err(self.unexpected("'catch' or 'finally'"));
                 }
-                Ok(Stmt::Control { kind: "try", bodies, pos })
+                Ok(Stmt::Control {
+                    kind: "try",
+                    cond: None,
+                    bodies,
+                    pos,
+                })
             }
             "switch" => {
                 self.next();
@@ -405,6 +428,7 @@ impl Parser {
                 self.skip_balanced("{", "}")?;
                 Ok(Stmt::Control {
                     kind: "switch",
+                    cond: None,
                     bodies: vec![],
                     pos,
                 })
@@ -415,6 +439,7 @@ impl Parser {
                 let bodies = vec![self.block()?];
                 Ok(Stmt::Control {
                     kind: "synchronized",
+                    cond: None,
                     bodies,
                     pos,
                 })
@@ -422,25 +447,38 @@ impl Parser {
             "return" | "throw" => {
                 self.next();
                 let n = self.peek();
+                let mut value = None;
                 if !(n.nl_before || n.is_punct(";") || n.is_punct("}") || matches!(n.kind, TokKind::Eof)) {
-                    self.expr()?;
+                    value = Some(self.expr()?);
                 }
-                Ok(Stmt::Other { kind: "return", pos })
+                Ok(Stmt::Other {
+                    kind: "return",
+                    value,
+                    pos,
+                })
             }
             "break" | "continue" => {
                 self.next();
                 if matches!(self.peek().kind, TokKind::Ident(_)) && !self.peek().nl_before {
                     self.next();
                 }
-                Ok(Stmt::Other { kind: "break", pos })
+                Ok(Stmt::Other {
+                    kind: "break",
+                    value: None,
+                    pos,
+                })
             }
             "assert" => {
                 self.next();
-                self.expr()?;
+                let value = Some(self.expr()?);
                 if self.eat(":") || self.eat(",") {
                     self.expr()?;
                 }
-                Ok(Stmt::Other { kind: "assert", pos })
+                Ok(Stmt::Other {
+                    kind: "assert",
+                    value,
+                    pos,
+                })
             }
             _ if MODIFIERS.contains(&word.as_str()) && self.modifiers_then_type_decl() => {
                 while !self.peek().is_ident("class")
@@ -522,7 +560,11 @@ impl Parser {
             self.next();
         }
         self.skip_balanced("{", "}")?;
-        Ok(Stmt::Other { kind: "class", pos })
+        Ok(Stmt::Other {
+            kind: "class",
+            value: None,
+            pos,
+        })
     }
 
     /// `String x = ...`, `List<String> xs`, `void call() {}`, and with a

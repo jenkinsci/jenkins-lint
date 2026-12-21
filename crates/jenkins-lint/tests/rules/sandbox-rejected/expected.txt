@@ -43,3 +43,7 @@ none
 
 [tp05_noncps]
 3:17 medium high pedantic Jenkins.instance
+
+[tp06_condition_and_return]
+2:12 medium high pedantic currentBuild.rawBuild
+6:9 medium high pedantic currentBuild.rawBuild

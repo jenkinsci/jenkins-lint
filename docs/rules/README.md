@@ -51,6 +51,7 @@ new rule, or to report a finding that is wrong, open an issue.
 | [vulnerable-plugin](vulnerable-plugin.md) | A step of a plugin with a security advisory that no release fixes | ❌ | 2.5.0 |
 | [deprecated-plugin](deprecated-plugin.md) | A step of a deprecated plugin | ❌ | 2.5.0 |
 | [unhealthy-plugin](unhealthy-plugin.md) | A step of a plugin up for adoption or with a low health score (pedantic) | ❌ | 2.5.0 |
+| [constant-condition](constant-condition.md) | A condition that never changes: `branch 'origin/main'`, a boolean parameter compared with `'true'` (pedantic) | ❌ | 2.6.0 |
 
 Fix: ✅ a safe fix, which `--fix` makes; ⚠ an unsafe fix, which
 `--fix --unsafe-fixes` makes and you review; ❌ no fix.
@@ -59,8 +60,11 @@ The first two follow a value through local variables, environment
 variables, `+` and string methods to the step that runs it, the way Groovy
 evaluates it.
 
-The last three read the [Plugin Health Score](https://plugins.jenkins.io/)
+The plugin rules read the [Plugin Health Score](https://plugins.jenkins.io/)
 of the plugin each step comes from, bundled with each release.
+
+The last one is not about security: it finds a `when` or an `if` that
+always gives the same answer, which is almost always a typo.
 
 ## Choosing what to see
 

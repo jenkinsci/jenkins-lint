@@ -63,6 +63,7 @@ nav:
           - vulnerable-plugin: rules/vulnerable-plugin.md
           - deprecated-plugin: rules/deprecated-plugin.md
           - unhealthy-plugin: rules/unhealthy-plugin.md
+          - constant-condition: rules/constant-condition.md
       - Errors and warnings: errors.md
       - Configuration: configuration.md
       - CLI: cli.md
