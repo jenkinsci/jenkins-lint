@@ -398,6 +398,20 @@ error: Environment variable values can only be joined together with ‘+’s.
 error: Environment variable values can only be joined together with ‘+’s.
 error: No variables specified for environment
 
+[e106_job_option_in_stage]
+# Differs: the option types Jenkins lists depend on its plugins.
+# Jenkins: Invalid option type "buildDiscarder". Valid option types: [catchError, checkoutToSubdirectory, retry, script, skipDefaultCheckout, timeout, timestamps, waitUntil, warnError, withChecks, withContext, withCredentials, withEnv, wrap, ws]
+# Jenkins: Invalid option type "skipStagesAfterUnstable". Valid option types: [catchError, checkoutToSubdirectory, retry, script, skipDefaultCheckout, timeout, timestamps, waitUntil, warnError, withChecks, withContext, withCredentials, withEnv, wrap, ws]
+# Jenkins: Invalid option type "disableConcurrentBuilds". Valid option types: [catchError, checkoutToSubdirectory, retry, script, skipDefaultCheckout, timeout, timestamps, waitUntil, warnError, withChecks, withContext, withCredentials, withEnv, wrap, ws]
+error: Invalid option type "buildDiscarder". It can only be used in the pipeline's options, not in a stage's
+error: Invalid option type "skipStagesAfterUnstable". It can only be used in the pipeline's options, not in a stage's
+error: Invalid option type "disableConcurrentBuilds". It can only be used in the pipeline's options, not in a stage's
+
+[e107_job_option_in_matrix]
+# Differs: the option types Jenkins lists depend on its plugins.
+# Jenkins: Invalid option type "quietPeriod". Valid option types: [catchError, checkoutToSubdirectory, retry, script, skipDefaultCheckout, timeout, timestamps, waitUntil, warnError, withChecks, withContext, withCredentials, withEnv, wrap, ws]
+error: Invalid option type "quietPeriod". It can only be used in the pipeline's options, not in a stage's
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]

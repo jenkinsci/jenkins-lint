@@ -220,6 +220,15 @@ def ask_jenkins(url, paths, cache, jobs):
     return answers
 
 
+# Offline, the list of valid types that Jenkins adds is not known.
+TYPE_ERROR = re.compile(r'^Invalid [\w ]+ type ".*?"\.')
+
+
+def same_error(ours, theirs):
+    m = TYPE_ERROR.match(ours)
+    return ours == theirs or bool(m and theirs.startswith(m.group(0)))
+
+
 def category(off, jenkins):
     """The category of one file, from both verdicts."""
     if off is None:
@@ -239,7 +248,7 @@ def category(off, jenkins):
             if all(NEEDS_PLUGINS.match(m) for m in messages)
             else "missed"
         )
-    if off[0] in messages:
+    if any(same_error(off[0], m) for m in messages):
         return "agree"
     ours = bool(OFFLINE_SYNTAX.match(off[0]))
     theirs = any(COMPILER.match(m) for m in messages)

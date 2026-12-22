@@ -43,6 +43,10 @@ const PROPERTY: Kind = Kind {
     reaches: "the system properties of the Jenkins process",
     instead: "Pass the value as a build parameter or an environment variable",
 };
+const OUTPUT: Kind = Kind {
+    reaches: "the output of the Jenkins process, not the build log",
+    instead: "Use echo or println, which write to the build log",
+};
 const PROCESS: Kind = Kind {
     reaches: "processes on the controller",
     instead: "Run commands with sh or bat, which run on the agent",
@@ -68,6 +72,7 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Finding> {
             Expr::Prop { obj, name, pos } => match name.as_str() {
                 "instance" if is_jenkins(obj) => Some((format!("{}.instance", obj.render()), start(obj), past(src, *pos, name), &JENKINS)),
                 "rawBuild" => Some((format!("{}.rawBuild", obj.render()), start(obj), past(src, *pos, name), &RAW_BUILD)),
+                "out" | "err" if is_system(obj) => Some((format!("{}.{name}", obj.render()), start(obj), past(src, *pos, name), &OUTPUT)),
                 _ => None,
             },
             Expr::Call { callee, .. } => match callee.as_ref() {
@@ -124,6 +129,10 @@ fn called(obj: &Expr, name: &str, other_file: bool) -> Option<&'static Kind> {
         "execute" if matches!(obj, Expr::Str { .. } | Expr::List { .. }) => Some(&PROCESS),
         _ => None,
     }
+}
+
+fn is_system(e: &Expr) -> bool {
+    matches!(e.render().as_str(), "System" | "java.lang.System")
 }
 
 /// `Jenkins`, `Hudson` and their full names.
