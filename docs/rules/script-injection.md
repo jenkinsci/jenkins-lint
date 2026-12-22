@@ -176,24 +176,24 @@ finding appears.
 ## Other personas
 
 - **pedantic:**
-  - **Email addresses** (`CHANGE_AUTHOR_EMAIL`, `gitlabUserEmail`, ...):
-    medium severity, medium confidence. An address can hold shell syntax,
-    though few systems let one through.
-  - **User names, fork names and repository URLs** (`CHANGE_AUTHOR`,
-    `CHANGE_FORK`, `ghprbPullAuthorLogin`, ...): low severity. Their format
-    leaves little room for shell syntax.
+    - **Email addresses** (`CHANGE_AUTHOR_EMAIL`, `gitlabUserEmail`, ...):
+      medium severity, medium confidence. An address can hold shell syntax,
+      though few systems let one through.
+    - **User names, fork names and repository URLs** (`CHANGE_AUTHOR`,
+      `CHANGE_FORK`, `ghprbPullAuthorLogin`, ...): low severity. Their format
+      leaves little room for shell syntax.
 - **auditor:** also
-  - **branch and tag names that only people who can push choose**
-    (`BRANCH_NAME`, `TAG_NAME`, `CHANGE_TARGET`, `GIT_BRANCH`, ...);
-  - **choice and boolean parameters**;
-  - **webhook variables** filtered with a `regexpFilter` like `[^A-Za-z0-9]`,
-    or for fields with a fixed format, such as `$.after`, when the webhook
-    token is not in the file;
-  - **Gerrit's Base64-encoded** `GERRIT_CHANGE_COMMIT_MESSAGE` and
-    `GERRIT_EVENT_COMMENT_TEXT`;
-  - **values read from the checked-out workspace** after `checkout scm` (or in
-    a declarative pipeline without `skipDefaultCheckout()`): `readFile(...)` and
-    `sh(..., returnStdout: true)` git metadata commands such as `git log`.
+    - **branch and tag names that only people who can push choose**
+      (`BRANCH_NAME`, `TAG_NAME`, `CHANGE_TARGET`, `GIT_BRANCH`, ...);
+    - **choice and boolean parameters**;
+    - **webhook variables** filtered with a `regexpFilter` like `[^A-Za-z0-9]`,
+      or for fields with a fixed format, such as `$.after`, when the webhook
+      token is not in the file;
+    - **Gerrit's Base64-encoded** `GERRIT_CHANGE_COMMIT_MESSAGE` and
+      `GERRIT_EVENT_COMMENT_TEXT`;
+    - **values read from the checked-out workspace** after `checkout scm` (or in
+      a declarative pipeline without `skipDefaultCheckout()`): `readFile(...)` and
+      `sh(..., returnStdout: true)` git metadata commands such as `git log`.
 
 A webhook variable is high severity and high confidence when the webhook's
 token is written in the file, and medium confidence when it is not: then

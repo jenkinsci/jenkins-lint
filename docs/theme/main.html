@@ -2,18 +2,16 @@
 
 {% block header %}
 {{ super() }}
-{%- if not (page and page.is_homepage) %}
+{%- if page and not page.is_homepage %}
 <nav class="jl-breadcrumbs" aria-label="Breadcrumb">
   <ol>
     <li><a href="{{ nav.homepage.url | url }}">{{ config.site_name }}</a></li>
-    {%- if page %}
     {%- for section in page.ancestors | reverse %}
     {%- if section.children[0].url != page.url %}
     <li><a href="{{ section.children[0].url | url }}">{{ section.title }}</a></li>
     {%- endif %}
     {%- endfor %}
     <li><span aria-current="page">{{ page.title }}</span></li>
-    {%- endif %}
   </ol>
 </nav>
 {%- endif %}

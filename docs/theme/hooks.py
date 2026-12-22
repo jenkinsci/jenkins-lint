@@ -60,6 +60,7 @@ CODE = re.compile(r"`([^`]+)`")
 SIDEBAR = re.compile(r'<aside class="sumi-sidebar.*?</aside>', re.DOTALL)
 NAV_LINK = re.compile(r"(<a\b[^>]*>)([^<]+)((?:<svg\b.*?</svg>)?</a>)", re.DOTALL)
 H1 = re.compile(r"(<h1 [^>]*>)")
+HOME_H1 = re.compile(r"(<h1 [^>]*>)jenkins-lint")
 TITLE = re.compile(r"<title>.*?</title>", re.DOTALL)
 
 
@@ -93,27 +94,32 @@ def meta(docs_dir: str, rule: str) -> tuple:
     return META_ROW.search(text).groups()
 
 
-def rule_table(docs_dir: str, prefix: str) -> str:
+def rule_table(docs_dir: str, prefix: str, short: bool = False) -> str:
     index = (Path(docs_dir) / "rules" / "README.md").read_text(encoding="utf-8")
     rows = []
     for rule, finds, fix, _ in INDEX_ROW.findall(index):
         severity, confidence, persona = meta(docs_dir, rule)
         worst = levels(severity)[0][0]
+        finds = finds.removesuffix(" (pedantic)")  # the Persona column says it
+        more = (
+            f'<td class="jl-optional">{words(confidence)}</td>'
+            f'<td class="jl-optional">{words(persona)}</td>'
+            f'<td class="jl-fix jl-fix-{FIXES[fix]}">{FIXES[fix] if fix != "❌" else "—"}</td>'
+        )
         rows.append(
             f'<tr><td class="jl-status" title="{worst}">{symbol(STATUS[worst])}</td>'
             f'<td><a class="jl-job" href="{prefix}{rule}/">{rule}</a>'
             f'<span class="jl-job-note">{inline(finds)}</span></td>'
-            f"<td>{words(severity)}</td>"
-            f'<td class="jl-optional">{words(confidence)}</td>'
-            f'<td class="jl-optional">{words(persona)}</td>'
-            f'<td class="jl-fix jl-fix-{FIXES[fix]}">{FIXES[fix] if fix != "❌" else "—"}</td></tr>'
+            f"<td>{words(severity)}</td>{'' if short else more}</tr>"
         )
+    more = (
+        '<th class="jl-optional">Confidence</th><th class="jl-optional">Persona</th>'
+        "<th>Fix</th>"
+    )
     return (
         '<div class="sumi-table"><table class="jl-jobs"><thead><tr>'
         '<th aria-label="Status"></th><th>Rule</th><th>Severity</th>'
-        '<th class="jl-optional">Confidence</th><th class="jl-optional">Persona</th>'
-        "<th>Fix</th>"
-        f"</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
+        f"{'' if short else more}</tr></thead><tbody>{''.join(rows)}</tbody></table></div>"
     )
 
 
@@ -145,6 +151,9 @@ ARROW = re.compile(r"^(\s*)(-->)( .*)$")
 GUTTER = re.compile(r"^(\s*\d*\s*\|)(.*)$")
 MARK = re.compile(r"^(\s*)(\^+|-+)(.*)$")
 HELP = re.compile(r"^(\s*)(= )(help)(: .*)$")
+SUMMARY = re.compile(
+    r"^(ℹ |No fixes available|\[\*\] \d|\d+ (error|warning|finding)s?\b)"
+)
 HOOK = re.compile(r"^(jenkins-lint\.+)(Passed|Failed)$")
 COLOR = {
     "error": "r",
@@ -176,6 +185,8 @@ def colorize(text):
         elif m := CONCISE.match(line):
             out = e(m[1] or "") + e(m[2]) + span("b " + COLOR[m[3]], m[3]) + e(m[4])
             out = f'<span class="jl-msg">{out}</span>'
+        elif SUMMARY.match(line):
+            out = f'<span class="jl-msg">{e(line)}</span>'
         elif line.startswith("$ "):
             out = span("m", "$ ") + span("b", line[2:])
         elif m := ARROW.match(line):
@@ -211,7 +222,7 @@ def is_output(text):
         DIAG.match(line)
         or CONCISE.match(line)
         or HOOK.match(line)
-        or line.startswith("$ jenkins-lint")
+        or line.startswith(("ℹ ", "$ jenkins-lint"))
         for line in text.split("\n")
     )
 
@@ -262,7 +273,9 @@ def on_page_content(html, page, config, files):
     path = page.file.src_uri
     html = terminal(html, window=path == "index.md")
     if path == "index.md":
-        return html.replace("<!-- rules -->", rule_table(config.docs_dir, "rules/"))
+        html = HOME_H1.sub(r'\1jenkins-<span class="jl-squiggle">lint</span>', html)
+        rules = rule_table(config.docs_dir, "rules/", short=True)
+        return html.replace("<!-- rules -->", rules)
     if path == "rules/README.md":
         html = LEGEND.sub("", html, count=1)
         return TABLE.sub(lambda m: rule_table(config.docs_dir, ""), html, count=1)

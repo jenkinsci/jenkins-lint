@@ -53,11 +53,11 @@ It also finds the secret when it gets there another way:
 The secrets it knows:
 
 - **`withCredentials` bindings:**
-  - `string`, `usernameColonPassword` and `usernamePassword`;
-  - the passphrase of `sshUserPrivateKey`, the password of `certificate`, and
-    the secret key of `AmazonWebServicesCredentialsBinding`;
-  - any other binding's `...Variable` parameter;
-  - `GIT_PASSWORD` from `gitUsernamePassword`.
+    - `string`, `usernameColonPassword` and `usernamePassword`;
+    - the passphrase of `sshUserPrivateKey`, the password of `certificate`, and
+      the secret key of `AmazonWebServicesCredentialsBinding`;
+    - any other binding's `...Variable` parameter;
+    - `GIT_PASSWORD` from `gitUsernamePassword`.
 - **`environment` sections**, at the pipeline or stage level: `X_PSW` for
   `X = credentials('id')`.
 
@@ -135,14 +135,14 @@ The rules for what `--fix` rewrites are the same as for
 ## Other personas
 
 - **pedantic:**
-  - **User names and key IDs** (`usernameVariable`, `X_USR`, `accessKeyVariable`):
-    low severity, since they are rarely what an attacker wants.
-  - **`X` for `X = credentials('id')`:** high severity, but medium
-    confidence. For a user name and password, `X` holds `user:password`, but
-    for a secret file it holds a path.
-  - **Secrets interpolated into other steps**, such as `echo` or `writeFile`:
-    low severity. Jenkins warns about these too, but outside a script they
-    do less harm.
+    - **User names and key IDs** (`usernameVariable`, `X_USR`, `accessKeyVariable`):
+      low severity, since they are rarely what an attacker wants.
+    - **`X` for `X = credentials('id')`:** high severity, but medium
+      confidence. For a user name and password, `X` holds `user:password`, but
+      for a secret file it holds a path.
+    - **Secrets interpolated into other steps**, such as `echo` or `writeFile`:
+      low severity. Jenkins warns about these too, but outside a script they
+      do less harm.
 - **auditor:** the same as pedantic.
 
 ## When to ignore it
