@@ -44,14 +44,14 @@ new rule, or to report a finding that is wrong, open an issue.
 | [script-injection](script-injection.md) | A pull request title, branch name, webhook payload or build parameter interpolated by Groovy into a shell step | ⚠ | 1.7.0 |
 | [secret-interpolation](secret-interpolation.md) | A secret interpolated by Groovy into a shell step | ⚠ | 1.7.0 |
 | [controller-execution](controller-execution.md) | Steps that run on the Jenkins controller: `agent { label 'built-in' }`, `node('master')` | ❌ | 1.7.0 |
+| [vulnerable-plugin](vulnerable-plugin.md) | A step of a plugin with a security advisory that no release fixes, or a version in a plugins.txt with one | ❌ | 2.5.0 |
 | [unpinned-library](unpinned-library.md) | A shared library loaded from a branch: `@Library('lib@main') _` | ❌ | 1.7.0 |
 | [unpinned-image](unpinned-image.md) | A container image without a tag, with `latest`, or without a digest | ❌ | 1.7.0 |
 | [unrestricted-input](unrestricted-input.md) | An `input` without `submitter`, which any user may approve (pedantic) | ❌ | 1.7.0 |
 | [sandbox-rejected](sandbox-rejected.md) | A call that the Groovy sandbox rejects: `Jenkins.instance`, `currentBuild.rawBuild`, `new File(...)` (pedantic) | ❌ | 2.3.0 |
-| [vulnerable-plugin](vulnerable-plugin.md) | A step of a plugin with a security advisory that no release fixes, or a version in a plugins.txt with one | ❌ | 2.5.0 |
 | [deprecated-plugin](deprecated-plugin.md) | A step of a deprecated plugin | ❌ | 2.5.0 |
-| [unhealthy-plugin](unhealthy-plugin.md) | A step of a plugin up for adoption or with a low health score (pedantic) | ❌ | 2.5.0 |
 | [constant-condition](constant-condition.md) | A condition that never changes: `branch 'origin/main'`, a boolean parameter compared with `'true'` (pedantic) | ❌ | 2.6.0 |
+| [unhealthy-plugin](unhealthy-plugin.md) | A step of a plugin up for adoption or with a low health score (pedantic) | ❌ | 2.5.0 |
 
 Fix: ✅ a safe fix, which `--fix` makes; ⚠ an unsafe fix, which
 `--fix --unsafe-fixes` makes and you review; ❌ no fix.
@@ -63,7 +63,7 @@ evaluates it.
 The plugin rules read the [Plugin Health Score](https://plugins.jenkins.io/)
 of the plugin each step comes from, bundled with each release.
 
-The last one is not about security: it finds a `when` or an `if` that
+`constant-condition` is not about security: it finds a `when` or an `if` that
 always gives the same answer, which is almost always a typo.
 
 ## Choosing what to see

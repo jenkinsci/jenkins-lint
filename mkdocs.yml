@@ -56,14 +56,14 @@ nav:
           - script-injection: rules/script-injection.md
           - secret-interpolation: rules/secret-interpolation.md
           - controller-execution: rules/controller-execution.md
+          - vulnerable-plugin: rules/vulnerable-plugin.md
           - unpinned-library: rules/unpinned-library.md
           - unpinned-image: rules/unpinned-image.md
           - unrestricted-input: rules/unrestricted-input.md
           - sandbox-rejected: rules/sandbox-rejected.md
-          - vulnerable-plugin: rules/vulnerable-plugin.md
           - deprecated-plugin: rules/deprecated-plugin.md
-          - unhealthy-plugin: rules/unhealthy-plugin.md
           - constant-condition: rules/constant-condition.md
+          - unhealthy-plugin: rules/unhealthy-plugin.md
       - Errors and warnings: errors.md
       - Configuration: configuration.md
       - CLI: cli.md
