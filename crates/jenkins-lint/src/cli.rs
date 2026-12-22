@@ -781,7 +781,10 @@ fn fixed_note(baselines: &Baselines) -> Option<String> {
 pub fn run(o: Options) -> ExitCode {
     let (files, empty) = expand_paths(&o.paths);
     let report = !o.format.is_text();
-    if o.verbose {
+    if files.is_empty() {
+        let dirs: Vec<String> = empty.iter().map(|d| d.display().to_string()).collect();
+        eprintln!("warning: no files to check found in {}", dirs.join(", "));
+    } else if o.verbose {
         for dir in &empty {
             let line = format!("ℹ No files to check found in {}", dir.display());
             if report {
