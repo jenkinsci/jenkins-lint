@@ -24,9 +24,9 @@ Several rules go in one comment, separated by commas:
 `ignore[secret-interpolation, script-injection]`. Text after the `]` is free:
 say why, for the next reader.
 
-The same comment turns off the warnings and errors of
-[`--plugins` and `--steps`](steps.md), `unknown-step` and
-`invalid-step-parameter`, and the
+The same comment turns off the
+[`invalid-step-parameter`](errors.md#invalid-step-parameter) warnings and
+errors, and the [`unknown-step`](errors.md#unknown-step),
 [`declarative-in-scripted`](errors.md#declarative-in-scripted),
 [`step-in-noncps`](errors.md#step-in-noncps) and
 [`single-quoted-placeholder`](errors.md#single-quoted-placeholder) warnings:

@@ -1,9 +1,9 @@
 # Errors and warnings
 
 Besides the [security rules](rules/README.md), jenkins-lint reports what
-Jenkins itself would reject, step parameters that no version of a step
-takes any more, and with [`--plugins` or `--steps`](steps.md), steps and
-parameters your plugins do not have. Errors fail the run.
+Jenkins itself would reject, step parameters that the latest version of a
+plugin does not take, and with [`--plugins` or `--steps`](steps.md), steps
+and parameters your plugins do not have. Errors fail the run.
 Warnings are printed and do not.
 
 | Name | Level | Reported |

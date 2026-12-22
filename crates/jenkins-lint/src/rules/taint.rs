@@ -6,7 +6,7 @@
 //! them. Each time one reaches a step, it records a flow, and each rule
 //! decides which flows are findings.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::fix::Script;
 use super::script_injection::{self, Input};
@@ -183,7 +183,7 @@ enum Binding {
     /// or an environment variable (`true`) set from them.
     Holds(Vec<Use>, bool),
     /// A method's Map parameter given named arguments: what each key holds.
-    Map(HashMap<String, Vec<Use>>),
+    Map(BTreeMap<String, Vec<Use>>),
 }
 
 struct Walker<'a> {
@@ -455,7 +455,7 @@ impl<'a> Walker<'a> {
             return;
         }
         // Groovy passes named arguments as a Map, first.
-        let mut keys: HashMap<String, Vec<Use>> = HashMap::new();
+        let mut keys: BTreeMap<String, Vec<Use>> = BTreeMap::new();
         for a in args {
             if let Arg::Named { key, value, .. } = a {
                 keys.entry(key.clone()).or_default().extend(self.uses(value, true));
@@ -668,7 +668,7 @@ impl<'a> Walker<'a> {
     /// keeps what each key holds.
     fn binding(&self, e: &Expr) -> Binding {
         if let Expr::Map { entries, .. } = e {
-            let mut keys: HashMap<String, Vec<Use>> = HashMap::new();
+            let mut keys: BTreeMap<String, Vec<Use>> = BTreeMap::new();
             let literal = entries.iter().all(|(k, v)| match k {
                 Expr::Str { value, interp: false, .. } => {
                     keys.entry(value.clone()).or_default().extend(self.uses(v, true));

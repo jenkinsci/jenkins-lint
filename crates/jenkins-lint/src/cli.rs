@@ -1,7 +1,7 @@
 //! The jenkins-lint command: which files to check, the options, and the
 //! output.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -718,7 +718,7 @@ fn report(text: &str, path: &Path, filter: &Filter, steps: Option<&Catalog>) -> 
 }
 
 /// The baseline files of the settings, read once each.
-type Baselines = HashMap<PathBuf, Baseline>;
+type Baselines = BTreeMap<PathBuf, Baseline>;
 
 fn load_baselines(plan: &Plan, o: &Options) -> Result<Baselines, ExitCode> {
     let mut out = Baselines::new();
