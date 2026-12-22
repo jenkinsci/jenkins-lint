@@ -187,6 +187,20 @@ mod tests {
             .collect()
     }
 
+    /// The values of a Map are read in the same order on every run.
+    #[test]
+    fn same_findings_every_run() {
+        let entries: Vec<String> = (0..10).map(|i| format!("k{i}: params.P{i}")).collect();
+        let src = format!(
+            "def c = [{}]\ndef d = \"${{c}}\"\nnode {{ sh \"deploy ${{d}}\" }}\n",
+            entries.join(", ")
+        );
+        let found = || format!("{:?}", super::find(&src, &super::Filter::default()).unwrap());
+        let first = found();
+        assert!(first.contains("script-injection"), "{first}");
+        assert!((0..20).all(|_| found() == first), "{first}");
+    }
+
     #[test]
     fn valid_pipeline() {
         let src = include_str!("../tests/fixtures/valid.groovy");
