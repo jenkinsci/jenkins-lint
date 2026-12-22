@@ -361,11 +361,22 @@ fn include_and_skip() {
 #[test]
 fn nothing_to_check() {
     let dir = tempfile::tempdir().unwrap();
-    let r = run(dir.path(), &["."]);
-    assert_eq!((r.code, r.out.as_str()), (0, ""));
+    let warning = "warning: no files to check found in .\n";
+    for args in [&["."][..], &["-v", "."], &["--diff", "."], &["--write-baseline", "."]] {
+        let r = run(dir.path(), args);
+        assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "", warning), "{args:?}");
+    }
     let r = run(dir.path(), &["--output-format", "sarif", "."]);
-    assert_eq!(r.code, 0);
+    assert_eq!((r.code, r.err.as_str()), (0, warning));
     assert!(r.out.starts_with("{\"$schema\""));
+    // Said for each directory, but only when nothing at all was found.
+    write(dir.path(), "a/README.md", "");
+    write(dir.path(), "b/README.md", "");
+    let r = run(dir.path(), &["a", "b"]);
+    assert_eq!((r.code, r.err.as_str()), (0, "warning: no files to check found in a, b\n"));
+    write(dir.path(), "Jenkinsfile", VALID);
+    let r = run(dir.path(), &["a", "Jenkinsfile"]);
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
 }
 
 #[test]

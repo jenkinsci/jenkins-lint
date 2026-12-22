@@ -90,7 +90,8 @@ are not followed. Files are checked in sorted order, and a file found twice is
 checked once. [`--include` and `--skip`](#filtering-files) apply to the files
 found.
 
-A directory with no files to check is not an error. `--verbose` says so.
+A run that finds no files to check prints a warning and exits with `0`. When
+only some of the directories have none, `--verbose` names them.
 
 ## Exit codes
 
