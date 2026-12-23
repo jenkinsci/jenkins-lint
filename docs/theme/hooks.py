@@ -151,10 +151,8 @@ CONCISE = re.compile(
 ARROW = re.compile(r"^(\s*)(-->)( .*)$")
 GUTTER = re.compile(r"^(\s*\d*\s*\|)(.*)$")
 MARK = re.compile(r"^(\s*)(\^+|-+)(.*)$")
-HELP = re.compile(r"^(\s*)(= )(help)(: .*)$")
-SUMMARY = re.compile(
-    r"^(ℹ |No fixes available|\[\*\] \d|\d+ (error|warning|finding)s?\b)"
-)
+HELP = re.compile(r"^(\s*)(= )(help|docs)(: .*)$")
+SUMMARY = re.compile(r"^(No fixes available|\[\*\] \d|\d+ (error|warning|finding)s?\b)")
 HOOK = re.compile(r"^(jenkins-lint\.+)(Passed|Failed)$")
 COLOR = {
     "error": "r",
@@ -223,7 +221,7 @@ def is_output(text):
         DIAG.match(line)
         or CONCISE.match(line)
         or HOOK.match(line)
-        or line.startswith(("ℹ ", "$ jenkins-lint"))
+        or line.startswith("$ jenkins-lint")
         for line in text.split("\n")
     )
 

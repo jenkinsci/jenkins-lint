@@ -64,11 +64,13 @@ Documentation: https://jenkinsci.github.io/jenkins-lint/
 ## Output formats
 
 - `--output-format full` (default): each error and finding with the code it
-  is about, a link to the rule, and for a value that went through a variable,
-  the line where it was read. In color on a terminal; `NO_COLOR` turns color
-  off and `FORCE_COLOR` on. `text` is another name for it.
+  is about, and for a value that went through a variable, the line where it
+  was read. A `help` line says how to fix it when the message does not, and
+  the first finding of each rule has a link to its `docs`. In color on a
+  terminal; `NO_COLOR` turns color off and `FORCE_COLOR` on. `text` is another
+  name for it.
 - `--output-format concise`: one line per error and finding, and a link to
-  the rule, for tools that read lines.
+  the docs at the first of each rule, for tools that read lines.
 - `--output-format json`: the engine's report, one object per file. Each
   finding's `related` lists the places that explain it, such as where the
   value was read, and `hint`, when there is one, what to do about it.

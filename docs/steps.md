@@ -17,6 +17,8 @@ error[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "te
   |
 7 |                 junit testResultz: 'build/test-results/*.xml'
   |                       ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#invalid-step-parameter
 
 1 error.
 ```
@@ -31,6 +33,8 @@ warning[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "
   |
 7 |                 junit testResultz: 'build/test-results/*.xml'
   |                       ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#invalid-step-parameter
 
 1 warning.
 ```

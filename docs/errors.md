@@ -64,12 +64,16 @@ error[invalid-step-parameter]: Invalid parameter "testResultz", did you mean "te
   |
 7 |                 junit testResultz: 'build/test-results/*.xml'
   |                       ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#invalid-step-parameter
 
 warning[unknown-step]: Unknown step "recordCoverage": it is not in the steps file
  --> Jenkinsfile:8:17
   |
 8 |                 recordCoverage tools: []
   |                 ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#unknown-step
 
 1 error, 1 warning.
 ```
@@ -103,6 +107,8 @@ warning[declarative-in-scripted]: environment is a Declarative Pipeline directiv
   |
 3 |         environment {
   |         ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#declarative-in-scripted
 
 1 warning.
 ```
@@ -155,6 +161,8 @@ warning[step-in-noncps]: sh is a Pipeline step, but routeUrl() is @NonCPS, so Je
   |
 3 |     def url = sh(script: "oc get route ${route} -o jsonpath='{.spec.host}'", returnStdout: true)
   |               ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#step-in-noncps
 
 1 warning.
 ```
@@ -196,6 +204,8 @@ warning[single-quoted-placeholder]: Groovy does not fill in ${env.GIT_COMMIT} in
   |
 6 |                 sh 'kubectl set image deploy/app app=registry/app:${env.GIT_COMMIT}'
   |                    ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#single-quoted-placeholder
 
 1 warning.
 ```

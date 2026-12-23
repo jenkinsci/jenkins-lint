@@ -15,7 +15,7 @@ high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, 
 8 |                     sh "git fetch origin && git checkout ${branch}"
   |                                                          ^^^^^^^^^
   |
-  = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
 
 high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$PASS" ...', so that the shell reads it from the environment.
   --> Jenkinsfile:11:40
@@ -23,7 +23,7 @@ high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into th
 11 |                     sh "curl -u deploy:${PASS} https://example.com"
    |                                        ^^^^^^^
    |
-   = help: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
 
 2 findings (2 high)
 No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).

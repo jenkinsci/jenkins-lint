@@ -52,7 +52,7 @@ medium[unpinned-library]: shared is loaded from main, which looks like a branch:
 1 | @Library('shared@main') _
   |          ^^^^^^^^^^^^^
   |
-  = help: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-library/
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-library/
 
 1 finding (1 medium)
 $ jenkins-lint --ignore unpinned-library Jenkinsfile

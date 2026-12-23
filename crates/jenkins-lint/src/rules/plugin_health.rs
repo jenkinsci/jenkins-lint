@@ -260,13 +260,10 @@ fn pinned_advisories(plugin: &str, version: &str) -> Option<(String, String, boo
         (false, true) => format!("{head} security advisories that later releases fix ({all})"),
         (false, false) => format!("{head} security advisories ({all}), and no release fixes {} yet", some(&open)),
     };
-    let help = match fixed.as_slice() {
-        [] => format!("remove the plugin, or apply the advisory's workaround: {}", first.url),
-        [id] => {
-            let url = &hit.iter().find(|a| a.id == *id)?.url;
-            format!("update {plugin} to the release the advisory names: {url}")
-        }
-        _ => format!("update {plugin} to its latest release: https://plugins.jenkins.io/{plugin}/releases/"),
+    let help = if fixed.is_empty() {
+        format!("remove the plugin, or apply the advisory's workaround: {}", first.url)
+    } else {
+        format!("update {plugin} to its latest release: https://plugins.jenkins.io/{plugin}/releases/")
     };
     Some((message, help, !fixed.is_empty()))
 }
@@ -545,6 +542,19 @@ mod tests {
         assert!(ids("workflow-cps:2.60\n").contains("SECURITY-1266"));
         // Many advisories are cut short.
         assert!(ids("script-security:1.40\n").contains(" more)"));
+    }
+
+    #[test]
+    fn pinned_help() {
+        let help = |text: &str| check_plugins(text).unwrap()[0].help.clone().unwrap();
+        // Both one and several fixed advisories.
+        for v in ["5.2.0", "5.11.0"] {
+            assert_eq!(
+                help(&format!("git:{v}\n")),
+                "update git to its latest release: https://plugins.jenkins.io/git/releases/"
+            );
+        }
+        assert!(help("ghprb:1.42.2\n").starts_with("remove the plugin, or apply the advisory's workaround: https://"));
     }
 
     #[test]

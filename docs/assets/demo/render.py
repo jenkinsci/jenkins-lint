@@ -82,8 +82,8 @@ def spans(line):
     if line.lstrip().startswith("--> "):
         i = line.index("-->")
         return [(line[: i + 4], BLUE, True), (line[i + 4 :], FG, False)]
-    if re.match(r"^\s*= help: ", line):
-        i = line.index("= help: ") + 8
+    if re.match(r"^\s*= (help|docs): ", line):
+        i = line.index(": ") + 2
         return [(line[:i], BLUE, True), (line[i:], BLUE, False)]
     g = GUTTER.match(line)
     if g:
@@ -107,9 +107,11 @@ def spans(line):
         elif rule:
             msg = rule + ": " + msg
         return out + [(msg, FG, False)]
-    if line.startswith("  help: "):
-        return [("  help: ", DIM, False), (line[8:], BLUE, False)]
-    if line.startswith(("Found ", "No fixes")) or re.match(r"^\d+ findings? \(", line):
+    if line.startswith(("  help: ", "  docs: ")):
+        return [(line[:8], DIM, False), (line[8:], BLUE, False)]
+    if line.startswith(("Found ", "No fixes")) or re.match(
+        r"^\d+ (error|finding)s?\b", line
+    ):
         return [(line, FG, True)]
     if line.startswith(("--- ", "+++ ")):
         return [(line, FG, True)]
@@ -168,7 +170,7 @@ def frame(rows, cursor=False):
 
 PROMPT = [("~/demo", BLUE, True), (" $ ", DIM, False)]
 
-frames, durations, scene_ends = [], [], []
+frames, durations, samples = [], [], []
 
 
 def add(img, ms):
@@ -191,17 +193,19 @@ for comment, command in SCENES:
         more = wrap(spans(line))
         if first and len(rows) + len(more) > (H - TOP) // LINE:
             add(frame(rows), 1800)
+            samples.append(frames[-1])
             first = False
         rows += more
     rows.append(list(PROMPT))
     add(frame(rows, cursor=True), 4200)
-    scene_ends.append(frames[-1])
+    samples.append(frames[-1])
 
 shutil.rmtree(APP.parent, ignore_errors=True)
-sample = Image.new("RGB", (W, H * len(scene_ends)))
-for i, f in enumerate(scene_ends):
+# The palette comes from every screen it pauses on, or a color is lost.
+sample = Image.new("RGB", (W, H * len(samples)))
+for i, f in enumerate(samples):
     sample.paste(f, (0, H * i))
-palette = sample.quantize(colors=96, method=Image.Quantize.MEDIANCUT)
+palette = sample.quantize(colors=96, method=Image.Quantize.MAXCOVERAGE)
 quantized = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
 quantized[0].save(
     OUT,

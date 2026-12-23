@@ -12,7 +12,7 @@ const SCRIPTED: &str = "node {\n    sh 'make'\n}\n";
 const HELPER: &str = "def greet(name) {\n    echo name\n}\n";
 const LEAK: &str = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {\n    sh \"deploy --token ${TOKEN}\"\n}\n";
 const INJECTION: &str = "pipeline {\n  agent any\n  stages { stage('a') { steps {\n    sh \"echo ${env.CHANGE_TITLE}\"\n  } } }\n}\n";
-const NOTE: &str = "ℹ Checking offline: step parameters are checked against the latest version of each plugin, \
+const NOTE: &str = "note: checking offline: step parameters are checked against the latest version of each plugin, \
      and step names and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to check them \
      against your plugins.";
 
@@ -163,7 +163,7 @@ fn errors_and_findings_in_one_run() {
         );
         assert!(r
             .out
-            .contains("\n  = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/\n"));
+            .contains("\n  = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/\n"));
         assert!(r
             .out
             .ends_with("1 finding (1 high)\nNo fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).\n"));
@@ -181,10 +181,32 @@ fn errors_and_findings_in_one_run() {
         );
         assert!(r
             .out
-            .contains("\n  help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/\n"));
+            .contains("\n  docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/\n"));
         assert!(r
             .out
             .ends_with("1 finding (1 high)\nNo fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).\n"));
+    }
+}
+
+#[test]
+fn docs_show_once_per_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "a/Jenkinsfile", INJECTION);
+    write(dir.path(), "b/Jenkinsfile", INJECTION);
+    let noncps = "@NonCPS\ndef f() {\n  sh 'make'\n  sh 'test'\n}\n";
+    write(dir.path(), "c/Jenkinsfile", noncps);
+    for format in ["full", "concise"] {
+        let r = run(dir.path(), &["--output-format", format, "."]);
+        assert_eq!(
+            r.out.matches("docs: https://jenkinsci.github.io/jenkins-lint/").count(),
+            1,
+            "{}",
+            r.out
+        );
+        assert!(r.out.contains("2 findings (2 high)"), "{}", r.out);
+        assert_eq!(r.err.matches("step-in-noncps").count(), 3, "{}", r.err);
+        let link = "docs: https://jenkinsci.github.io/jenkins-lint/errors/#step-in-noncps\n";
+        assert_eq!(r.err.matches(link).count(), 1, "{}", r.err);
     }
 }
 
@@ -244,7 +266,7 @@ fn verbose() {
     assert_eq!(
         r.out,
         format!(
-            "ℹ No files to check found in empty\n{NOTE}\n✓ Jenkinsfile: Valid\n⊘ {}: Skipped (matches skip pattern)\nNo problems found in 1 file.\n",
+            "note: no files to check found in empty\n{NOTE}\n✓ Jenkinsfile: Valid\n⊘ {}: Skipped (matches skip pattern)\nNo problems found in 1 file.\n",
             Path::new("vars").join("step.groovy").display()
         )
     );
@@ -816,7 +838,7 @@ fn a_fixed_finding_gives_a_hint() {
     assert_eq!(
         r.out,
         "No new findings, 1 in the baseline\n\
-         ℹ 1 finding in the baseline no longer occurs: run with --prune-baseline to remove them\n"
+         note: 1 finding in the baseline no longer occurs: run with --prune-baseline to remove it\n"
     );
 }
 
@@ -1019,7 +1041,8 @@ fn steps_file() {
     assert_eq!(r.code, 1, "{}", r.err);
     assert_eq!(
         r.err,
-        "Jenkinsfile:4:24: error: invalid-step-parameter: Invalid parameter \"returnStdot\", did you mean \"returnStdout\"?\n"
+        "Jenkinsfile:4:24: error: invalid-step-parameter: Invalid parameter \"returnStdot\", did you mean \"returnStdout\"?\n\
+         \x20 docs: https://jenkinsci.github.io/jenkins-lint/errors/#invalid-step-parameter\n"
     );
     let r = run(
         dir.path(),
@@ -1033,7 +1056,8 @@ fn steps_file() {
     assert_eq!(r.code, 0, "{}", r.err);
     assert_eq!(
         r.err,
-        "Typo.jenkinsfile:4:5: warning: unknown-step: Unknown step \"shh\": it is not in the steps file. Did you mean \"sh\"?\n"
+        "Typo.jenkinsfile:4:5: warning: unknown-step: Unknown step \"shh\": it is not in the steps file. Did you mean \"sh\"?\n\
+         \x20 docs: https://jenkinsci.github.io/jenkins-lint/errors/#unknown-step\n"
     );
 
     // The summary counts both, also before the findings.
@@ -1069,7 +1093,8 @@ fn steps_file() {
         (r.code, r.err.as_str()),
         (
             0,
-            "Jenkinsfile:4:24: warning: invalid-step-parameter: Invalid parameter \"returnStdot\", did you mean \"returnStdout\"? (latest workflow-durable-task-step plugin)\n"
+            "Jenkinsfile:4:24: warning: invalid-step-parameter: Invalid parameter \"returnStdot\", did you mean \"returnStdout\"? (latest workflow-durable-task-step plugin)\n\
+             \x20 docs: https://jenkinsci.github.io/jenkins-lint/errors/#invalid-step-parameter\n"
         )
     );
 }
@@ -1108,7 +1133,9 @@ fn plugins_file() {
     assert_eq!(
         r.err,
         "Jenkinsfile:4:11: warning: invalid-step-parameter: Invalid parameter \"testResultz\", did you mean \"testResults\"? (latest junit plugin)\n\
+         \x20 docs: https://jenkinsci.github.io/jenkins-lint/errors/#invalid-step-parameter\n\
          Typo.jenkinsfile:4:5: warning: unknown-step: Unknown step \"shh\": no plugin in the plugins file has it. Did you mean \"sh\"?\n\
+         \x20 docs: https://jenkinsci.github.io/jenkins-lint/errors/#unknown-step\n\
          Values.jenkinsfile:3:9: warning: unknown-step: Unknown step \"copyArtifacts\": no plugin in the plugins file has it\n"
     );
     // Warnings are counted, apart from findings.
@@ -1120,7 +1147,7 @@ fn plugins_file() {
     assert_eq!(r.code, 0);
     assert_eq!(
         r.err,
-        "ℹ Not in the step catalog: our-private-plugin. Their steps are not known, so unknown steps are not reported.\n"
+        "note: not in the step catalog: our-private-plugin. Their steps are not known, so unknown steps are not reported.\n"
     );
 
     let r = run(dir.path(), &["--plugins", "plugins.txt", "--steps", "x.json", "Jenkinsfile"]);

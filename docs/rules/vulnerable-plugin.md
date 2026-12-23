@@ -63,8 +63,9 @@ plugins are no longer maintained, so a fix may never come.
 
 ## How to fix it
 
-For a pinned version that a later release fixes, update the plugin: the
-advisory names the first release that fixes it, and the help links to it.
+For a pinned version that a later release fixes, update the plugin to
+its latest release: the help links to its releases. The advisory names the
+first release that fixes it.
 Otherwise, remove the plugin: replace its steps with another plugin's, or with a shell
 step that runs the tool directly. If that is not possible yet, apply the
 workaround the advisory gives, and limit who can configure jobs.

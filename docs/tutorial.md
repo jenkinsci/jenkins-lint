@@ -47,7 +47,7 @@ medium[unpinned-image]: node:latest is the latest tag, which changes whenever it
 3 |         docker { image 'node:latest' }
   |                        ^^^^^^^^^^^^^
   |
-  = help: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/
 
 high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_BRANCH" ...'.
   --> Jenkinsfile:14:41
@@ -55,7 +55,7 @@ high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, 
 14 |                 sh "./deploy-preview.sh ${env.CHANGE_BRANCH}"
    |                                         ^^^^^^^^^^^^^^^^^^^^
    |
-   = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
 
 2 findings (1 high, 1 medium)
 No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
@@ -102,7 +102,7 @@ medium[unpinned-image]: node:latest is the latest tag, which changes whenever it
 3 |         docker { image 'node:latest' }
   |                        ^^^^^^^^^^^^^
   |
-  = help: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/
 
 Found 2 findings (1 fixed, 1 remaining).
 ```

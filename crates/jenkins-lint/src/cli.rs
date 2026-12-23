@@ -20,7 +20,8 @@ use crate::config::{self, Config};
 use crate::diag::{Report, Severity};
 use crate::discover::{expand_paths, is_library_dir, is_plugins_file, path_match, relative_match};
 use crate::output::{
-    diagnostics_full, diagnostics_text, file_json, findings_full, findings_text, fixed_text, github_annotations, renderer, UnreadableJson,
+    diagnostics_full, diagnostics_text, file_json, findings_full, findings_text, fixed_text, github_annotations, renderer, Docs,
+    UnreadableJson,
 };
 use crate::remote::{Jenkins, Verdict};
 use crate::rules::fix::{Disposition, Mode};
@@ -37,7 +38,7 @@ const STYLES: Styles = Styles::styled()
     .placeholder(AnsiColor::Cyan.on_default());
 
 /// Printed with --verbose when files are checked offline only.
-pub const OFFLINE_NOTE: &str = "ℹ Checking offline: step parameters are checked against the latest version of each \
+pub const OFFLINE_NOTE: &str = "note: checking offline: step parameters are checked against the latest version of each \
      plugin, and step names and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to \
      check them against your plugins.";
 
@@ -410,7 +411,7 @@ fn load_catalog(steps: &[PathBuf], plugins: Option<&Path>) -> Result<Option<Cata
         let (catalog, missing) = Catalog::bundled(&names);
         if !missing.is_empty() {
             eprintln!(
-                "ℹ Not in the step catalog: {}. Their steps are not known, so unknown steps are not reported.",
+                "note: not in the step catalog: {}. Their steps are not known, so unknown steps are not reported.",
                 missing.join(", ")
             );
         }
@@ -568,11 +569,11 @@ fn plan(files: &[PathBuf], o: &Options) -> Result<Plan, String> {
             } else {
                 format!(" (rules off: {})", c.disable.join(", "))
             };
-            say(format!("ℹ Using {}{off}", c.path.display()));
+            say(format!("note: using {}{off}", c.path.display()));
             for (k, (id, pattern)) in c.ignore.iter().enumerate() {
                 if !used.contains(&(i, k)) {
                     say(format!(
-                        "ℹ {}: rules.{id}.ignore `{pattern}` matches no file checked",
+                        "note: {}: rules.{id}.ignore `{pattern}` matches no file checked",
                         c.path.display()
                     ));
                 }
@@ -774,8 +775,12 @@ fn split(baseline: Option<&mut Baseline>, path: &Path, c: &mut Checked, write: b
 
 fn fixed_note(baselines: &Baselines) -> Option<String> {
     let n: usize = baselines.values().map(Baseline::fixed).sum();
-    let (findings, occur) = if n == 1 { ("finding", "occurs") } else { ("findings", "occur") };
-    (n > 0).then(|| format!("ℹ {n} {findings} in the baseline no longer {occur}: run with --prune-baseline to remove them"))
+    let (findings, occur, them) = if n == 1 {
+        ("finding", "occurs", "it")
+    } else {
+        ("findings", "occur", "them")
+    };
+    (n > 0).then(|| format!("note: {n} {findings} in the baseline no longer {occur}: run with --prune-baseline to remove {them}"))
 }
 
 pub fn run(o: Options) -> ExitCode {
@@ -786,7 +791,7 @@ pub fn run(o: Options) -> ExitCode {
         eprintln!("warning: no files to check found in {}", dirs.join(", "));
     } else if o.verbose {
         for dir in &empty {
-            let line = format!("ℹ No files to check found in {}", dir.display());
+            let line = format!("note: no files to check found in {}", dir.display());
             if report {
                 eprintln!("{line}");
             } else {
@@ -833,6 +838,7 @@ pub fn run(o: Options) -> ExitCode {
     let out_renderer = renderer(stdout.is_terminal());
     let err_renderer = renderer(std::io::stderr().is_terminal());
     let mut out = stdout.lock();
+    let mut docs = Docs::default();
     for job in &plan.jobs {
         let path = &job.path;
         if let Some(reason) = job.skip {
@@ -853,17 +859,17 @@ pub fn run(o: Options) -> ExitCode {
         fixed += c.fixed.len();
         let problems = match &c.unreadable {
             Some(e) => format!("Error reading file {name}: {e}\n"),
-            None if full => diagnostics_full(&name, &c.text, &c.report, &err_renderer),
-            None => diagnostics_text(&name, &c.report),
+            None if full => diagnostics_full(&name, &c.text, &c.report, &err_renderer, &mut docs),
+            None => diagnostics_text(&name, &c.report, &mut docs),
         };
         if !problems.is_empty() {
             let _ = out.flush(); // keep the output in file order when piped
             eprint!("{problems}");
         }
         let found = if full {
-            findings_full(&name, &c.text, &c.findings, mode, &out_renderer)
+            findings_full(&name, &c.text, &c.findings, mode, &out_renderer, &mut docs)
         } else {
-            findings_text(&name, &c.findings, mode)
+            findings_text(&name, &c.findings, mode, &mut docs)
         };
         let _ = write!(out, "{found}");
         for f in &c.findings {

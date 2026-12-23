@@ -18,7 +18,7 @@ high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy inter
 12 |                     sh "echo Deploying ${env.CHANGE_TITLE}"
    |                                        ^^^^^^^^^^^^^^^^^^^
    |
-   = help: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
 
 1 finding (1 high), 2 in the baseline
 No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
