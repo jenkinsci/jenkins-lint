@@ -170,7 +170,7 @@ def frame(rows, cursor=False):
 
 PROMPT = [("~/demo", BLUE, True), (" $ ", DIM, False)]
 
-frames, durations, scene_ends = [], [], []
+frames, durations, samples = [], [], []
 
 
 def add(img, ms):
@@ -193,17 +193,19 @@ for comment, command in SCENES:
         more = wrap(spans(line))
         if first and len(rows) + len(more) > (H - TOP) // LINE:
             add(frame(rows), 1800)
+            samples.append(frames[-1])
             first = False
         rows += more
     rows.append(list(PROMPT))
     add(frame(rows, cursor=True), 4200)
-    scene_ends.append(frames[-1])
+    samples.append(frames[-1])
 
 shutil.rmtree(APP.parent, ignore_errors=True)
-sample = Image.new("RGB", (W, H * len(scene_ends)))
-for i, f in enumerate(scene_ends):
+# The palette comes from every screen it pauses on, or a color is lost.
+sample = Image.new("RGB", (W, H * len(samples)))
+for i, f in enumerate(samples):
     sample.paste(f, (0, H * i))
-palette = sample.quantize(colors=96, method=Image.Quantize.MEDIANCUT)
+palette = sample.quantize(colors=96, method=Image.Quantize.MAXCOVERAGE)
 quantized = [f.quantize(palette=palette, dither=Image.Dither.NONE) for f in frames]
 quantized[0].save(
     OUT,
