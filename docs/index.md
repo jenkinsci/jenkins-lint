@@ -18,7 +18,7 @@ high[secret-interpolation]: TOKEN is a secret, and Groovy interpolates it into t
 7 |           sh "npm publish --token ${TOKEN}"
   |                                   ^^^^^^^^
   |
-  = help: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
 
 1 finding (1 high)
 No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).

@@ -1,5 +1,6 @@
 //! What jenkins-lint prints for a file: text lines, or a JSON report.
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use annotate_snippets::{AnnotationKind, Level, Renderer, Snippet};
@@ -66,9 +67,20 @@ fn level(s: Severity) -> Level<'static> {
     }
 }
 
+/// The rules that the run has linked to: only the first finding of each
+/// has the link.
+#[derive(Default)]
+pub struct Docs(HashSet<&'static str>);
+
+impl Docs {
+    fn first(&mut self, rule: &'static str) -> Option<String> {
+        self.0.insert(rule).then(|| docs_url(rule))
+    }
+}
+
 /// The errors and warnings of checking the file, each with the code it is
-/// about.
-pub fn diagnostics_full(path: &str, src: &str, report: &Report, r: &Renderer) -> String {
+/// about, and a link to its docs.
+pub fn diagnostics_full(path: &str, src: &str, report: &Report, r: &Renderer, docs: &mut Docs) -> String {
     let text = Text::new(src);
     report
         .diagnostics
@@ -83,15 +95,18 @@ pub fn diagnostics_full(path: &str, src: &str, report: &Report, r: &Renderer) ->
             if let Some(code) = d.code {
                 title = title.id(code);
             }
-            let report = [title.element(Snippet::source(src).path(path).annotation(AnnotationKind::Primary.span(at)))];
-            r.render(&report) + "\n\n"
+            let mut group = title.element(Snippet::source(src).path(path).annotation(AnnotationKind::Primary.span(at)));
+            if let Some(url) = d.code.and_then(|c| docs.first(c)) {
+                group = group.element(Level::NOTE.with_name("docs").message(url));
+            }
+            r.render(&[group]) + "\n\n"
         })
         .collect()
 }
 
 /// The findings, each with the code it is about, the places that explain
 /// it and a link to the rule. Those that `mode` fixes say so.
-pub fn findings_full(path: &str, src: &str, findings: &[Finding], mode: Mode, r: &Renderer) -> String {
+pub fn findings_full(path: &str, src: &str, findings: &[Finding], mode: Mode, r: &Renderer, docs: &mut Docs) -> String {
     let text = Text::new(src);
     findings
         .iter()
@@ -109,20 +124,29 @@ pub fn findings_full(path: &str, src: &str, findings: &[Finding], mode: Mode, r:
             if let Some(h) = &f.help {
                 group = group.element(Level::HELP.message(h));
             }
-            let help = help_url(f.rule);
-            let report = [group.element(Level::NOTE.with_name("help").message(help))];
-            r.render(&report) + "\n\n"
+            if let Some(url) = docs.first(f.rule) {
+                group = group.element(Level::NOTE.with_name("docs").message(url));
+            }
+            r.render(&[group]) + "\n\n"
         })
         .collect()
 }
 
-/// The errors and warnings of checking the file, one line each.
-pub fn diagnostics_text(path: &str, report: &Report) -> String {
+/// The errors and warnings of checking the file, one line each and a link
+/// to the docs.
+pub fn diagnostics_text(path: &str, report: &Report, docs: &mut Docs) -> String {
     report
         .diagnostics
         .iter()
         .map(|d| match d.code {
-            Some(code) => format!("{path}:{}:{}: {}: {code}: {}\n", d.pos.line, d.pos.col, d.severity, d.message),
+            Some(code) => format!(
+                "{path}:{}:{}: {}: {code}: {}\n{}",
+                d.pos.line,
+                d.pos.col,
+                d.severity,
+                d.message,
+                docs_line(code, docs)
+            ),
             None => format!("{path}:{}:{}: {}: {}\n", d.pos.line, d.pos.col, d.severity, d.message),
         })
         .collect()
@@ -130,7 +154,7 @@ pub fn diagnostics_text(path: &str, report: &Report) -> String {
 
 /// The findings, one line each and a link to the rule. Those that `mode`
 /// fixes start with `[*]`.
-pub fn findings_text(path: &str, findings: &[Finding], mode: Mode) -> String {
+pub fn findings_text(path: &str, findings: &[Finding], mode: Mode, docs: &mut Docs) -> String {
     findings
         .iter()
         .map(|f| {
@@ -141,16 +165,20 @@ pub fn findings_text(path: &str, findings: &[Finding], mode: Mode) -> String {
             };
             let hint = f.help.as_ref().map(|h| format!("  help: {h}\n")).unwrap_or_default();
             format!(
-                "{path}:{}:{}: {}: {}: {fixable}{}\n{hint}  help: {}\n",
+                "{path}:{}:{}: {}: {}: {fixable}{}\n{hint}{}",
                 f.span.start.line,
                 f.span.start.col,
                 f.severity,
                 f.rule,
                 f.message,
-                help_url(f.rule)
+                docs_line(f.rule, docs)
             )
         })
         .collect()
+}
+
+fn docs_line(rule: &'static str, docs: &mut Docs) -> String {
+    docs.first(rule).map(|url| format!("  docs: {url}\n")).unwrap_or_default()
 }
 
 /// The findings that --fix fixed, one line each, where they were.
@@ -214,6 +242,14 @@ fn annotation(level: &str, path: &str, line: usize, col: usize, end: Option<(usi
 
 fn help_url(rule: &str) -> String {
     RULES.iter().find(|r| r.id == rule).map(|r| r.help_url()).unwrap_or_default()
+}
+
+/// The page of a rule, or the section of errors.md of a code.
+fn docs_url(rule: &str) -> String {
+    match help_url(rule) {
+        url if url.is_empty() => format!("https://jenkinsci.github.io/jenkins-lint/errors/#{rule}"),
+        url => url,
+    }
 }
 
 #[derive(Serialize)]
@@ -376,12 +412,12 @@ mod tests {
         let safe = fix(src, &filter, Mode::Safe).unwrap();
         assert_eq!((safe.src.as_str(), safe.fixed.len()), (src, 0));
         assert!(safe.remaining[0].fix.is_some());
-        let marked = findings_text("J", &all.findings, Mode::All);
+        let marked = findings_text("J", &all.findings, Mode::All, &mut Docs::default());
         assert!(
             marked.starts_with("J:2:16: high: secret-interpolation: [*] T is a secret"),
             "{marked}"
         );
-        assert!(!findings_text("J", &all.findings, Mode::Safe).contains("[*]"));
+        assert!(!findings_text("J", &all.findings, Mode::Safe, &mut Docs::default()).contains("[*]"));
         let out = json("J", &lint(&all.src), &all.remaining, &all.fixed);
         assert!(out.contains("\"fix\":null"), "{out}");
         assert!(
@@ -425,12 +461,21 @@ mod tests {
     }
 
     #[test]
+    fn every_code_has_a_docs_section() {
+        let page = include_str!("../../../docs/errors.md");
+        for code in crate::steps::CODES {
+            assert!(page.contains(&format!("\n## {code}\n")), "{code}");
+            assert!(docs_url(code).ends_with(&format!("/errors/#{code}")));
+        }
+    }
+
+    #[test]
     fn reports() {
         let src = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {\n    sh \"deploy ${TOKEN}\"\n}\n";
         let findings = find(src, &Filter::default()).unwrap();
-        let text = findings_text("J", &findings, Mode::Safe);
+        let text = findings_text("J", &findings, Mode::Safe, &mut Docs::default());
         assert!(text.starts_with("J:2:16: high: secret-interpolation: TOKEN is a secret"), "{text}");
-        assert!(text.ends_with("\n  help: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/\n"));
+        assert!(text.ends_with("\n  docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/\n"));
         let out = json("J", &lint(src), &findings, &[]);
         assert!(out.contains("\"line\":2,\"column\":16,\"end_line\":2,\"end_column\":24"), "{out}");
         assert!(
@@ -450,13 +495,13 @@ mod tests {
         let broken = "sh \"${a +}\"";
         assert!(find(broken, &Filter::default()).is_err());
         let report = lint(broken);
-        assert!(diagnostics_text("J", &report).starts_with("J:1:10: error: "));
+        assert!(diagnostics_text("J", &report, &mut Docs::default()).starts_with("J:1:10: error: "));
         assert!(json("J", &report, &[], &[]).contains("\"diagnostics\":[{\"line\":1"));
         assert!(sarif(&[checked("J", broken)]).contains("\"ruleId\":\"invalid-pipeline\""));
         // A Declarative error in Groovy that parses: reported with the findings.
         let invalid = "pipeline {\n    agent\n    stages { stage('A') { steps { echo 'x' } } }\n}\n";
         let report = lint(invalid);
-        assert!(diagnostics_text("J", &report).starts_with("J:2:5: error: Not a valid section definition"));
+        assert!(diagnostics_text("J", &report, &mut Docs::default()).starts_with("J:2:5: error: Not a valid section definition"));
         assert!(sarif(&[checked("J", invalid)]).contains("\"ruleId\":\"invalid-pipeline\",\"ruleIndex\":11,\"level\":\"error\""));
     }
 }

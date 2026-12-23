@@ -82,8 +82,8 @@ def spans(line):
     if line.lstrip().startswith("--> "):
         i = line.index("-->")
         return [(line[: i + 4], BLUE, True), (line[i + 4 :], FG, False)]
-    if re.match(r"^\s*= help: ", line):
-        i = line.index("= help: ") + 8
+    if re.match(r"^\s*= (help|docs): ", line):
+        i = line.index(": ") + 2
         return [(line[:i], BLUE, True), (line[i:], BLUE, False)]
     g = GUTTER.match(line)
     if g:
@@ -107,9 +107,11 @@ def spans(line):
         elif rule:
             msg = rule + ": " + msg
         return out + [(msg, FG, False)]
-    if line.startswith("  help: "):
-        return [("  help: ", DIM, False), (line[8:], BLUE, False)]
-    if line.startswith(("Found ", "No fixes")) or re.match(r"^\d+ findings? \(", line):
+    if line.startswith(("  help: ", "  docs: ")):
+        return [(line[:8], DIM, False), (line[8:], BLUE, False)]
+    if line.startswith(("Found ", "No fixes")) or re.match(
+        r"^\d+ (error|finding)s?\b", line
+    ):
         return [(line, FG, True)]
     if line.startswith(("--- ", "+++ ")):
         return [(line, FG, True)]
