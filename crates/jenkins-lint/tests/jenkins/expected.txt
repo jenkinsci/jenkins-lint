@@ -412,6 +412,17 @@ error: Invalid option type "disableConcurrentBuilds". It can only be used in the
 # Jenkins: Invalid option type "quietPeriod". Valid option types: [catchError, checkoutToSubdirectory, retry, script, skipDefaultCheckout, timeout, timestamps, waitUntil, warnError, withChecks, withContext, withCredentials, withEnv, wrap, ws]
 error: Invalid option type "quietPeriod". It can only be used in the pipeline's options, not in a stage's
 
+[e108_options_without_parentheses]
+error: Expected an option
+
+[e109_trigger_and_parameter_without_parentheses]
+error: Expected a trigger
+error: Expected a build parameter definition
+
+[e110_when_condition_without_parentheses]
+# Jenkins also reports: Empty when closure, remove the property or add some content.
+error: Expected a when condition
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]
