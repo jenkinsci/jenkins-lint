@@ -464,7 +464,7 @@ mod tests {
     fn every_code_has_a_docs_section() {
         let page = include_str!("../../../docs/errors.md");
         for code in crate::steps::CODES {
-            assert!(page.contains(&format!("\n## {code}\n")), "{code}");
+            assert!(page.lines().any(|l| l == format!("## {code}")), "{code}");
             assert!(docs_url(code).ends_with(&format!("/errors/#{code}")));
         }
     }
