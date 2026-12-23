@@ -50,6 +50,7 @@ nav:
   - Integrations:
       - Pre-commit hook: pre-commit.md
       - CI systems: ci.md
+      - Coding agents: agents.md
   - Reference:
       - Security rules:
           - rules/README.md
