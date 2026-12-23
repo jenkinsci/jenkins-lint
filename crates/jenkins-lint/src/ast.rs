@@ -226,6 +226,12 @@ impl Stmt {
             _ => None,
         }
     }
+
+    /// Like `section`, but only for a call: Jenkins does not read a bare
+    /// `timestamps` as one.
+    pub fn call(&self) -> Option<Section<'_>> {
+        self.section().filter(|_| !matches!(self, Stmt::Expr(Expr::Ident { .. })))
+    }
 }
 
 impl Expr {

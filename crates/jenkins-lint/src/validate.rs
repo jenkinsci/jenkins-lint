@@ -996,7 +996,7 @@ impl Validator<'_> {
         }
         let mut seen = HashSet::new();
         for stmt in body {
-            let Some(d) = stmt.section() else {
+            let Some(d) = stmt.call() else {
                 if let Stmt::Expr(Expr::Map { pos, .. }) = stmt {
                     self.err(*pos, format!("{label} cannot be defined as maps"));
                 } else {
@@ -1036,7 +1036,7 @@ impl Validator<'_> {
 
     /// Options of the whole job, which a stage or matrix can't have.
     fn stage_options(&mut self, s: &Section) {
-        for d in s.body.unwrap_or(&[]).iter().filter_map(|stmt| stmt.section()) {
+        for d in s.body.unwrap_or(&[]).iter().filter_map(|stmt| stmt.call()) {
             if d.body.is_none() && JOB_OPTIONS.contains(&d.name) {
                 self.err(
                     d.pos,
@@ -1135,7 +1135,7 @@ impl Validator<'_> {
     }
 
     fn when_condition(&mut self, stmt: &Stmt) {
-        let Some(c) = stmt.section() else {
+        let Some(c) = stmt.call() else {
             self.err(stmt.pos(), "Expected a when condition");
             return;
         };
