@@ -113,8 +113,7 @@ agent { docker { image 'ghcr.io/jenkinsci/jenkins-lint:2' } }
 steps { sh 'jenkins-lint .' }
 ```
 
-**Coding agents**, such as Claude Code and Codex: a few lines in `AGENTS.md`,
-or the [jenkins-lint skill](https://jenkinsci.github.io/jenkins-lint/agents/),
+**Coding agents**, such as Claude Code and Codex: [a few lines in `AGENTS.md`](https://jenkinsci.github.io/jenkins-lint/agents/),
 and they check and fix the Jenkinsfiles they change.
 
 **An existing repository**: `jenkins-lint --write-baseline .` records today's

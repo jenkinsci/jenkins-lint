@@ -22,33 +22,6 @@ Fix every error and finding until it exits 0. Don't silence findings with
 
 Claude Code reads `CLAUDE.md` instead: put the same lines there.
 
-## Agent skill
-
-The [jenkins-lint skill](https://github.com/jenkinsci/jenkins-lint/blob/main/skills/jenkins-lint/SKILL.md)
-tells an agent more: when to run it, how to read errors, findings and
-warnings, when to use `--fix` and `--plugins`, and not to suppress findings
-or write a baseline to get a clean run. The agent loads it when it works on
-a Jenkinsfile.
-
-For Claude Code:
-
-```bash
-mkdir -p .claude/skills/jenkins-lint
-curl -fsSL -o .claude/skills/jenkins-lint/SKILL.md \
-  https://raw.githubusercontent.com/jenkinsci/jenkins-lint/main/skills/jenkins-lint/SKILL.md
-```
-
-For [Codex](https://developers.openai.com/codex/skills) and other agents that
-read `.agents/skills`:
-
-```bash
-mkdir -p .agents/skills/jenkins-lint
-curl -fsSL -o .agents/skills/jenkins-lint/SKILL.md \
-  https://raw.githubusercontent.com/jenkinsci/jenkins-lint/main/skills/jenkins-lint/SKILL.md
-```
-
-Commit it, so that everyone who works on the repository gets it.
-
 ## JSON output
 
 For scripts and tools, `--output-format json` prints one array with an object
