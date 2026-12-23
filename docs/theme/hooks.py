@@ -25,6 +25,7 @@ TASKS = {
     "Checking with your Jenkins": "server",
     "Pre-commit hook": "code-working",
     "CI systems": "build",
+    "Coding agents": "terminal",
     "Security rules": "shield-warning",
     "Errors and warnings": "alert-circle-outline",
     "Configuration": "settings",

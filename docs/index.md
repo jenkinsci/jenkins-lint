@@ -41,7 +41,7 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
   `--fix`, `--unsafe-fixes` and `--diff`, with every fix marked safe or unsafe.
 - **Fits where you lint**<br>
   [pre-commit](pre-commit.md), [GitHub code scanning and annotations, Jenkins
-  Warnings NG](ci.md), [Docker](install.md#docker), and a
+  Warnings NG](ci.md), [Docker](install.md#docker), [coding agents](agents.md), and a
   [baseline](baseline.md) for repositories with history.
 
 ## Get started
