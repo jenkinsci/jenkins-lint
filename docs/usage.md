@@ -93,6 +93,18 @@ found.
 A run that finds no files to check prints a warning and exits with `0`. When
 only some of the directories have none, `--verbose` names them.
 
+## Shared library steps
+
+When a file calls a step of a shared library in the same project, such as
+`deploy(TOKEN)` with `vars/deploy.groovy`, the
+[secret-interpolation](rules/secret-interpolation.md) and
+[script-injection](rules/script-injection.md) rules follow the values it
+passes into the step. The library is the nearest `vars/` directory at or above
+the file, up to the Git root. It is read even when only the Jenkinsfile is
+checked, as in a pre-commit hook.
+
+A library from another repository, loaded with `@Library`, is not followed.
+
 ## Exit codes
 
 The exit code is `0` when every file passes: Jenkins would accept it and it

@@ -403,13 +403,13 @@ mod tests {
         let src =
             "withCredentials([string(credentialsId: 'c', variable: 'T')]) {\n    sh \"deploy ${T}\"\n    sh \"echo ${T.trim()}\"\n}\n";
         let filter = Filter::default();
-        let all = fix(src, &filter, Mode::All).unwrap();
+        let all = fix(src, None, &filter, Mode::All).unwrap();
         assert_eq!(all.findings.iter().filter(|f| f.fix.is_some()).count(), 1);
         assert!(all.src.contains("sh 'deploy \"$T\"'"), "{}", all.src);
         assert_eq!((all.fixed.len(), all.remaining.len()), (1, 1));
         assert!(all.remaining[0].fix.is_none());
         // Its fix is unsafe, so --fix alone makes none.
-        let safe = fix(src, &filter, Mode::Safe).unwrap();
+        let safe = fix(src, None, &filter, Mode::Safe).unwrap();
         assert_eq!((safe.src.as_str(), safe.fixed.len()), (src, 0));
         assert!(safe.remaining[0].fix.is_some());
         let marked = findings_text("J", &all.findings, Mode::All, &mut Docs::default());
@@ -437,14 +437,14 @@ mod tests {
             "{report}"
         );
         // Nothing to fix: the file and its findings as they are.
-        let none = fix("sh 'make'\n", &filter, Mode::All).unwrap();
+        let none = fix("sh 'make'\n", None, &filter, Mode::All).unwrap();
         assert_eq!((none.src.as_str(), none.findings.len()), ("sh 'make'\n", 0));
     }
 
     #[test]
     fn github_annotations_escape_their_data() {
         let src = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {\n    sh \"deploy ${TOKEN}\"\n}\n";
-        let out = github_annotations("ci/a,b:c%.groovy", &lint(src), &find(src, &Filter::default()).unwrap());
+        let out = github_annotations("ci/a,b:c%.groovy", &lint(src), &find(src, None, &Filter::default()).unwrap());
         assert!(
             out.starts_with("::error file=ci/a%2Cb%3Ac%25.groovy,line=2,col=16,endColumn=24,title=jenkins-lint (secret-interpolation)::TOKEN is a secret"),
             "{out}"
@@ -454,7 +454,7 @@ mod tests {
             "{out}"
         );
         // GitHub matches the path with `/`, also on Windows runners.
-        let findings = find(src, &Filter::default()).unwrap();
+        let findings = find(src, None, &Filter::default()).unwrap();
         assert!(github_annotations("ci\\J", &lint(src), &findings).starts_with("::error file=ci/J,line=2"));
         let broken = "pipeline {\n    agent\n    stages { stage('A') { steps { echo 'x' } } }\n}\n";
         assert!(github_annotations("J", &lint(broken), &[]).starts_with("::error file=J,line=2,col=5,title=jenkins-lint::Not a valid"));
@@ -472,7 +472,7 @@ mod tests {
     #[test]
     fn reports() {
         let src = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {\n    sh \"deploy ${TOKEN}\"\n}\n";
-        let findings = find(src, &Filter::default()).unwrap();
+        let findings = find(src, None, &Filter::default()).unwrap();
         let text = findings_text("J", &findings, Mode::Safe, &mut Docs::default());
         assert!(text.starts_with("J:2:16: high: secret-interpolation: TOKEN is a secret"), "{text}");
         assert!(text.ends_with("\n  docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/\n"));
@@ -484,7 +484,7 @@ mod tests {
         );
         let checked = |path: &str, src: &str| Checked {
             path: path.to_string(),
-            findings: find(src, &Filter::default()).unwrap_or_default(),
+            findings: find(src, None, &Filter::default()).unwrap_or_default(),
             baselined: Vec::new(),
             diagnostics: lint(src).diagnostics,
         };
@@ -493,7 +493,7 @@ mod tests {
         assert!(out.contains("\"region\":{\"startLine\":2,\"startColumn\":16,\"endLine\":2,\"endColumn\":24}"));
         // A syntax error: no findings, and the error as Jenkins words it.
         let broken = "sh \"${a +}\"";
-        assert!(find(broken, &Filter::default()).is_err());
+        assert!(find(broken, None, &Filter::default()).is_err());
         let report = lint(broken);
         assert!(diagnostics_text("J", &report, &mut Docs::default()).starts_with("J:1:10: error: "));
         assert!(json("J", &report, &[], &[]).contains("\"diagnostics\":[{\"line\":1"));

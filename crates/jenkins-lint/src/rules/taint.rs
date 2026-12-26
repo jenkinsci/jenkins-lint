@@ -13,6 +13,7 @@ use super::script_injection::{self, Input};
 use super::secret_interpolation::{self, Kind};
 use crate::ast::{visit, Arg, Expr, Node, Stmt, StrPart};
 use crate::diag::{Pos, Span};
+use crate::library::Library;
 
 /// Steps that run their argument as a script.
 pub const SHELL_STEPS: &[&str] = &["sh", "bat", "powershell", "pwsh"];
@@ -58,6 +59,17 @@ pub struct Use {
     /// Where it was read, when that is not where it enters the argument:
     /// `${PASS}` in `def cmd = "...${PASS}..."`, when the argument is `cmd`.
     pub origin: Option<Span>,
+    /// How it is passed to a library step, once the walk is in one.
+    pub entry: Option<Box<Entry>>,
+}
+
+/// An argument of a call into a library: `span`, `via` and `origin` of the
+/// value, in the file that calls it.
+#[derive(Debug, Clone)]
+pub struct Entry {
+    pub span: Span,
+    pub via: Option<String>,
+    pub origin: Option<Span>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,6 +92,9 @@ pub struct Flow {
     /// The script literal it is in, when that literal is the step's
     /// argument itself: an index into the walk's scripts.
     pub script: Option<usize>,
+    /// Where the step is, when a library step runs it: `vars/deploy.groovy:2`.
+    /// The value's span is then the argument of the call into the library.
+    pub library: Option<String>,
 }
 
 /// What a step runs: its script, or the command line it runs in a shell.
@@ -91,7 +106,8 @@ pub fn target(step: &str) -> String {
 }
 
 /// How a value gets into what a step runs, for messages.
-pub fn how_it_gets_there(u: &Use, step: &str) -> String {
+pub fn how_it_gets_there(f: &Flow) -> String {
+    let (u, step) = (&f.value, f.step.as_str());
     let target = target(step);
     // A shell step's argument is its script; Docker's join a command line.
     let (is, becomes) = if SHELL_STEPS.contains(&step) {
@@ -99,7 +115,7 @@ pub fn how_it_gets_there(u: &Use, step: &str) -> String {
     } else {
         ("goes into", "goes into")
     };
-    match (&u.via, u.how) {
+    let how = match (&u.via, u.how) {
         (Some(var), How::Whole) => format!("Groovy puts it into {var}, which {becomes} {target}"),
         (Some(var), How::Joined) => format!("Groovy puts it into {var}, which + joins into {target}"),
         (Some(var), How::Interpolated) => format!("Groovy puts it into {var} and interpolates that into {target}"),
@@ -108,12 +124,19 @@ pub fn how_it_gets_there(u: &Use, step: &str) -> String {
         (None, How::Joined) => format!("+ joins it into {target}"),
         (None, How::Interpolated) => format!("Groovy interpolates it into {target}"),
         (None, How::Formatted) => format!("format or concat puts it into {target}"),
-    }
+    };
+    format!("{}{how}", in_library(f))
+}
+
+/// `in vars/deploy.groovy:2, `, when a library step runs the step.
+pub fn in_library(f: &Flow) -> String {
+    f.library.as_ref().map(|at| format!("in {at}, ")).unwrap_or_default()
 }
 
 /// Every flow in a file, in the order the walk meets them, and the script
-/// literals passed straight to shell steps.
-pub fn flows(stmts: &[Stmt]) -> (Vec<Flow>, Vec<Script>) {
+/// literals passed straight to shell steps. `library` has the steps that the
+/// file can call.
+pub fn flows(stmts: &[Stmt], library: Option<&Library>) -> (Vec<Flow>, Vec<Script>) {
     let sources = script_injection::sources(stmts);
     let root = sources
         .names
@@ -126,21 +149,38 @@ pub fn flows(stmts: &[Stmt]) -> (Vec<Flow>, Vec<Script>) {
         images: docker_images(stmts),
         checked_out: has_default_declarative_checkout(stmts),
         helpers: methods(stmts),
+        assigned: assigned(stmts),
+        library,
+        inside: None,
         calling: Vec::new(),
         flows: Vec::new(),
         scripts: Vec::new(),
     };
     w.block(stmts);
+    // A call into the library is reported once for each value it passes, for
+    // the worst place that value reaches.
+    let (mut passed, own): (Vec<Flow>, Vec<Flow>) = w.flows.into_iter().partition(|f| f.library.is_some());
+    passed.sort_by_key(|f| (f.sink != Sink::Script, f.value.escaped));
+    let mut reported: Vec<(String, Span)> = Vec::new();
+    passed.retain(|f| {
+        let key = (f.value.name.clone(), f.value.span);
+        let new = !reported.contains(&key);
+        reported.push(key);
+        new
+    });
+    let said = |f: &Flow| f.sink == Sink::Argument && passed.iter().any(|p| p.value.name == f.value.name && p.value.span == f.value.span);
+    let mut flows: Vec<Flow> = own.into_iter().filter(|f| !said(f)).collect();
     // A helper's body is walked again for each call that passes it a value,
     // so the same flow can be met more than once.
     let mut seen = Vec::new();
-    w.flows.retain(|f| {
+    flows.retain(|f| {
         let key = (f.sink, f.step.clone(), f.value.name.clone(), f.value.span);
         let new = !seen.contains(&key);
         seen.push(key);
         new
     });
-    (w.flows, w.scripts)
+    flows.extend(passed);
+    (flows, w.scripts)
 }
 
 /// A method or a closure of the file, which the walk follows its
@@ -169,6 +209,38 @@ fn methods(stmts: &[Stmt]) -> HashMap<String, Vec<Helper<'_>>> {
         }
     }
     out
+}
+
+/// Names a file gives a value: `deploy` in `deploy = load 'deploy.groovy'`.
+/// A call of one is not a library step.
+fn assigned(stmts: &[Stmt]) -> HashSet<&str> {
+    let mut out = HashSet::new();
+    visit(stmts, &mut |node| match node {
+        Node::Stmt(Stmt::Decl { names, .. }) => out.extend(names.iter().map(String::as_str)),
+        Node::Expr(Expr::Assign { target, .. }) => {
+            if let Expr::Ident { name, .. } = target.as_ref() {
+                out.insert(name);
+            }
+        }
+        _ => {}
+    });
+    out
+}
+
+/// The method a call runs: the one that takes that many arguments, or the
+/// only one, which may have default values. The second result is whether
+/// several take that many.
+fn pick<'a>(helpers: &[Helper<'a>], args: &[Arg]) -> Option<(Helper<'a>, bool)> {
+    let named = args.iter().any(|a| matches!(a, Arg::Named { .. }));
+    let count = args.iter().filter(|a| matches!(a, Arg::Pos(_))).count() + usize::from(named);
+    // A closure without parameters takes one, `it`.
+    let arity = |h: &Helper| if h.params.is_empty() && !h.method { 1 } else { h.params.len() };
+    let mut fit = helpers.iter().filter(|h| arity(h) == count);
+    match (fit.next(), helpers) {
+        (Some(h), _) => Some((*h, fit.next().is_some())),
+        (None, [h]) if arity(h) > count => Some((*h, false)),
+        _ => None,
+    }
 }
 
 /// How deep the walk follows calls into helpers.
@@ -200,10 +272,24 @@ struct Walker<'a> {
     checked_out: bool,
     /// Methods and closures of the file, by name.
     helpers: HashMap<String, Vec<Helper<'a>>>,
-    /// The helpers whose bodies the walk is in, for a call into them.
-    calling: Vec<String>,
+    /// Names the file gives a value.
+    assigned: HashSet<&'a str>,
+    /// The library steps the file can call.
+    library: Option<&'a Library>,
+    /// The library step whose file the walk is in.
+    inside: Option<Inside<'a>>,
+    /// The helpers whose bodies the walk is in, for a call into them, each
+    /// with the library step it is a method of.
+    calling: Vec<(Option<&'a str>, String)>,
     flows: Vec<Flow>,
     scripts: Vec<Script>,
+}
+
+#[derive(Clone, Copy)]
+struct Inside<'a> {
+    step: &'a str,
+    /// Where the statement that calls into the library starts.
+    line: usize,
 }
 
 impl<'a> Walker<'a> {
@@ -343,10 +429,17 @@ impl<'a> Walker<'a> {
                             }
                             if let Some(helper) = self.helper(s, args) {
                                 self.call(s, helper, args);
+                            } else {
+                                self.library_step(s, "call", args, line);
                             }
                         }
                     },
-                    (None, Expr::Prop { obj, name, .. }) => self.docker(obj, name, args, line),
+                    (None, Expr::Prop { obj, name, .. }) => {
+                        self.docker(obj, name, args, line);
+                        if let Expr::Ident { name: step, .. } = obj.as_ref() {
+                            self.library_step(step, name, args, line);
+                        }
+                    }
                     _ => {}
                 }
                 self.expr(callee, line);
@@ -433,27 +526,66 @@ impl<'a> Walker<'a> {
         }
     }
 
-    /// The helper a call runs: the one that takes that many arguments, or
-    /// the only one, which may have default values.
     fn helper(&self, name: &str, args: &[Arg]) -> Option<Helper<'a>> {
-        let helpers = self.helpers.get(name)?;
-        let named = args.iter().any(|a| matches!(a, Arg::Named { .. }));
-        let count = args.iter().filter(|a| matches!(a, Arg::Pos(_))).count() + usize::from(named);
-        // A closure without parameters takes one, `it`.
-        let arity = |h: &Helper| if h.params.is_empty() && !h.method { 1 } else { h.params.len() };
-        match helpers.iter().find(|h| arity(h) == count) {
-            Some(h) => Some(*h),
-            None if helpers.len() == 1 && arity(&helpers[0]) > count => Some(helpers[0]),
-            None => None,
-        }
+        pick(self.helpers.get(name)?, args).map(|(h, _)| h)
     }
 
     /// `deploy(TOKEN)`: walk the body of the helper `deploy` again, with
     /// its parameters holding what the arguments hold.
     fn call(&mut self, name: &str, helper: Helper<'a>, args: &'a [Arg]) {
-        if self.calling.len() >= MAX_CALL_DEPTH || self.calling.iter().any(|c| c == name) {
+        let step = self.inside.map(|i| i.step);
+        if !self.can_call(step, name) {
             return;
         }
+        let Some(held) = self.arguments(args) else { return };
+        let outer = if helper.method { self.scopes.split_off(1) } else { Vec::new() };
+        self.enter(step, name, helper, held);
+        self.scopes.extend(outer);
+    }
+
+    /// `deploy(TOKEN)` or `deploy.toProd(TOKEN)` with vars/deploy.groovy:
+    /// walk its method `call` or `toProd`, as `call` does for a helper.
+    fn library_step(&mut self, step: &'a str, method: &str, args: &'a [Arg], line: usize) {
+        let known = self.helpers.contains_key(step) || self.assigned.contains(step) || self.scopes.iter().any(|s| s.contains_key(step));
+        if known || !self.can_call(Some(step), method) {
+            return;
+        }
+        let Some(code) = self.library.and_then(|l| l.step(step)) else {
+            return;
+        };
+        let Some(mut held) = self.arguments(args) else { return };
+        let helpers = methods(code);
+        // Overloads differ by type, which the walk does not know.
+        let Some((helper, false)) = helpers.get(method).and_then(|h| pick(h, args)) else {
+            return;
+        };
+        if self.inside.is_none() {
+            held.iter_mut().for_each(enter_library);
+        }
+        // The step's file has its own names, and what it sets stays in it.
+        let line = self.inside.map_or(line, |i| i.line);
+        let inside = self.inside.replace(Inside { step, line });
+        let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
+        let images = std::mem::replace(&mut self.images, docker_images(code));
+        let assigned = std::mem::replace(&mut self.assigned, assigned(code));
+        let helpers = std::mem::replace(&mut self.helpers, helpers);
+        let checked_out = self.checked_out;
+        self.enter(Some(step), method, helper, held);
+        self.inside = inside;
+        self.scopes = scopes;
+        self.images = images;
+        self.assigned = assigned;
+        self.helpers = helpers;
+        self.checked_out = checked_out;
+    }
+
+    fn can_call(&self, step: Option<&str>, method: &str) -> bool {
+        self.calling.len() < MAX_CALL_DEPTH && !self.calling.iter().any(|(s, m)| *s == step && m == method)
+    }
+
+    /// What a call passes for each parameter, or None when nothing is known
+    /// about any of it.
+    fn arguments(&self, args: &[Arg]) -> Option<Vec<Binding>> {
         // Groovy passes named arguments as a Map, first.
         let mut keys: BTreeMap<String, Vec<Use>> = BTreeMap::new();
         for a in args {
@@ -462,28 +594,22 @@ impl<'a> Walker<'a> {
             }
         }
         let has_named = args.iter().any(|a| matches!(a, Arg::Named { .. }));
-        // A Map passed on keeps its keys.
-        let positional: Vec<Binding> = args
-            .iter()
-            .filter_map(|a| match a {
-                Arg::Pos(e) => match e {
-                    Expr::Ident { name, .. } => match self.scopes.iter().rev().find_map(|s| s.get(name)) {
-                        Some(map @ Binding::Map(_)) => Some(map.clone()),
-                        _ => Some(Binding::Holds(self.uses(e, true), false)),
-                    },
-                    _ => Some(self.binding(e)),
-                },
-                Arg::Named { .. } => None,
-            })
-            .collect();
+        let named = has_named.then_some(Binding::Map(keys));
+        let positional = args.iter().filter_map(|a| match a {
+            Arg::Pos(e) => Some(self.binding(e)),
+            Arg::Named { .. } => None,
+        });
+        let held: Vec<Binding> = named.into_iter().chain(positional).collect();
         let empty = |b: &Binding| match b {
             Binding::Map(keys) => keys.values().all(Vec::is_empty),
             Binding::Holds(held, _) => held.is_empty(),
             Binding::Source(_) => false,
         };
-        if positional.iter().all(empty) && keys.values().all(Vec::is_empty) {
-            return;
-        }
+        (!held.iter().all(empty)).then_some(held)
+    }
+
+    /// Walk a helper's body with its parameters holding `held`.
+    fn enter(&mut self, step: Option<&'a str>, name: &str, helper: Helper<'a>, held: Vec<Binding>) {
         let it = [String::from("it")];
         let names = if helper.params.is_empty() && !helper.method {
             &it[..]
@@ -491,20 +617,10 @@ impl<'a> Walker<'a> {
             helper.params
         };
         let mut params = locals(names);
-        let positional = positional.into_iter();
-        let bindings: Vec<Binding> = if has_named {
-            std::iter::once(Binding::Map(keys)).chain(positional).collect()
-        } else {
-            positional.collect()
-        };
-        for (param, binding) in names.iter().zip(bindings) {
-            params.insert(param.clone(), binding);
-        }
-        let outer = if helper.method { self.scopes.split_off(1) } else { Vec::new() };
-        self.calling.push(name.to_string());
+        params.extend(names.iter().cloned().zip(held));
+        self.calling.push((step, name.to_string()));
         self.scoped(params, helper.body);
         self.calling.pop();
-        self.scopes.extend(outer);
     }
 
     /// Record the labeled values in `value` as flows into `step`, once per
@@ -517,13 +633,23 @@ impl<'a> Walker<'a> {
                 continue;
             }
             seen.push(key);
-            self.flows.push(Flow {
+            let mut flow = Flow {
                 sink,
                 step: step.to_string(),
                 value: u,
                 stmt_line: line,
                 script,
-            });
+                library: None,
+            };
+            if let Some(inside) = self.inside {
+                // What the caller did not pass is a finding of the step's file.
+                let Some(entry) = &flow.value.entry else { continue };
+                let at = flow.value.span.start.line;
+                flow.library = Some(format!("vars/{}.groovy:{at}", inside.step));
+                flow.value.span = entry.span;
+                flow.stmt_line = inside.line;
+            }
+            self.flows.push(flow);
         }
     }
 
@@ -536,6 +662,10 @@ impl<'a> Walker<'a> {
         else {
             return None;
         };
+        // `--fix` rewrites the scripts of this file.
+        if self.inside.is_some() {
+            return None;
+        }
         let placeholders = parts
             .iter()
             .filter_map(|p| match p {
@@ -664,23 +794,62 @@ impl<'a> Walker<'a> {
         Some(found)
     }
 
-    /// What a variable set to `e` holds: a Map literal with literal keys
-    /// keeps what each key holds.
+    /// What a variable set to `e` holds: a Map keeps what each key holds.
     fn binding(&self, e: &Expr) -> Binding {
-        if let Expr::Map { entries, .. } = e {
-            let mut keys: BTreeMap<String, Vec<Use>> = BTreeMap::new();
-            let literal = entries.iter().all(|(k, v)| match k {
-                Expr::Str { value, interp: false, .. } => {
-                    keys.entry(value.clone()).or_default().extend(self.uses(v, true));
-                    true
-                }
-                _ => false,
-            });
-            if literal {
-                return Binding::Map(keys);
-            }
+        match self.map(e) {
+            Some(keys) => Binding::Map(keys),
+            None => Binding::Holds(self.uses(e, true), false),
         }
-        Binding::Holds(self.uses(e, true), false)
+    }
+
+    /// What each key of a Map holds: a literal with literal keys, a variable
+    /// that holds one, or `defaults + config` and `config ?: [:]` of them.
+    fn map(&self, e: &Expr) -> Option<BTreeMap<String, Vec<Use>>> {
+        match e {
+            Expr::Map { entries, .. } => {
+                let mut keys: BTreeMap<String, Vec<Use>> = BTreeMap::new();
+                for (k, v) in entries {
+                    let Expr::Str { value, interp: false, .. } = k else { return None };
+                    keys.entry(value.clone()).or_default().extend(self.uses(v, true));
+                }
+                Some(keys)
+            }
+            Expr::Ident { name, pos } => {
+                let Some(Binding::Map(keys)) = self.scopes.iter().rev().find_map(|s| s.get(name)) else {
+                    return None;
+                };
+                let mut keys = keys.clone();
+                for u in keys.values_mut().flatten() {
+                    u.origin = u.origin.or(Some(u.span));
+                    u.span = ident_span(*pos, name);
+                    u.via = Some(name.clone());
+                }
+                Some(keys)
+            }
+            Expr::Binary { op, lhs, rhs, .. } if op == "+" || op == "?:" => {
+                let (left, right) = (self.map(lhs), self.map(rhs));
+                // A side that is not known to be a Map must hold nothing.
+                let other = match (&left, &right) {
+                    (Some(_), None) => Some(rhs),
+                    (None, Some(_)) => Some(lhs),
+                    (None, None) => return None,
+                    (Some(_), Some(_)) => None,
+                };
+                if other.is_some_and(|e| !self.uses(e, true).is_empty()) {
+                    return None;
+                }
+                let (mut keys, right) = (left.unwrap_or_default(), right.unwrap_or_default());
+                for (key, mut held) in right {
+                    if op == "+" {
+                        keys.insert(key, held);
+                    } else {
+                        keys.entry(key).or_default().append(&mut held);
+                    }
+                }
+                Some(keys)
+            }
+            _ => None,
+        }
     }
 
     fn is_map(&self, name: &str) -> bool {
@@ -786,6 +955,7 @@ impl<'a> Walker<'a> {
                             via_env: false,
                             escaped: false,
                             origin: None,
+                            entry: None,
                         });
                         return;
                     }
@@ -852,6 +1022,7 @@ impl<'a> Walker<'a> {
             via_env: false,
             escaped: false,
             origin: None,
+            entry: None,
         };
         match self.scopes.iter().rev().find_map(|s| s.get(var)) {
             Some(Binding::Source(label)) => out.push(source(*label)),
@@ -997,6 +1168,22 @@ fn escapes(callee: &Expr, args: &[Arg]) -> bool {
             _ => false,
         },
         _ => false,
+    }
+}
+
+/// Keep how the caller passes these values to a library step.
+fn enter_library(b: &mut Binding) {
+    let uses: Vec<&mut Use> = match b {
+        Binding::Holds(held, _) => held.iter_mut().collect(),
+        Binding::Map(keys) => keys.values_mut().flatten().collect(),
+        Binding::Source(_) => Vec::new(),
+    };
+    for u in uses {
+        u.entry = Some(Box::new(Entry {
+            span: u.span,
+            via: u.via.clone(),
+            origin: u.origin,
+        }));
     }
 }
 

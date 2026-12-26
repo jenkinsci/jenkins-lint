@@ -49,6 +49,9 @@ It also finds the secret when it gets there another way:
   into a `sh` command line
 - a method or closure of the same file that the secret is passed to, as in
   `deploy(PASS)` with `def deploy(String pw) { sh "... ${pw} ..." }`
+- a [shared library step](../usage.md#shared-library-steps) of the same
+  project, as in `deploy(PASS)`, `deploy.toProd(PASS)` or
+  `publish(token: PASS)`; the call is reported, with the line in `vars/`
 
 The secrets it knows:
 

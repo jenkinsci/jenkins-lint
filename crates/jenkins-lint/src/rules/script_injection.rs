@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use super::fix::{Disposition, Fix};
-use super::taint::{self, Flow, How, Label, Sink, Use};
+use super::taint::{self, Flow, How, Label, Sink};
 use super::{Confidence, Finding, Persona, Related, Rule, Severity};
 use crate::ast::{visit, Arg, Expr, Node, Stmt};
 
@@ -490,7 +490,7 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
             severity,
             confidence,
             persona,
-            message: message(&f.value, input, &f.step),
+            message: message(f, input),
             span: f.value.span,
             stmt_line: f.stmt_line,
             fix: fix(f, fixes),
@@ -501,7 +501,8 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
     findings
 }
 
-fn message(u: &Use, input: &Input, step: &str) -> String {
+fn message(f: &Flow, input: &Input) -> String {
+    let (u, step) = (&f.value, f.step.as_str());
     let who = input.who;
     let risk = match input.tier {
         Tier::Arbitrary | Tier::Parameter => format!("{who} chooses it, and shell syntax in it runs on the agent"),
@@ -534,12 +535,7 @@ fn message(u: &Use, input: &Input, step: &str) -> String {
             read(step, u.name.strip_prefix("params.").unwrap_or(&u.name))
         ),
     };
-    format!(
-        "{} is {}, and {}: {risk}. {fix}.",
-        u.name,
-        input.what,
-        taint::how_it_gets_there(u, step)
-    )
+    format!("{} is {}, and {}: {risk}. {fix}.", u.name, input.what, taint::how_it_gets_there(f))
 }
 
 /// How a step reads environment variable `var` safely.
@@ -585,7 +581,7 @@ mod tests {
         let (tokens, comments) = crate::lexer::tokenize_with_comments(src).unwrap();
         let annotations = crate::rules::annotations(&tokens);
         let stmts = crate::parser::parse(tokens).unwrap();
-        crate::rules::find(src, &stmts, &comments, &annotations, &filter)
+        crate::rules::find(src, &stmts, &comments, &annotations, None, &filter)
             .into_iter()
             .filter(|f| f.rule == super::RULE.id)
             .map(|f| f.message)

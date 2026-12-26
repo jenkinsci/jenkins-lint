@@ -26,6 +26,7 @@ use std::fmt;
 use crate::ast::Stmt;
 use crate::diag::{Pos, Span};
 use crate::lexer::{Comment, TokKind, Token};
+use crate::library::Library;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -140,7 +141,11 @@ pub struct Related {
 impl Related {
     /// Where a value that went through a variable was read.
     pub fn origin(u: &taint::Use) -> Vec<Related> {
-        match (u.origin, &u.via) {
+        let (origin, via) = match &u.entry {
+            Some(e) => (e.origin, &e.via),
+            None => (u.origin, &u.via),
+        };
+        match (origin, via) {
             (Some(span), Some(var)) if span != u.span => vec![Related {
                 span,
                 label: format!("{} is read here, into {var}", u.name),
@@ -182,8 +187,15 @@ impl Filter {
 
 /// Run every rule on a parsed file and keep the findings the filter shows
 /// and no comment turns off, in file order. `src` is the file's text, which
-/// fixes rewrite.
-pub fn find(src: &str, stmts: &[Stmt], comments: &[Comment], annotations: &[Annotation], filter: &Filter) -> Vec<Finding> {
+/// fixes rewrite. `library` has the steps it can call.
+pub fn find(
+    src: &str,
+    stmts: &[Stmt],
+    comments: &[Comment],
+    annotations: &[Annotation],
+    library: Option<&Library>,
+    filter: &Filter,
+) -> Vec<Finding> {
     let ignores: Vec<(usize, Vec<&str>)> = comments
         .iter()
         .filter_map(|c| ignored_rules(&c.text).map(|rules| (c.pos.line, rules)))
@@ -194,7 +206,7 @@ pub fn find(src: &str, stmts: &[Stmt], comments: &[Comment], annotations: &[Anno
             applies && rules.contains(&f.rule)
         })
     };
-    let (flows, scripts) = taint::flows(stmts);
+    let (flows, scripts) = taint::flows(stmts, library);
     let source = fix::Source::new(src);
     let fixes: Vec<Option<fix::Fix>> = scripts.iter().map(|s| fix::plan(&source, s)).collect();
     let mut findings: Vec<Finding> = script_injection::check(&flows, &fixes)

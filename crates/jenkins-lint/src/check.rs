@@ -2,6 +2,7 @@
 //! security rules, and their fixes.
 
 use crate::diag::{Diagnostic, Report};
+use crate::library::Library;
 use crate::rules::fix::{Fix, Mode};
 use crate::rules::{self, Filter, Finding, Persona};
 use crate::steps::Catalog;
@@ -57,12 +58,12 @@ pub fn lint_with(src: &str, catalog: Option<&Catalog>, library: bool) -> Report 
 }
 
 /// Audit one file's source text: its findings, or the error that keeps it
-/// from being read as Groovy.
-pub fn find(src: &str, filter: &Filter) -> Result<Vec<Finding>, Diagnostic> {
+/// from being read as Groovy. `library` has the steps it can call.
+pub fn find(src: &str, library: Option<&Library>, filter: &Filter) -> Result<Vec<Finding>, Diagnostic> {
     let (tokens, comments) = lexer::tokenize_with_comments(src)?;
     let annotations = rules::annotations(&tokens);
     let stmts = parser::parse(tokens)?;
-    Ok(rules::find(src, &stmts, &comments, &annotations, filter))
+    Ok(rules::find(src, &stmts, &comments, &annotations, library, filter))
 }
 
 /// A file's findings and its fixes.
@@ -79,13 +80,13 @@ pub struct Fixed {
 }
 
 /// Audit one file and make the fixes that `mode` allows, in memory.
-pub fn fix(src: &str, filter: &Filter, mode: Mode) -> Result<Fixed, Diagnostic> {
-    let mut findings = find(src, filter)?;
-    let working = working_fixes(src, &findings)?;
+pub fn fix(src: &str, library: Option<&Library>, filter: &Filter, mode: Mode) -> Result<Fixed, Diagnostic> {
+    let mut findings = find(src, library, filter)?;
+    let working = working_fixes(src, library, &findings)?;
     keep_fixes(&mut findings, &working);
     let mut chosen: Vec<Fix> = working.iter().filter(|f| mode.applies(f.disposition)).cloned().collect();
     if chosen.len() < working.len() {
-        chosen = working_fixes_of(src, chosen)?;
+        chosen = working_fixes_of(src, library, chosen)?;
     }
     if chosen.is_empty() {
         return Ok(Fixed {
@@ -97,8 +98,8 @@ pub fn fix(src: &str, filter: &Filter, mode: Mode) -> Result<Fixed, Diagnostic> 
     }
     let refs: Vec<&Fix> = chosen.iter().collect();
     let fixed_src = rules::fix::apply(src, &refs);
-    let mut remaining = find(&fixed_src, filter)?;
-    let left = working_fixes(&fixed_src, &remaining)?;
+    let mut remaining = find(&fixed_src, library, filter)?;
+    let left = working_fixes(&fixed_src, library, &remaining)?;
     keep_fixes(&mut remaining, &left);
     let fixed = findings
         .iter()
@@ -115,7 +116,7 @@ pub fn fix(src: &str, filter: &Filter, mode: Mode) -> Result<Fixed, Diagnostic> 
 
 /// The fixes of these findings that work, one per script. A script that
 /// two findings share gets the more cautious of their dispositions.
-fn working_fixes(src: &str, findings: &[Finding]) -> Result<Vec<Fix>, Diagnostic> {
+fn working_fixes(src: &str, library: Option<&Library>, findings: &[Finding]) -> Result<Vec<Fix>, Diagnostic> {
     let mut fixes: Vec<Fix> = Vec::new();
     for fix in findings.iter().filter_map(|f| f.fix.as_ref()) {
         match fixes.iter_mut().find(|f| f.span == fix.span) {
@@ -123,13 +124,13 @@ fn working_fixes(src: &str, findings: &[Finding]) -> Result<Vec<Fix>, Diagnostic
             None => fixes.push(fix.clone()),
         }
     }
-    working_fixes_of(src, fixes)
+    working_fixes_of(src, library, fixes)
 }
 
 /// The fixes that work: the fixed file still parses and has the same
 /// findings as before, less those in the scripts they rewrite. When they do
 /// not all work together, those that work alone, or none.
-fn working_fixes_of(src: &str, fixes: Vec<Fix>) -> Result<Vec<Fix>, Diagnostic> {
+fn working_fixes_of(src: &str, library: Option<&Library>, fixes: Vec<Fix>) -> Result<Vec<Fix>, Diagnostic> {
     if fixes.is_empty() {
         return Ok(fixes);
     }
@@ -138,9 +139,9 @@ fn working_fixes_of(src: &str, fixes: Vec<Fix>) -> Result<Vec<Fix>, Diagnostic> 
         persona: Persona::Auditor,
         ..Filter::default()
     };
-    let before = find(src, &everything)?;
+    let before = find(src, library, &everything)?;
     let works = |chosen: &[&Fix]| {
-        let Ok(after) = find(&rules::fix::apply(src, chosen), &everything) else {
+        let Ok(after) = find(&rules::fix::apply(src, chosen), library, &everything) else {
             return false;
         };
         let rewritten = |f: &Finding| chosen.iter().any(|x| x.span.start <= f.span.start && f.span.end <= x.span.end);
@@ -195,7 +196,7 @@ mod tests {
             "def c = [{}]\ndef d = \"${{c}}\"\nnode {{ sh \"deploy ${{d}}\" }}\n",
             entries.join(", ")
         );
-        let found = || format!("{:?}", super::find(&src, &super::Filter::default()).unwrap());
+        let found = || format!("{:?}", super::find(&src, None, &super::Filter::default()).unwrap());
         let first = found();
         assert!(first.contains("script-injection"), "{first}");
         assert!((0..20).all(|_| found() == first), "{first}");
@@ -432,7 +433,7 @@ mod tests {
                 }
                 seen += 1;
                 let name = path.file_stem().unwrap().to_str().unwrap().to_string();
-                let got: Vec<String> = match super::find(&std::fs::read_to_string(&path).unwrap(), &filter) {
+                let got: Vec<String> = match super::find(&std::fs::read_to_string(&path).unwrap(), None, &filter) {
                     Ok(findings) => findings
                         .iter()
                         .filter(|f| dir.ends_with(f.rule))
@@ -485,7 +486,7 @@ mod tests {
                 cases += 1;
                 let src = std::fs::read_to_string(&path).unwrap();
                 let expected = std::fs::read_to_string(dir.join(format!("{stem}.fixed.groovy"))).unwrap_or_else(|_| src.clone());
-                let fixed = super::fix(&src, &filter, super::Mode::All).unwrap();
+                let fixed = super::fix(&src, None, &filter, super::Mode::All).unwrap();
                 let shown = fixed.findings.iter().any(|f| f.rule == rule);
                 if !shown && !stem.starts_with("s15") {
                     failures.push(format!("{rule}/{stem}: no {rule} finding to fix"));
@@ -497,7 +498,7 @@ mod tests {
                 if fixed.src != src && fixed.remaining.iter().any(|f| f.rule == rule) {
                     failures.push(format!("{rule}/{stem}: a {rule} finding is left"));
                 }
-                let again = super::fix(&fixed.src, &filter, super::Mode::All).unwrap();
+                let again = super::fix(&fixed.src, None, &filter, super::Mode::All).unwrap();
                 if again.src != fixed.src || again.findings.iter().any(|f| f.fix.is_some()) {
                     failures.push(format!("{rule}/{stem}: fixing it again changes it"));
                 }
