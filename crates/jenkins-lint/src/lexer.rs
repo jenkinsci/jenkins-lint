@@ -343,7 +343,7 @@ impl<'a> Lexer<'a> {
                     pos,
                     "Unexpected '/' at the start of a line: Groovy cannot read a slashy string or a division there. Indent the line, or end the line before with the operator",
                 ));
-            } else if c == '/' && (self.regex_allowed() || nl) && self.peek(1) != Some('=') {
+            } else if c == '/' && (self.regex_allowed() || nl && self.peek(1) != Some('=')) {
                 // After a line break, `/` starts a new statement's slashy string.
                 self.slashy(pos)?
             } else if c.is_ascii_digit() || (c == '.' && self.peek(1).is_some_and(|d| d.is_ascii_digit()) && !self.prev_is_value()) {

@@ -683,6 +683,30 @@ error
 # Jenkins: unexpected char: '/'
 error
 
+[s51_method_in_block]
+# Jenkins: Method definition not expected here. Please define the method at an appropriate place or perhaps try using a block/Closure instead.
+error
+
+[s52_assignment_to_string]
+# Jenkins: [name] is a constant expression, but it should be a variable expression
+error
+
+[s53_assignment_to_condition]
+# Jenkins: (params.NAME || name) is a binary expression, but it should be a variable expression
+error
+
+[s54_assignment_in_if]
+# Jenkins: expecting ')', found '='
+error
+
+[s55_tool_without_parentheses]
+# Jenkins: unexpected token: M3
+error
+
+[s56_trailing_comma_in_parameters]
+# Jenkins: unexpected token: )
+error
+
 [v01_minimal]
 valid
 
@@ -990,6 +1014,9 @@ valid
 valid
 
 [v106_agent_strings_and_post_arguments]
+valid
+
+[v107_more_groovy_from_public_files]
 valid
 
 [x01_scripted_pipeline]
