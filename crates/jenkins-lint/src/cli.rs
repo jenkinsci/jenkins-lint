@@ -19,6 +19,7 @@ use crate::check::{fix, lint_with};
 use crate::config::{self, Config};
 use crate::diag::{Report, Severity};
 use crate::discover::{expand_paths, is_library_dir, is_plugins_file, path_match, relative_match};
+use crate::library::Libraries;
 use crate::output::{
     diagnostics_full, diagnostics_text, file_json, findings_full, findings_text, fixed_text, github_annotations, renderer, Docs,
     UnreadableJson,
@@ -639,7 +640,7 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 /// Check one file, and with --fix rewrite it with the fixes made.
-fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>) -> Checked {
+fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>, libraries: &mut Libraries) -> Checked {
     let mode = o.mode();
     let src = match read(path) {
         Ok(s) => s,
@@ -658,7 +659,7 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
     if is_plugins_file(path) {
         return check_plugins_file(src, filter);
     }
-    let parsed = fix(&src, filter, mode);
+    let parsed = fix(&src, libraries.of(path).as_deref(), filter, mode);
     let analyzed = parsed.is_ok();
     let (fixed, findings, text, unreadable) = match parsed {
         Ok(f) if o.fix && f.src != src => match std::fs::write(path, &f.src) {
@@ -839,6 +840,7 @@ pub fn run(o: Options) -> ExitCode {
     let err_renderer = renderer(std::io::stderr().is_terminal());
     let mut out = stdout.lock();
     let mut docs = Docs::default();
+    let mut libraries = Libraries::default();
     for job in &plan.jobs {
         let path = &job.path;
         if let Some(reason) = job.skip {
@@ -850,7 +852,7 @@ pub fn run(o: Options) -> ExitCode {
         }
         let name = path.to_string_lossy();
         let steps = plan.settings[job.settings].steps.as_deref();
-        let mut c = check_file(path, &o, &job.filter, steps);
+        let mut c = check_file(path, &o, &job.filter, steps, &mut libraries);
         c.findings = split(baseline_of(&mut baselines, &plan, job), path, &mut c, o.write_baseline);
         known += c.known;
         if o.show_fixes {
@@ -1107,6 +1109,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
     let mut changed = false;
     let mut items = Vec::new();
     let mut checked = Vec::new();
+    let mut libraries = Libraries::default();
     for job in plan.jobs.iter().filter(|j| j.skip.is_none()) {
         let path = &job.path;
         let name = path.to_string_lossy().into_owned();
@@ -1119,7 +1122,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
                     continue;
                 }
             };
-            match fix(&src, &job.filter, mode) {
+            match fix(&src, libraries.of(path).as_deref(), &job.filter, mode) {
                 Ok(f) => {
                     let diff = rules::fix::diff(&name, &src, &f.src);
                     changed |= !diff.is_empty();
@@ -1132,7 +1135,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
             }
             continue;
         }
-        let mut c = check_file(path, o, &job.filter, plan.settings[job.settings].steps.as_deref());
+        let mut c = check_file(path, o, &job.filter, plan.settings[job.settings].steps.as_deref(), &mut libraries);
         let all = std::mem::take(&mut c.findings);
         let (new, known) = match baseline_of(baselines, plan, job) {
             Some(b) if c.analyzed => b.split(path, &c.text, all),

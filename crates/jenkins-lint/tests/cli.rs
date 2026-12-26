@@ -1343,3 +1343,225 @@ fn the_config_names_the_baseline() {
     let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
     assert_eq!((r.code, r.out.as_str()), (0, "No new findings, 2 in the baseline\n"), "{}", r.err);
 }
+
+const CREDS: &str = "withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {";
+const CURL: &str = "sh \"curl -u admin:${token} https://nexus.example.com\"";
+
+/// A shared library whose steps put their argument into a script, with a
+/// Jenkinsfile that passes them a secret.
+fn library() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    write(
+        dir.path(),
+        "Jenkinsfile",
+        &format!("node {{\n  {CREDS}\n    deploy(TOKEN)\n    deploy.toProd(TOKEN)\n    publish(token: TOKEN)\n  }}\n}}\n"),
+    );
+    write(
+        dir.path(),
+        "vars/deploy.groovy",
+        &format!("def call(String token) {{\n  {CURL}\n}}\ndef toProd(String token) {{\n  {CURL}\n}}\n"),
+    );
+    write(
+        dir.path(),
+        "vars/publish.groovy",
+        "def call(Map config) {\n  sh \"curl -u admin:${config.token} https://nexus.example.com\"\n}\n",
+    );
+    dir
+}
+
+/// line:column of each finding in a Jenkinsfile with this code inside
+/// `withCredentials`, which is on line 1.
+fn passed(dir: &Path, code: &str) -> Vec<String> {
+    write(dir, "Jenkinsfile", &format!("{CREDS}\n{code}\n}}\n"));
+    let r = run(dir, &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(r.err, "");
+    r.out
+        .lines()
+        .filter_map(|l| l.strip_prefix("Jenkinsfile:")?.split_once(": ").map(|(at, _)| at.to_string()))
+        .collect()
+}
+
+#[test]
+fn values_are_followed_into_library_steps() {
+    let dir = library();
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1);
+    for (at, step) in [
+        ("3:12", "vars/deploy.groovy:2"),
+        ("4:19", "vars/deploy.groovy:5"),
+        ("5:20", "vars/publish.groovy:2"),
+    ] {
+        let line = format!("Jenkinsfile:{at}: high: secret-interpolation: TOKEN is a secret, and in {step}, Groovy puts it into ");
+        assert!(r.out.contains(&line), "{line}\n{}", r.out);
+    }
+    assert!(r.out.contains("3 findings (3 high)"), "{}", r.out);
+    // Alone, as a pre-commit hook gets it, the file has the same findings.
+    let alone = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(alone.out, r.out);
+    let json = run(dir.path(), &["--output-format", "json", "."]);
+    assert_eq!(json.out.matches("\"rule\":\"secret-interpolation\"").count(), 3, "{}", json.out);
+    let github = run(dir.path(), &["--output-format", "github", "."]);
+    assert_eq!(github.out.matches("file=Jenkinsfile,").count(), 3, "{}", github.out);
+    let sarif = run(dir.path(), &["--output-format", "sarif", "."]);
+    assert_eq!(sarif.out.matches("\"ruleId\":\"secret-interpolation\"").count(), 3, "{}", sarif.out);
+}
+
+#[test]
+fn library_steps_that_read_the_environment_are_fine() {
+    let dir = library();
+    write(
+        dir.path(),
+        "vars/deploy.groovy",
+        "def call(String token) {\n  withEnv([\"NEXUS_TOKEN=${token}\"]) {\n    sh 'curl -u \"admin:$NEXUS_TOKEN\" https://nexus.example.com'\n  }\n}\n",
+    );
+    assert!(passed(dir.path(), "deploy(TOKEN)").is_empty());
+    // A key that the step does not put into a script.
+    assert!(passed(dir.path(), "publish([secret: TOKEN, token: 'x'])").is_empty());
+}
+
+#[test]
+fn input_is_followed_into_library_steps() {
+    let dir = library();
+    write(dir.path(), "Jenkinsfile", "node {\n  deploy(env.CHANGE_TITLE)\n}\n");
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    assert!(
+        r.out
+            .contains("Jenkinsfile:2:10: high: script-injection: CHANGE_TITLE is the pull request title")
+            && r.out.contains("in vars/deploy.groovy:2, "),
+        "{}",
+        r.out
+    );
+}
+
+#[test]
+fn names_of_the_file_hide_library_steps() {
+    let dir = library();
+    // Its own method, even called with other arguments than it takes.
+    assert_eq!(
+        passed(
+            dir.path(),
+            "deploy(TOKEN)\n}\ndef deploy(t, target = 'prod') {\n  sh \"deploy ${t}\""
+        ),
+        ["5:14"]
+    );
+    assert!(passed(dir.path(), "deploy(TOKEN)\n}\ndef deploy() {").is_empty());
+    assert!(passed(dir.path(), "def deploy = load 'deploy.groovy'\ndeploy(TOKEN)\ndeploy.toProd(TOKEN)").is_empty());
+    assert!(passed(dir.path(), "node { deploy = load 'deploy.groovy' }\nnode { deploy.toProd(TOKEN) }").is_empty());
+    assert!(passed(dir.path(), "steps.each { deploy -> deploy.toProd(TOKEN) }").is_empty());
+}
+
+#[test]
+fn a_library_step_s_own_problems_stay_in_its_file() {
+    let dir = library();
+    write(
+        dir.path(),
+        "vars/deploy.groovy",
+        "def call(String token) {\n  sh \"echo ${env.CHANGE_TITLE}\"\n  env.TITLE = env.CHANGE_TITLE\n}\n",
+    );
+    write(
+        dir.path(),
+        "Jenkinsfile",
+        &format!("{CREDS}\n  deploy(TOKEN)\n  sh \"$TITLE\"\n}}\n"),
+    );
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.out.matches(": script-injection: ").count(), 1, "{}", r.out);
+    assert!(!r.out.contains("Jenkinsfile:"), "{}", r.out);
+}
+
+#[test]
+fn calls_into_library_steps_can_be_ignored() {
+    let dir = library();
+    assert!(passed(dir.path(), "// jenkins-lint: ignore[secret-interpolation] fake\ndeploy(\n  TOKEN)").is_empty());
+    assert!(passed(dir.path(), "deploy(TOKEN) // jenkins-lint: ignore[secret-interpolation] fake").is_empty());
+}
+
+#[test]
+fn library_steps_are_followed_into_their_methods_and_other_steps() {
+    let dir = library();
+    write(
+        dir.path(),
+        "vars/ship.groovy",
+        "def call(Map config) {\n  upload(config.token)\n}\ndef upload(t) {\n  deploy.toProd(t)\n}\n",
+    );
+    assert_eq!(passed(dir.path(), "ship(token: TOKEN)"), ["2:13"]);
+    // Between the steps of a library too.
+    write(
+        dir.path(),
+        "vars/all.groovy",
+        &format!("def call() {{\n  {CREDS}\n    deploy(TOKEN)\n  }}\n}}\n"),
+    );
+    let r = run(dir.path(), &["--output-format", "concise", "vars/all.groovy"]);
+    assert!(r.out.contains("all.groovy:3:12: high: secret-interpolation"), "{}", r.out);
+    // A step that calls itself.
+    write(dir.path(), "vars/loop.groovy", "def call(t) {\n  loop(t)\n  sh t\n}\n");
+    assert_eq!(passed(dir.path(), "loop(TOKEN)"), ["2:6"]);
+}
+
+#[test]
+fn a_library_call_is_reported_once_per_value() {
+    let dir = library();
+    write(
+        dir.path(),
+        "vars/deploy.groovy",
+        "def call(a, b = '') {\n  echo \"$a\"\n  sh \"one $a\"\n  sh \"two $a $b\"\n  bat \"three $a\"\n}\n",
+    );
+    // At each call, where the value goes in.
+    assert_eq!(passed(dir.path(), "def t = TOKEN\ndeploy(t)\ndeploy(t)"), ["3:8", "4:8"]);
+    let r = run(dir.path(), &["--persona", "auditor", "--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(r.out.matches(": secret-interpolation: ").count(), 2, "{}", r.out);
+    let r = run(dir.path(), &["Jenkinsfile"]);
+    assert!(r.out.contains("----- TOKEN is read here, into t\n"), "{}", r.out);
+    // Through a Map, at the call too.
+    assert_eq!(passed(dir.path(), "def c = [token: TOKEN]\npublish(c)"), ["3:9"]);
+    // The step's own argument is said by the finding in its script.
+    write(dir.path(), "Jenkinsfile", &format!("{CREDS}\n  deploy(\"x $TOKEN\")\n}}\n"));
+    let r = run(dir.path(), &["--persona", "auditor", "--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(r.out.matches(": secret-interpolation: ").count(), 1, "{}", r.out);
+    assert!(r.out.contains("Jenkinsfile:2:13: high: "), "{}", r.out);
+}
+
+#[test]
+fn steps_come_from_the_nearest_library() {
+    let dir = library();
+    let safe = "def call(String token) {\n  echo 'safe'\n}\n";
+    write(dir.path(), "team/vars/deploy.groovy", safe);
+    let call = format!("{CREDS}\n  deploy(TOKEN)\n}}\n");
+    write(dir.path(), "team/jobs/Jenkinsfile", &call);
+    write(dir.path(), "jobs/Jenkinsfile", &call);
+    write(dir.path(), "nested/.git/HEAD", "");
+    write(dir.path(), "nested/Jenkinsfile", &call);
+    std::fs::remove_file(dir.path().join("Jenkinsfile")).unwrap();
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(found(&r.out), ["jobs/Jenkinsfile:secret-interpolation"], "{}", r.out);
+    // From inside a directory too.
+    let r = run(&dir.path().join("jobs"), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(found(&r.out), ["Jenkinsfile:secret-interpolation"], "{}", r.out);
+}
+
+#[test]
+fn library_steps_that_cannot_be_read() {
+    let dir = library();
+    write(dir.path(), "vars/deploy.groovy", "def x = {\n");
+    assert!(passed(dir.path(), "deploy(TOKEN)\ndeploy.toProd(TOKEN)").is_empty());
+    // Two methods that both take the argument: which one runs is not known.
+    write(
+        dir.path(),
+        "vars/publish.groovy",
+        "def call(String token) {\n  sh \"$token\"\n}\ndef call(Map c) {\n  echo c.target\n}\n",
+    );
+    assert!(passed(dir.path(), "publish(token: TOKEN)").is_empty());
+}
+
+#[test]
+fn a_fix_leaves_calls_into_the_library() {
+    let dir = library();
+    assert_eq!(passed(dir.path(), "deploy(TOKEN)\nsh \"x $TOKEN\""), ["2:8", "3:7"]);
+    let r = run(
+        dir.path(),
+        &["--fix", "--unsafe-fixes", "--output-format", "concise", "Jenkinsfile"],
+    );
+    assert!(r.out.contains("Found 2 findings (1 fixed, 1 remaining)."), "{}", r.out);
+    let text = std::fs::read_to_string(dir.path().join("Jenkinsfile")).unwrap();
+    assert!(text.contains("deploy(TOKEN)\nsh 'x \"$TOKEN\"'"), "{text}");
+}

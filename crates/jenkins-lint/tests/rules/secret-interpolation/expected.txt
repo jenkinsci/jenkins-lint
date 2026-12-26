@@ -35,6 +35,9 @@ none
 [tn11_map_other_key]
 none
 
+[tn12_map_copy_other_key]
+none
+
 [tp01_username_password]
 7:33 low high pedantic USER
 7:41 high high regular PASS
@@ -120,3 +123,9 @@ none
 8:50 high high regular TOKEN
 9:31 high high regular TOKEN
 15:31 high high regular TOKEN
+
+[tp21_map_copy]
+3:27 high high regular TOKEN
+5:27 high high regular TOKEN
+13:31 high high regular TOKEN
+14:20 high high regular TOKEN

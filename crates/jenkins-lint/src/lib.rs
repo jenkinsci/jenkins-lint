@@ -10,6 +10,7 @@ pub mod config;
 pub mod diag;
 pub mod discover;
 pub mod lexer;
+pub mod library;
 pub mod noncps;
 pub mod output;
 pub mod parser;

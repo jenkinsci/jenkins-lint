@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use super::fix::{Disposition, Fix};
-use super::taint::{self, Flow, How, Label, Sink, Use};
+use super::taint::{self, Flow, How, Label, Sink};
 use super::{Confidence, Finding, Persona, Related, Rule, Severity};
 use crate::ast::{Arg, Expr};
 
@@ -44,7 +44,7 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
                     Kind::Credential => (Severity::High, Confidence::Medium, Persona::Pedantic),
                     Kind::Username => (Severity::Low, Confidence::High, Persona::Pedantic),
                 };
-                (severity, confidence, persona, shell_message(&f.value, kind, &f.step))
+                (severity, confidence, persona, shell_message(f, kind))
             }
             // Jenkins warns about a secret interpolated into any step's
             // argument, but outside a script it does less harm.
@@ -53,9 +53,10 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
                 Confidence::High,
                 Persona::Pedantic,
                 format!(
-                    "{}, and Groovy interpolates it into an argument of {}, which Jenkins warns about. \
+                    "{}, and {}Groovy interpolates it into an argument of {}, which Jenkins warns about. \
                      Keep secrets out of Groovy strings.",
                     what(&f.value.name, kind),
+                    taint::in_library(f),
                     f.step
                 ),
             ),
@@ -179,8 +180,8 @@ fn what(name: &str, kind: Kind) -> String {
     }
 }
 
-fn shell_message(u: &Use, kind: Kind, step: &str) -> String {
-    let n = &u.name;
+fn shell_message(f: &Flow, kind: Kind) -> String {
+    let (n, step) = (&f.value.name, f.step.as_str());
     let example = match step {
         "bat" => format!("bat '... %{n}% ...'"),
         "powershell" | "pwsh" => format!("{step} '... $env:{n} ...'"),
@@ -188,11 +189,17 @@ fn shell_message(u: &Use, kind: Kind, step: &str) -> String {
         "run" | "withRun" => format!("{step}('... \"${n}\" ...')"),
         _ => format!("{step} '... \"${n}\" ...'"),
     };
+    // The step may be called with another variable than this one.
+    let fix = if f.library.is_some() {
+        "Set it there with withEnv and use"
+    } else {
+        "Use"
+    };
     format!(
         "{}, and {}: the process arguments show it, and shell metacharacters in it run. \
-         Use single quotes, as in {example}, so that the shell reads it from the environment.",
+         {fix} single quotes, as in {example}, so that the shell reads it from the environment.",
         what(n, kind),
-        taint::how_it_gets_there(u, step)
+        taint::how_it_gets_there(f)
     )
 }
 
@@ -204,7 +211,7 @@ mod tests {
 
     fn messages(src: &str, filter: Filter) -> Vec<String> {
         let (tokens, comments) = tokenize_with_comments(src).unwrap();
-        find(src, &parse(tokens).unwrap(), &comments, &[], &filter)
+        find(src, &parse(tokens).unwrap(), &comments, &[], None, &filter)
             .into_iter()
             .map(|f| f.message)
             .collect()

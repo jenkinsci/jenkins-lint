@@ -44,6 +44,8 @@ It finds the value however it gets there:
 - `sh script: "...", returnStdout: true`, and `"""..."""` strings
 - a method or closure of the same file that the value is passed to, as in
   `notify(env.CHANGE_TITLE)` with `def notify(String t) { sh "echo ${t}" }`
+- a [shared library step](../usage.md#shared-library-steps) of the same
+  project; the call is reported, with the line in `vars/`
 
 The values it knows, and who chooses them:
 
