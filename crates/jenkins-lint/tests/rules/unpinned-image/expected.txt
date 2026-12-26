@@ -14,6 +14,9 @@ none
 [tn04_ignore_comment]
 none
 
+[tn05_own_images]
+none
+
 [tp01_docker_agent]
 4:19 medium high regular maven
 

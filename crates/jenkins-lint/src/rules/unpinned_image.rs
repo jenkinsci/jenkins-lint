@@ -43,14 +43,22 @@ fn version(image: &str) -> Version<'_> {
 
 pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     let mut findings = Vec::new();
+    let built = built(stmts);
+    let mut pushed: Vec<Pos> = Vec::new();
     visit(stmts, &mut |node| {
         let Node::Expr(e) = node else { return };
+        // `docker.image('app').push()` pulls nothing.
+        if let Expr::Prop { obj, name, .. } = e {
+            if name == "push" || name == "tag" {
+                pushed.push(obj.pos());
+            }
+        }
         // `docker.image('maven').inside { }`
         if let Expr::Call { callee, args, pos, .. } = e {
             if matches!(callee.as_ref(), Expr::Prop { obj, name, .. }
                 if name == "image" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker"))
             {
-                if let Some(Arg::Pos(image)) = args.first() {
+                if let Some(Arg::Pos(image)) = args.first().filter(|_| !pushed.contains(pos)) {
                     report(image, pos.line, "docker.image(...)", &mut findings);
                 }
                 return;
@@ -88,7 +96,46 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
             _ => {}
         }
     });
+    findings.retain(|f| {
+        !built
+            .iter()
+            .any(|b| f.message.strip_prefix(b.as_str()).is_some_and(|m| m.starts_with([' ', ':'])))
+    });
     findings
+}
+
+/// The images that the file builds itself, without their tags: `app` in
+/// `docker.build('app:1')` and in `sh 'docker build -t app .'`.
+fn built(stmts: &[Stmt]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut add = |image: &str| {
+        let image = image.trim_matches(['"', '\'']);
+        let name = image.rfind('/').map_or(0, |i| i + 1);
+        let end = image[name..].find(':').map_or(image.len(), |i| name + i);
+        if end > name {
+            out.push(image[..end].to_string());
+        }
+    };
+    visit(stmts, &mut |node| match node {
+        Node::Expr(Expr::Call { callee, args, .. }) => {
+            if let (Expr::Prop { obj, name, .. }, Some(Arg::Pos(Expr::Str { value, .. }))) = (callee.as_ref(), args.first()) {
+                if name == "build" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker") {
+                    add(value);
+                }
+            }
+        }
+        Node::Expr(Expr::Str { value, .. }) if value.contains("docker") => {
+            for line in value.replace("\\\n", " ").lines() {
+                let mut words = line.split_whitespace().skip_while(|w| *w != "docker");
+                if words.any(|w| w == "build") {
+                    let words: Vec<&str> = words.collect();
+                    words.windows(2).filter(|w| w[0] == "-t" || w[0] == "--tag").for_each(|w| add(w[1]));
+                }
+            }
+        }
+        _ => {}
+    });
+    out
 }
 
 fn report(image: &Expr, stmt_line: usize, used_by: &str, findings: &mut Vec<Finding>) {
