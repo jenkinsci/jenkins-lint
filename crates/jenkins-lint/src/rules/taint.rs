@@ -113,7 +113,8 @@ pub fn how_it_gets_there(u: &Use, step: &str) -> String {
 
 /// Every flow in a file, in the order the walk meets them, and the script
 /// literals passed straight to shell steps.
-pub fn flows(stmts: &[Stmt]) -> (Vec<Flow>, Vec<Script>) {
+/// Follow tainted values through methods in checked shared library files.
+pub fn flows_with_libraries<'a>(stmts: &'a [Stmt], libraries: &'a [(String, Vec<Stmt>)]) -> (Vec<Flow>, Vec<Script>) {
     let sources = script_injection::sources(stmts);
     let root = sources
         .names
@@ -125,8 +126,23 @@ pub fn flows(stmts: &[Stmt]) -> (Vec<Flow>, Vec<Script>) {
         prefixes: sources.prefixes,
         images: docker_images(stmts),
         checked_out: has_default_declarative_checkout(stmts),
-        helpers: methods(stmts),
+        helpers: {
+            let mut helpers = methods(stmts, false);
+            for (library_name, library) in libraries {
+                let library_methods = methods(library, true);
+                if let Some(call) = library_methods.get("call") {
+                    helpers.entry(library_name.clone()).or_default().extend(call.iter().copied());
+                }
+                for (method_name, found) in library_methods {
+                    if method_name != "call" {
+                        helpers.entry(format!("{library_name}.{method_name}")).or_default().extend(found);
+                    }
+                }
+            }
+            helpers
+        },
         calling: Vec::new(),
+        external_calling: 0,
         flows: Vec::new(),
         scripts: Vec::new(),
     };
@@ -152,11 +168,12 @@ struct Helper<'a> {
     /// A method sees only the build's variables; a closure, the ones
     /// around it.
     method: bool,
+    external: bool,
 }
 
 /// The methods a file defines: Groovy can call them before their
 /// definition.
-fn methods(stmts: &[Stmt]) -> HashMap<String, Vec<Helper<'_>>> {
+fn methods(stmts: &[Stmt], external: bool) -> HashMap<String, Vec<Helper<'_>>> {
     let mut out: HashMap<String, Vec<Helper>> = HashMap::new();
     for s in stmts {
         if let Stmt::MethodDef { name, params, body, .. } = s {
@@ -164,6 +181,7 @@ fn methods(stmts: &[Stmt]) -> HashMap<String, Vec<Helper<'_>>> {
                 params,
                 body,
                 method: true,
+                external,
             };
             out.entry(name.clone()).or_default().push(helper);
         }
@@ -202,6 +220,7 @@ struct Walker<'a> {
     helpers: HashMap<String, Vec<Helper<'a>>>,
     /// The helpers whose bodies the walk is in, for a call into them.
     calling: Vec<String>,
+    external_calling: usize,
     flows: Vec<Flow>,
     scripts: Vec<Script>,
 }
@@ -278,6 +297,7 @@ impl<'a> Walker<'a> {
                         params,
                         body,
                         method: false,
+                        external: false,
                     };
                     self.helpers.insert(name.clone(), vec![helper]);
                 }
@@ -296,7 +316,23 @@ impl<'a> Walker<'a> {
     fn expr(&mut self, e: &'a Expr, line: usize) {
         match e {
             Expr::Call { callee, args, .. } => {
-                match (callee.method_name(), callee.as_ref()) {
+                let qualified_helper = match callee.as_ref() {
+                    Expr::Prop { obj, name, .. } => match obj.as_ref() {
+                        Expr::Ident { name: receiver, .. } => {
+                            let qualified = format!("{receiver}.{name}");
+                            // A local variable or parameter shadows a vars/
+                            // global with the same name. Only resolve the
+                            // qualified library method when this identifier
+                            // is not bound in any active lexical scope.
+                            (!self.scopes.iter().any(|scope| scope.contains_key(receiver)) && self.helpers.contains_key(&qualified))
+                                .then_some(qualified)
+                        }
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let method = qualified_helper.or_else(|| callee.method_name().map(str::to_string));
+                match (method.as_deref(), callee.as_ref()) {
                     (Some(name), _) => match name {
                         "withCredentials" => return self.with_credentials(args),
                         "withEnv" => return self.with_env(args, line),
@@ -458,7 +494,7 @@ impl<'a> Walker<'a> {
         let mut keys: BTreeMap<String, Vec<Use>> = BTreeMap::new();
         for a in args {
             if let Arg::Named { key, value, .. } = a {
-                keys.entry(key.clone()).or_default().extend(self.uses(value, true));
+                keys.entry(key.clone()).or_default().extend(self.call_uses(value, helper.external));
             }
         }
         let has_named = args.iter().any(|a| matches!(a, Arg::Named { .. }));
@@ -469,8 +505,9 @@ impl<'a> Walker<'a> {
                 Arg::Pos(e) => match e {
                     Expr::Ident { name, .. } => match self.scopes.iter().rev().find_map(|s| s.get(name)) {
                         Some(map @ Binding::Map(_)) => Some(map.clone()),
-                        _ => Some(Binding::Holds(self.uses(e, true), false)),
+                        _ => Some(Binding::Holds(self.call_uses(e, helper.external), false)),
                     },
+                    _ if helper.external => Some(Binding::Holds(self.call_uses(e, true), false)),
                     _ => Some(self.binding(e)),
                 },
                 Arg::Named { .. } => None,
@@ -502,9 +539,21 @@ impl<'a> Walker<'a> {
         }
         let outer = if helper.method { self.scopes.split_off(1) } else { Vec::new() };
         self.calling.push(name.to_string());
+        self.external_calling += usize::from(helper.external);
         self.scoped(params, helper.body);
+        self.external_calling -= usize::from(helper.external);
         self.calling.pop();
         self.scopes.extend(outer);
+    }
+
+    fn call_uses(&self, expr: &Expr, external: bool) -> Vec<Use> {
+        let mut uses = self.uses(expr, true);
+        if external {
+            for value in &mut uses {
+                value.origin.get_or_insert(value.span);
+            }
+        }
+        uses
     }
 
     /// Record the labeled values in `value` as flows into `step`, once per
@@ -522,7 +571,10 @@ impl<'a> Walker<'a> {
                 step: step.to_string(),
                 value: u,
                 stmt_line: line,
-                script,
+                // The script literal belongs to the library file, so a fix
+                // planned against this pipeline's source would use the wrong
+                // offsets. Keep the finding, but do not offer that fix here.
+                script: if self.external_calling > 0 { None } else { script },
             });
         }
     }
@@ -856,7 +908,11 @@ impl<'a> Walker<'a> {
         match self.scopes.iter().rev().find_map(|s| s.get(var)) {
             Some(Binding::Source(label)) => out.push(source(*label)),
             Some(Binding::Map(keys)) => out.extend(keys.values().flatten().map(|u| Use {
-                span,
+                span: if self.external_calling > 0 {
+                    u.origin.unwrap_or(span)
+                } else {
+                    span
+                },
                 how,
                 via: Some(var.to_string()),
                 via_env: false,
@@ -864,7 +920,11 @@ impl<'a> Walker<'a> {
                 ..u.clone()
             })),
             Some(Binding::Holds(held, env)) => out.extend(held.iter().map(|u| Use {
-                span,
+                span: if self.external_calling > 0 {
+                    u.origin.unwrap_or(span)
+                } else {
+                    span
+                },
                 how,
                 via: Some(var.to_string()),
                 via_env: *env,

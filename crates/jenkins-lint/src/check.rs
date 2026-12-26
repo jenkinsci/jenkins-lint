@@ -59,10 +59,30 @@ pub fn lint_with(src: &str, catalog: Option<&Catalog>, library: bool) -> Report 
 /// Audit one file's source text: its findings, or the error that keeps it
 /// from being read as Groovy.
 pub fn find(src: &str, filter: &Filter) -> Result<Vec<Finding>, Diagnostic> {
+    find_with_libraries(src, &[], filter)
+}
+
+/// Audit one file and follow tainted values into methods from the supplied
+/// shared library sources.
+pub fn find_with_libraries(src: &str, libraries: &[(String, String)], filter: &Filter) -> Result<Vec<Finding>, Diagnostic> {
     let (tokens, comments) = lexer::tokenize_with_comments(src)?;
     let annotations = rules::annotations(&tokens);
     let stmts = parser::parse(tokens)?;
-    Ok(rules::find(src, &stmts, &comments, &annotations, filter))
+    let parsed_libraries: Vec<(String, Vec<crate::ast::Stmt>)> = libraries
+        .iter()
+        .filter_map(|(name, source)| {
+            let (tokens, _) = lexer::tokenize_with_comments(source).ok()?;
+            Some((name.clone(), parser::parse(tokens).ok()?))
+        })
+        .collect();
+    Ok(rules::find_with_libraries(
+        src,
+        &stmts,
+        &parsed_libraries,
+        &comments,
+        &annotations,
+        filter,
+    ))
 }
 
 /// A file's findings and its fixes.
@@ -80,7 +100,13 @@ pub struct Fixed {
 
 /// Audit one file and make the fixes that `mode` allows, in memory.
 pub fn fix(src: &str, filter: &Filter, mode: Mode) -> Result<Fixed, Diagnostic> {
-    let mut findings = find(src, filter)?;
+    fix_with_libraries(src, &[], filter, mode)
+}
+
+/// Audit and fix a file, following tainted values into supplied shared
+/// library methods. The reports remain attached to the file being checked.
+pub fn fix_with_libraries(src: &str, libraries: &[(String, String)], filter: &Filter, mode: Mode) -> Result<Fixed, Diagnostic> {
+    let mut findings = find_with_libraries(src, libraries, filter)?;
     let working = working_fixes(src, &findings)?;
     keep_fixes(&mut findings, &working);
     let mut chosen: Vec<Fix> = working.iter().filter(|f| mode.applies(f.disposition)).cloned().collect();
@@ -97,7 +123,7 @@ pub fn fix(src: &str, filter: &Filter, mode: Mode) -> Result<Fixed, Diagnostic> 
     }
     let refs: Vec<&Fix> = chosen.iter().collect();
     let fixed_src = rules::fix::apply(src, &refs);
-    let mut remaining = find(&fixed_src, filter)?;
+    let mut remaining = find_with_libraries(&fixed_src, libraries, filter)?;
     let left = working_fixes(&fixed_src, &remaining)?;
     keep_fixes(&mut remaining, &left);
     let fixed = findings

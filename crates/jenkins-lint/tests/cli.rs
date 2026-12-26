@@ -141,6 +141,40 @@ fn a_valid_file_passes_with_one_line() {
 }
 
 #[test]
+fn follows_secret_through_shared_library_dispatch_without_unrelated_matches() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "Jenkinsfile",
+        "node {\n  withCredentials([string(credentialsId: 'secret', variable: 'TOKEN')]) {\n    deploy(TOKEN)\n    deploy.toProd(TOKEN)\n    publish(token: TOKEN)\n    toProd(TOKEN)\n    deploy('main')\n    { def deploy = new Object(); deploy.toProd(TOKEN) }\n  }\n}\n",
+    );
+    write(
+        dir.path(),
+        "vars/deploy.groovy",
+        "def call(String token) { sh \"echo ${token}\" }\ndef toProd(String token) { sh \"echo ${token}\" }\n",
+    );
+    write(
+        dir.path(),
+        "vars/publish.groovy",
+        "def call(Map config) {\n    sh \"echo ${config.token}\"\n    withEnv([\"TOKEN=${config.token}\"]) { sh 'echo \"$TOKEN\"' }\n}\n",
+    );
+
+    let r = run(dir.path(), &["--persona", "auditor", "."]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert!(r.out.contains("Jenkinsfile:3:"), "{}", r.out);
+    assert!(r.out.contains("Jenkinsfile:4:"), "{}", r.out);
+    assert!(r.out.contains("publish(token: TOKEN)"), "{}", r.out);
+    assert_eq!(r.out.matches("high[secret-interpolation]").count(), 3, "{}", r.out);
+    assert!(!r.out.contains("Jenkinsfile:6:"), "unrelated bare helper was resolved: {}", r.out);
+    assert!(!r.out.contains("Jenkinsfile:7:"), "untainted control was reported: {}", r.out);
+    assert!(
+        !r.out.contains("Jenkinsfile:8:"),
+        "shadowed library receiver was reported: {}",
+        r.out
+    );
+}
+
+#[test]
 fn errors_and_findings_in_one_run() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", &INJECTION.replace("agent any", "agent"));

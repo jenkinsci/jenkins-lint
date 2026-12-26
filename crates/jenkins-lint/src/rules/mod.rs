@@ -184,6 +184,19 @@ impl Filter {
 /// and no comment turns off, in file order. `src` is the file's text, which
 /// fixes rewrite.
 pub fn find(src: &str, stmts: &[Stmt], comments: &[Comment], annotations: &[Annotation], filter: &Filter) -> Vec<Finding> {
+    find_with_libraries(src, stmts, &[], comments, annotations, filter)
+}
+
+/// Run every rule and follow tainted values into methods from checked shared
+/// library files. Only the current file's statements produce other findings.
+pub fn find_with_libraries(
+    src: &str,
+    stmts: &[Stmt],
+    libraries: &[(String, Vec<Stmt>)],
+    comments: &[Comment],
+    annotations: &[Annotation],
+    filter: &Filter,
+) -> Vec<Finding> {
     let ignores: Vec<(usize, Vec<&str>)> = comments
         .iter()
         .filter_map(|c| ignored_rules(&c.text).map(|rules| (c.pos.line, rules)))
@@ -194,7 +207,7 @@ pub fn find(src: &str, stmts: &[Stmt], comments: &[Comment], annotations: &[Anno
             applies && rules.contains(&f.rule)
         })
     };
-    let (flows, scripts) = taint::flows(stmts);
+    let (flows, scripts) = taint::flows_with_libraries(stmts, libraries);
     let source = fix::Source::new(src);
     let fixes: Vec<Option<fix::Fix>> = scripts.iter().map(|s| fix::plan(&source, s)).collect();
     let mut findings: Vec<Finding> = script_injection::check(&flows, &fixes)

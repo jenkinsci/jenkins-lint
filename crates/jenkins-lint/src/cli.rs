@@ -607,6 +607,12 @@ fn in_library(path: &Path) -> bool {
     path.parent().is_some_and(is_library_dir)
 }
 
+/// A `vars/*.groovy` script is callable as a Pipeline global step by its
+/// filename. `src/` classes are not globals and must not enter this lookup.
+fn is_library_step(path: &Path) -> bool {
+    in_library(path) && path.parent().and_then(Path::file_name).is_some_and(|name| name == "vars")
+}
+
 /// What checking one file found.
 struct Checked {
     /// Read error, as printed.
@@ -640,6 +646,16 @@ fn read(path: &Path) -> Result<String, String> {
 
 /// Check one file, and with --fix rewrite it with the fixes made.
 fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>) -> Checked {
+    check_file_with_libraries(path, o, filter, steps, &[])
+}
+
+fn check_file_with_libraries(
+    path: &Path,
+    o: &Options,
+    filter: &Filter,
+    steps: Option<&Catalog>,
+    libraries: &[(String, String)],
+) -> Checked {
     let mode = o.mode();
     let src = match read(path) {
         Ok(s) => s,
@@ -658,7 +674,11 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
     if is_plugins_file(path) {
         return check_plugins_file(src, filter);
     }
-    let parsed = fix(&src, filter, mode);
+    let parsed = if in_library(path) {
+        fix(&src, filter, mode)
+    } else {
+        crate::check::fix_with_libraries(&src, libraries, filter, mode)
+    };
     let analyzed = parsed.is_ok();
     let (fixed, findings, text, unreadable) = match parsed {
         Ok(f) if o.fix && f.src != src => match std::fs::write(path, &f.src) {
@@ -824,6 +844,15 @@ pub fn run(o: Options) -> ExitCode {
     }
 
     let mode = o.mode();
+    // Resolve Jenkinsfile calls into library steps when a directory scan
+    // includes those sources. Their own syntax errors remain reported by
+    // their individual jobs below.
+    let libraries: Vec<(String, String)> = plan
+        .jobs
+        .iter()
+        .filter(|job| job.skip.is_none() && is_library_step(&job.path))
+        .filter_map(|job| Some((job.path.file_stem()?.to_string_lossy().into_owned(), read(&job.path).ok()?)))
+        .collect();
     let checked = plan.jobs.iter().filter(|j| j.skip.is_none()).count();
     let mut counts = [0usize; 3]; // high, medium, low
     let mut fixed = 0;
@@ -850,7 +879,7 @@ pub fn run(o: Options) -> ExitCode {
         }
         let name = path.to_string_lossy();
         let steps = plan.settings[job.settings].steps.as_deref();
-        let mut c = check_file(path, &o, &job.filter, steps);
+        let mut c = check_file_with_libraries(path, &o, &job.filter, steps, &libraries);
         c.findings = split(baseline_of(&mut baselines, &plan, job), path, &mut c, o.write_baseline);
         known += c.known;
         if o.show_fixes {
