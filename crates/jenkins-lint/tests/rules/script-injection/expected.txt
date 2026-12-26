@@ -144,3 +144,15 @@ none
 
 [tp21_map_literal]
 3:14 high high regular CHANGE_TITLE
+
+[tp22_library_class]
+4:33 high high regular CHANGE_BRANCH
+5:25 medium medium regular params.TARGET
+6:71 medium medium regular params.HOSTS
+
+[tp23_branches]
+5:11 low low auditor TAG_NAME
+5:11 medium medium regular params.VERSION
+13:15 medium medium regular params.VERSION
+19:11 high high regular CHANGE_TITLE
+19:11 medium medium regular params.VERSION

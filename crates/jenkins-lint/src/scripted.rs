@@ -75,7 +75,7 @@ impl<'a> Walker<'a> {
                 Stmt::Decl { value: Some(v), .. } => self.expr(v),
                 Stmt::MethodDef { body, .. } => self.stmts(body),
                 Stmt::Control { bodies, .. } => bodies.iter().for_each(|b| self.stmts(b)),
-                Stmt::Decl { .. } | Stmt::Other { .. } => {}
+                Stmt::Decl { .. } | Stmt::Class { .. } | Stmt::Other { .. } => {}
             }
         }
     }

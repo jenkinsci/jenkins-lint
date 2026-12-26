@@ -17,6 +17,8 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Stmt>, Diagnostic> {
         in_group: false,
         depth: 0,
         command_start: 0,
+        member: false,
+        constructor: usize::MAX,
     };
     let stmts = p.stmts_until(None)?;
     Ok(stmts)
@@ -57,6 +59,10 @@ struct Parser {
     /// assignment, a command's first argument. Only there does Groovy take
     /// a number with letters after it, `6ce8`, as `6 ce8`.
     command_start: usize,
+    /// The next declaration is a member of a type: a method may have no body.
+    member: bool,
+    /// Where a constructor's body starts, which may call `super(...)`.
+    constructor: usize,
 }
 
 type PResult<T> = Result<T, Diagnostic>;
@@ -385,13 +391,26 @@ impl Parser {
                     pos,
                 })
             }
-            "for" | "while" => {
+            "for" => {
                 self.next();
-                self.skip_balanced("(", ")")?;
-                let bodies = vec![self.body()?];
+                let mut body = self.for_header()?;
+                body.extend(self.body()?);
                 Ok(Stmt::Control {
                     kind: "loop",
                     cond: None,
+                    bodies: vec![body],
+                    pos,
+                })
+            }
+            "while" => {
+                self.next();
+                self.expect("(")?;
+                let cond = self.grouped(true, |p| p.expr())?;
+                self.expect(")")?;
+                let bodies = vec![self.body()?];
+                Ok(Stmt::Control {
+                    kind: "loop",
+                    cond: Some(cond),
                     bodies,
                     pos,
                 })
@@ -429,12 +448,14 @@ impl Parser {
             }
             "switch" => {
                 self.next();
-                self.skip_balanced("(", ")")?;
-                self.skip_balanced("{", "}")?;
+                self.expect("(")?;
+                let cond = self.grouped(true, |p| p.expr())?;
+                self.expect(")")?;
+                let bodies = self.cases()?;
                 Ok(Stmt::Control {
                     kind: "switch",
-                    cond: None,
-                    bodies: vec![],
+                    cond: Some(cond),
+                    bodies,
                     pos,
                 })
             }
@@ -508,6 +529,100 @@ impl Parser {
         }
     }
 
+    /// The `( )` of a `for`, as statements that come before its body:
+    /// `for (x in xs)` gives x what xs holds, as `def x = xs` would.
+    fn for_header(&mut self) -> PResult<Vec<Stmt>> {
+        let open = self.expect("(")?.pos;
+        // `for (x in xs)`, `for (def x : xs)`, `for (Map.Entry<K, V> x in xs)`
+        let mut k = 0;
+        let mut depth = 0usize;
+        let each = loop {
+            match &self.peek_at(k).kind {
+                TokKind::Ident(w) if w == "in" && k > 0 => break true,
+                TokKind::Punct(":") if k > 0 => break true,
+                TokKind::Punct("<") => depth += 1,
+                TokKind::Punct(">") => depth = depth.saturating_sub(1),
+                TokKind::Punct(",") if depth > 0 => {}
+                TokKind::Ident(_) | TokKind::Punct("." | "?" | "[" | "]" | "@") => {}
+                _ => break false,
+            }
+            k += 1;
+        };
+        if each {
+            let name = match &self.peek_at(k - 1).kind {
+                TokKind::Ident(n) => n.clone(),
+                _ => return Err(self.unexpected("a name")),
+            };
+            let pos = self.peek_at(k - 1).pos;
+            self.i += k + 1;
+            let value = Some(self.grouped(true, |p| p.expr())?);
+            self.expect(")")?;
+            return Ok(vec![Stmt::Decl {
+                names: vec![name],
+                value,
+                pos,
+            }]);
+        }
+        // `for (int i = 0; i < n; i++)`, each part of which can be empty or
+        // hold several: `for (i = 0, j = 1; ...; i++, j++)`.
+        let mut out = Vec::new();
+        loop {
+            if self.at_eof() {
+                return Err(Diagnostic::error(open, "Unclosed '('"));
+            }
+            if self.eat(")") {
+                return Ok(out);
+            }
+            if self.eat(";") || self.eat(",") {
+                continue;
+            }
+            out.push(self.stmt()?);
+            let t = self.peek();
+            if !(t.is_punct(";") || t.is_punct(",") || t.is_punct(")")) {
+                return Err(self.unexpected("';' or ')'"));
+            }
+        }
+    }
+
+    /// The cases of a `switch`, one body for each label.
+    fn cases(&mut self) -> PResult<Vec<Vec<Stmt>>> {
+        let open = self.expect("{")?.pos;
+        let mut bodies: Vec<Vec<Stmt>> = Vec::new();
+        loop {
+            while self.eat(";") {}
+            if self.at_eof() {
+                return Err(Diagnostic::error(open, "Unclosed '{' - missing '}'"));
+            }
+            if self.eat("}") {
+                return Ok(bodies);
+            }
+            if self.peek().is_ident("case") {
+                self.next();
+                let label = self.expr()?;
+                self.expect(":")?;
+                bodies.push(vec![Stmt::Expr(label)]);
+                continue;
+            }
+            if self.peek().is_ident("default") && self.peek_at(1).is_punct(":") {
+                bodies.push(vec![Stmt::Other {
+                    kind: "default",
+                    value: None,
+                    pos: self.peek().pos,
+                }]);
+                self.i += 2;
+                continue;
+            }
+            let Some(body) = bodies.last_mut() else {
+                return Err(self.unexpected("'case' or 'default'"));
+            };
+            body.push(self.stmt()?);
+            let t = self.peek();
+            if !(t.nl_before || t.is_punct(";") || t.is_punct("}") || matches!(t.kind, TokKind::Eof)) {
+                return Err(self.unexpected("end of statement"));
+            }
+        }
+    }
+
     /// `public class X`, `abstract class X`, `public @interface X`, ...
     fn modifiers_then_type_decl(&self) -> bool {
         let mut k = 0;
@@ -561,18 +676,102 @@ impl Parser {
     }
 
     fn type_decl(&mut self, pos: Pos) -> PResult<Stmt> {
+        let mut name = None;
+        let mut kind = String::new();
         while !self.peek().is_punct("{") {
             if self.at_eof() {
                 return Err(self.unexpected("'{'"));
             }
-            self.next();
+            if let TokKind::Ident(n) = self.next().kind {
+                if matches!(n.as_str(), "class" | "interface" | "enum" | "trait") && name.is_none() {
+                    kind = n;
+                } else if !kind.is_empty() && name.is_none() {
+                    name = Some(n);
+                }
+            }
         }
+        let name = name.unwrap_or_default();
+        let open = self.i;
         self.skip_balanced("{", "}")?;
-        Ok(Stmt::Other {
-            kind: "class",
-            value: None,
+        let end = self.i;
+        // Code in a class that this parser cannot read is not an error.
+        self.i = open;
+        let body = if kind == "enum" { None } else { self.members(&name).ok() };
+        self.i = end;
+        Ok(Stmt::Class {
+            name,
+            body: body.unwrap_or_default(),
             pos,
         })
+    }
+
+    /// The `{ }` of a class.
+    fn members(&mut self, class: &str) -> PResult<Vec<Stmt>> {
+        self.expect("{")?;
+        let mut out = Vec::new();
+        loop {
+            while self.eat(";") {}
+            if self.eat("}") {
+                return Ok(out);
+            }
+            if self.at_eof() {
+                return Err(self.unexpected("'}'"));
+            }
+            while self.peek().is_punct("@") && !self.peek_at(1).is_ident("interface") {
+                self.annotation()?;
+            }
+            let pos = self.peek().pos;
+            // `static { }` and `{ }` run when the class loads or an object is made.
+            if self.peek().is_ident("static") && self.peek_at(1).is_punct("{") {
+                self.next();
+            }
+            if self.peek().is_punct("{") {
+                out.extend(self.block()?);
+                continue;
+            }
+            // `<T> T first(List<T> xs) { }`
+            if self.peek().is_punct("<") {
+                self.member = true;
+                out.push(self.declaration(pos)?);
+                continue;
+            }
+            let mut k = 0;
+            while matches!(&self.peek_at(k).kind, TokKind::Ident(w) if MODIFIERS.contains(&w.as_str())) {
+                k += 1;
+            }
+            if self.peek_at(k).is_ident(class) && self.peek_at(k + 1).is_punct("(") {
+                self.i += k + 1;
+                let mut at = self.i;
+                while !matches!(self.toks[at].kind, TokKind::Punct("{") | TokKind::Eof) {
+                    at += 1;
+                }
+                self.constructor = at + 1;
+                out.push(self.method(class.to_string(), pos, true)?);
+                continue;
+            }
+            self.member = true;
+            let stmt = self.stmt();
+            self.member = false;
+            out.push(stmt?);
+        }
+    }
+
+    /// The rest of a method, from its parameters. `member`: it may have no body.
+    fn method(&mut self, name: String, pos: Pos, member: bool) -> PResult<Stmt> {
+        let params = self.method_params()?;
+        if self.peek().is_ident("throws") {
+            self.next();
+            self.skip_type()?;
+            while self.eat(",") {
+                self.skip_type()?;
+            }
+        }
+        let body = if member && !self.peek().is_punct("{") {
+            Vec::new()
+        } else {
+            self.block()?
+        };
+        Ok(Stmt::MethodDef { name, params, body, pos })
     }
 
     /// `String x = ...`, `List<String> xs`, `void call() {}`, and with a
@@ -723,19 +922,11 @@ impl Parser {
             self.i = name_at;
             return Err(self.unexpected("a variable name"));
         }
+        let member = std::mem::take(&mut self.member);
         if self.peek().is_punct("(") && !self.peek().nl_before {
             // Method definition. On the next line, `(a, b) = f()` is a
             // statement of its own.
-            let params = self.method_params()?;
-            if self.peek().is_ident("throws") {
-                self.next();
-                self.skip_type()?;
-                while self.eat(",") {
-                    self.skip_type()?;
-                }
-            }
-            let body = self.block()?;
-            return Ok(Stmt::MethodDef { name, params, body, pos });
+            return self.method(name, pos, member);
         }
         let mut names = vec![name];
         let mut value = None;
@@ -766,10 +957,11 @@ impl Parser {
     /// `"a"($({ n }))."b"`.
     fn expr_stmt(&mut self) -> PResult<Expr> {
         self.command_start = self.i;
+        let in_constructor = self.i == self.constructor;
         let at = self.peek().pos;
         let e = self.expr()?;
         let calls_constructor = |e: &Expr| matches!(e, Expr::Call { callee, .. } if matches!(callee.as_ref(), Expr::Ident { name, .. } if name == "this" || name == "super"));
-        if calls_constructor(&e)
+        if (calls_constructor(&e) && !in_constructor)
             || (matches!(e, Expr::Ident { ref name, .. } if name == "this" || name == "super") && self.starts_command_arg())
         {
             return Err(Diagnostic::error(
@@ -1287,7 +1479,16 @@ impl Parser {
                 self.skip_type()?;
                 args.push(Arg::Pos(self.expr()?));
             } else {
-                args.push(Arg::Pos(self.expr()?));
+                let labels = matches!(self.peek().kind, TokKind::Punct("(") | TokKind::Str { .. });
+                let e = self.expr()?;
+                let pos = e.pos();
+                // `f((key): value)`
+                args.push(Arg::Pos(if labels && self.eat(":") {
+                    let entries = vec![(e, self.expr()?)];
+                    Expr::Map { entries, pos }
+                } else {
+                    e
+                }));
             }
             if !self.eat(",") {
                 break;
@@ -1363,7 +1564,7 @@ impl Parser {
                     return self.new_expr(pos);
                 }
                 // Keywords, not values: `a !in b` does not compile.
-                if name == "in" || name == "instanceof" {
+                if (name == "in" && !self.peek_at(1).is_punct(".")) || name == "instanceof" {
                     return Err(self.unexpected("an expression"));
                 }
                 // The lexer keeps `6ce8` whole, for the validator to explain
@@ -1566,6 +1767,8 @@ impl Parser {
             in_group: false,
             depth: self.depth,
             command_start: usize::MAX,
+            member: false,
+            constructor: usize::MAX,
         };
         let expr = if raw.braced { sub.closure()? } else { sub.expr()? };
         if !sub.at_eof() {
@@ -1710,6 +1913,32 @@ mod tests {
             Err(e) => e,
             Ok(t) => parse(t).expect_err(src),
         }
+    }
+
+    #[test]
+    fn control_flow_heads() {
+        ok("for (int i = 0, j = 1; i < n; i++, j--) { }");
+        ok("for (;;) { }");
+        ok("for (x in f((key): 1)) { }");
+        ok("while ((line = in.readLine()) != null) { }");
+        ok("for (Map.Entry<String, List<String>> e : m) { }");
+        ok("for (x in xs) echo x");
+        ok("while ((line = r.readLine()) != null) { }");
+        ok("switch (x) { case 1: case ~/a/: f(); break\n case { it > 2 }: g()\n default: h() }");
+        fails("switch (x) { f() }");
+        fails("for (int i = 0; i <; i++) { }");
+    }
+
+    #[test]
+    fn class_bodies() {
+        let class = |src: &str| match ok(src).remove(0) {
+            Stmt::Class { name, body, .. } => (name, body.len()),
+            s => panic!("{s:?}"),
+        };
+        let src = "class A<T> extends B implements C {\n static { init() }\n A(x) { super(x) }\n @Override\n <U> U f(U u) throws E { u }\n abstract void g()\n private String s = 'x', t\n class I { }\n }";
+        assert_eq!(class(src), ("A".into(), 6));
+        // What this parser cannot read in a class is not an error.
+        assert_eq!(class("class A { def x = ) }"), ("A".into(), 0));
     }
 
     /// The placeholders of the GString in `def s = <src>`.

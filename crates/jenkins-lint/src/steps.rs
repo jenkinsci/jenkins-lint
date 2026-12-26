@@ -573,7 +573,7 @@ fn scripted_block(catalog: &Catalog, scope: &Scope, stmts: &[Stmt], returns: boo
         match s {
             Stmt::Expr(e) => scripted_expr(catalog, scope, e, returns && i + 1 == stmts.len(), out),
             Stmt::Decl { value: Some(e), .. } => scripted_expr(catalog, scope, e, true, out),
-            Stmt::Decl { .. } | Stmt::Other { .. } => {}
+            Stmt::Decl { .. } | Stmt::Class { .. } | Stmt::Other { .. } => {}
             Stmt::MethodDef { body, .. } => scripted_block(catalog, scope, body, true, out),
             Stmt::Control { bodies, .. } => bodies.iter().for_each(|b| scripted_block(catalog, scope, b, false, out)),
         }

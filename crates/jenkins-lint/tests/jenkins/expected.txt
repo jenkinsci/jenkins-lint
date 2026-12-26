@@ -550,14 +550,12 @@ error
 valid
 
 [s18_bad_token_in_switch]
-# Differs: Known gap: the parser only checks that brackets balance here.
 # Jenkins: unexpected token: default
-valid
+error
 
 [s19_bad_for_header]
-# Differs: Known gap: the parser only checks that brackets balance here.
 # Jenkins: unexpected token: <
-valid
+error
 
 [s20_label_colon_on_next_line]
 # Jenkins: unexpected token: :
