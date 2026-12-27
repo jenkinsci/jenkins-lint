@@ -34,6 +34,8 @@ const MODIFIERS: &[&str] = &[
     "synchronized",
     "transient",
     "volatile",
+    "native",
+    "strictfp",
 ];
 const PRIMITIVES: &[&str] = &["int", "long", "short", "byte", "char", "boolean", "float", "double", "void"];
 const ASSIGN_OPS: &[&str] = &[
@@ -43,6 +45,53 @@ const ASSIGN_OPS: &[&str] = &[
 /// command-call argument.
 /// The precedence of comparisons, `in`, `instanceof` and `as`.
 const RELATIONAL: u8 = 7;
+
+/// Keywords that cannot be a value or name a call: `else { }` after one `}`
+/// too many is an error. After a dot or before a colon they are names.
+const RESERVED: &[&str] = &[
+    "abstract",
+    "as",
+    "assert",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "def",
+    "default",
+    "do",
+    "else",
+    "enum",
+    "extends",
+    "final",
+    "finally",
+    "for",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "instanceof",
+    "interface",
+    "native",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "static",
+    "strictfp",
+    "switch",
+    "synchronized",
+    "threadsafe",
+    "throw",
+    "throws",
+    "trait",
+    "transient",
+    "try",
+    "volatile",
+    "while",
+];
 
 const NON_ARG_IDENTS: &[&str] = &["in", "instanceof", "as", "else", "catch", "finally"];
 
@@ -301,11 +350,26 @@ impl Parser {
         Ok(name)
     }
 
-    fn rest_of_line(&mut self) {
+    /// `import [static] a.b.C[.*] [as D]` or `package a.b`.
+    fn import(&mut self, package: bool) -> PResult<()> {
+        if package && self.i > 0 && !self.toks[0].is_punct("@") {
+            return Err(Diagnostic::error(
+                self.peek().pos,
+                "Unexpected 'package': it must come first in the file",
+            ));
+        }
         self.next();
-        while !self.peek().nl_before && !self.peek().is_punct(";") && !self.at_eof() {
+        if !package && self.peek().is_ident("static") {
             self.next();
         }
+        self.qualified_name()?;
+        if !package && self.peek().is_punct(".") && self.peek_at(1).is_punct("*") {
+            self.i += 2;
+        } else if !package && self.peek().is_ident("as") {
+            self.next();
+            self.qualified_name()?;
+        }
+        Ok(())
     }
 
     fn stmt(&mut self) -> PResult<Stmt> {
@@ -392,7 +456,7 @@ impl Parser {
         };
         match word.as_str() {
             "import" | "package" => {
-                self.rest_of_line();
+                self.import(word == "package")?;
                 Ok(Stmt::Other {
                     kind: "import",
                     value: None,
@@ -412,6 +476,10 @@ impl Parser {
                 }
                 self.expect(")")?;
                 let mut bodies = vec![self.body()?];
+                // `if (a) b(); else c()`
+                if self.peek().is_punct(";") && self.peek_at(1).is_ident("else") {
+                    self.next();
+                }
                 if self.peek().is_ident("else") {
                     self.next();
                     bodies.push(self.body()?);
@@ -512,7 +580,7 @@ impl Parser {
                 self.next();
                 let n = self.peek();
                 let mut value = None;
-                if !(n.nl_before || n.is_punct(";") || n.is_punct("}") || matches!(n.kind, TokKind::Eof)) {
+                if !(n.nl_before || n.is_ident("else") || n.is_punct(";") || n.is_punct("}") || matches!(n.kind, TokKind::Eof)) {
                     value = Some(self.expr()?);
                 }
                 Ok(Stmt::Other {
@@ -523,7 +591,7 @@ impl Parser {
             }
             "break" | "continue" => {
                 self.next();
-                if matches!(self.peek().kind, TokKind::Ident(_)) && !self.peek().nl_before {
+                if self.ident_name().is_some_and(|n| !RESERVED.contains(&n.as_str())) && !self.peek().nl_before {
                     self.next();
                 }
                 Ok(Stmt::Other {
@@ -565,6 +633,16 @@ impl Parser {
             {
                 self.next();
                 Err(self.unexpected("'(': Groovy reads a capitalized name before a string as a type, so call it with parentheses"))
+            }
+            // `Stage build { }`: a type and a name, which a block cannot follow.
+            w if w.starts_with(|c: char| c.is_uppercase())
+                && matches!(self.peek_at(1).kind, TokKind::Ident(_))
+                && !self.peek_at(1).nl_before
+                && (self.peek_at(2).is_punct("{") || self.peek_at(2).is_punct(":"))
+                && !self.peek_at(2).nl_before =>
+            {
+                self.next();
+                Err(self.unexpected("'(': Groovy reads a capitalized name before another name as a type, so call it with parentheses"))
             }
             _ if self.peek_at(1).is_punct(":") && !self.peek_at(1).nl_before && word != "default" => {
                 // Statement label: `outer: for (...)`, or `outer:` on a
@@ -961,6 +1039,13 @@ impl Parser {
                 || self.peek_at(1).is_punct(".")
                 || (self.peek_at(1).is_punct("[") && self.peek_at(2).is_punct("]")));
         if two_names || !saw_def {
+            let type_at = self.i;
+            let name = self.qualified_name()?;
+            self.i = type_at;
+            let lower = name.rsplit('.').next().is_some_and(|n| n.starts_with(|c: char| c.is_lowercase()));
+            if saw_def && lower && !PRIMITIVES.contains(&name.as_str()) {
+                return Err(self.unexpected("a name: Groovy does not take a lowercase name for a type here"));
+            }
             self.skip_type()?;
         }
         let name_at = self.i;
@@ -1159,6 +1244,22 @@ impl Parser {
         matches!(self.peek().kind, TokKind::Ident(_) | TokKind::Str { .. } | TokKind::Num(_)) && self.peek_at(1).is_punct(":")
     }
 
+    /// At the name of an argument: Groovy takes each name once.
+    fn new_name(&self, args: &[Arg]) -> PResult<()> {
+        let name = match &self.peek().kind {
+            TokKind::Ident(n) | TokKind::Num(n) => n,
+            TokKind::Str { value, interp: false, .. } => value,
+            _ => return Ok(()),
+        };
+        if args.iter().any(|a| matches!(a, Arg::Named { key, .. } if key == name)) {
+            return Err(Diagnostic::error(
+                self.peek().pos,
+                format!("Duplicate named parameter '{name}' found."),
+            ));
+        }
+        Ok(())
+    }
+
     fn named_key(&mut self) -> (String, Pos) {
         let t = self.next();
         self.next(); // ':'
@@ -1175,6 +1276,7 @@ impl Parser {
         self.command_start = self.i;
         loop {
             if self.named_key_ahead() {
+                self.new_name(&args)?;
                 let (key, pos) = self.named_key();
                 let value = self.ternary()?;
                 args.push(Arg::Named { key, value, pos });
@@ -1551,6 +1653,7 @@ impl Parser {
         let mut args = Vec::new();
         while !self.peek().is_punct(")") {
             if self.named_key_ahead() {
+                self.new_name(&args)?;
                 let (key, pos) = self.named_key();
                 let value = self.expr()?;
                 args.push(Arg::Named { key, value, pos });
@@ -1669,8 +1772,20 @@ impl Parser {
                     self.next();
                     return self.new_expr(pos);
                 }
+                // One `}` too many ends the `if` or `try` early.
+                let before = match name.as_str() {
+                    "else" => Some("if"),
+                    "catch" | "finally" => Some("try"),
+                    _ => None,
+                };
+                if let Some(before) = before {
+                    return Err(Diagnostic::error(
+                        pos,
+                        format!("Unexpected '{name}': no '{before}' block ends right before it. Check for an extra '}}'"),
+                    ));
+                }
                 // Keywords, not values: `a !in b` does not compile.
-                if (name == "in" && !self.peek_at(1).is_punct(".")) || name == "instanceof" {
+                if (name == "in" && !self.peek_at(1).is_punct(".")) || RESERVED.contains(&name.as_str()) {
                     return Err(self.unexpected("an expression"));
                 }
                 // The lexer keeps `6ce8` whole, for the validator to explain
@@ -1883,6 +1998,24 @@ impl Parser {
             member: false,
             constructor: usize::MAX,
         };
+        // `"... 2>$null"` in a `powershell` step: a keyword needs `\$`.
+        if !raw.braced {
+            let word = sub.toks.iter().find(|t| {
+                matches!(&t.kind, TokKind::Ident(n)
+                    if matches!(n.as_str(), "null" | "true" | "false") || RESERVED.contains(&n.as_str()) || PRIMITIVES.contains(&n.as_str()))
+            });
+            if let Some(Token {
+                kind: TokKind::Ident(n),
+                pos,
+                ..
+            }) = word
+            {
+                return Err(Diagnostic::error(
+                    *pos,
+                    format!("Unexpected '{n}' after '$' in a string: Groovy reads it as a keyword, so write '\\$' for a dollar sign"),
+                ));
+            }
+        }
         let expr = if raw.braced { sub.closure()? } else { sub.expr()? };
         if !sub.at_eof() {
             return Err(sub.unexpected("the end of the placeholder"));

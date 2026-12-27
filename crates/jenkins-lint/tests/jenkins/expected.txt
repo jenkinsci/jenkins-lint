@@ -182,14 +182,10 @@ error: "my_axis$x" is not a valid identifier and cannot be used for an environme
 error: Duplicate axis name: "compiler"
 
 [e45_gstring_stage_name]
-# Differs: Known gap: an interpolated stage name is not reported yet.
-# Jenkins: Expected string literal
-valid
+error: Expected string literal
 
 [e46_gstring_stage_name_semicolons]
-# Differs: Known gap: an interpolated stage name is not reported yet.
-# Jenkins: Expected string literal
-valid
+error: Expected string literal
 
 [e47_failfast_in_parallel]
 error: Expected a stage
@@ -429,6 +425,29 @@ error: Expected a build parameter definition
 [e110_when_condition_without_parentheses]
 # Jenkins also reports: Empty when closure, remove the property or add some content.
 error: Expected a when condition
+
+[e111_credentials_not_a_string]
+error: Internal function call parameters must be strings.
+
+[e112_duplicate_named_argument]
+# Jenkins: Duplicate named parameter 'message' found. at line: 6 column: 22. File: WorkflowScript
+error: Duplicate named parameter 'message' found.
+
+[e113_dollar_block_as_argument]
+# Jenkins: ${BRANCH} cannot be used as a value directly. Did you mean "${BRANCH}"? (add quotes)
+error: ${...} cannot be used as a value directly. Did you mean "${...}"? (add quotes)
+
+[e114_method_call_in_option]
+error: Method calls on objects not allowed outside "script" blocks.
+
+[e115_list_join_in_parameter]
+error: Expected a symbol
+
+[e116_before_agent_not_boolean]
+error: Expected a boolean with beforeAgent
+
+[e117_fail_fast_not_boolean]
+error: Expected a boolean with failFast
 
 [e118_computed_argument_name]
 # Jenkins also reports: Invalid parameter "error", did you mean "message"?
@@ -901,9 +920,8 @@ error
 error
 
 [s08_else_without_if]
-# Differs: Known gap: a stray `else` inside a script block is not reported yet.
 # Jenkins: unexpected token: else
-valid
+error
 
 [s09_unclosed_block_comment]
 # Jenkins: expecting '*', found '<EOF>'
@@ -930,9 +948,8 @@ error
 error
 
 [s15_expression_continued_by_if]
-# Differs: Known gap: `1 +` followed by `if` on the next line is not reported yet.
 # Jenkins: unexpected token: if
-valid
+error
 
 [s16_unclosed_list_in_method]
 # Jenkins: expecting ']', found 'return'
@@ -1107,6 +1124,22 @@ error
 # Jenkins: unexpected token: BufferedReader
 error
 
+[s59_else_after_extra_brace]
+# Jenkins: unexpected token: else
+error
+
+[s60_catch_after_extra_brace]
+# Jenkins: unexpected token: catch
+error
+
+[s61_null_after_dollar]
+# Jenkins: unexpected token: null
+error
+
+[s62_lowercase_type]
+# Jenkins: unexpected token: string
+error
+
 [s63_bad_unicode_escape]
 # Jenkins: an error without a message
 error
@@ -1183,6 +1216,38 @@ error
 
 [s81_closure_params_missing_arrow]
 # Jenkins: unexpected token: b
+error
+
+[s82_finally_without_try]
+# Jenkins: unexpected token: finally
+error
+
+[s83_keyword_as_variable_name]
+# Jenkins: unexpected token: const
+error
+
+[s84_keyword_as_argument]
+# Jenkins: expecting '}', found 'default'
+error
+
+[s85_keyword_after_dollar_name]
+# Jenkins: expecting an identifier, found 'class'
+error
+
+[s86_capitalized_name_before_a_step]
+# Jenkins: unexpected token: script
+error
+
+[s87_lowercase_return_type]
+# Jenkins: unexpected token: string
+error
+
+[s88_import_with_a_dash]
+# Jenkins: unexpected token: -
+error
+
+[s89_package_after_import]
+# Jenkins: unexpected token: package
 error
 
 [v01_minimal]
@@ -1497,6 +1562,12 @@ valid
 [v107_more_groovy_from_public_files]
 valid
 
+[v108_else_after_semicolon]
+valid
+
+[v109_undefined_variable_in_class_step]
+valid
+
 [v110_environment_typed_values]
 valid
 
@@ -1549,6 +1620,15 @@ valid
 valid
 
 [v127_parallel_step_alone]
+valid
+
+[v128_reserved_words_as_names]
+valid
+
+[v129_imports]
+valid
+
+[v130_unusual_declarations]
 valid
 
 [x01_scripted_pipeline]

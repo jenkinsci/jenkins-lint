@@ -202,11 +202,11 @@ fn is_constant(e: &Expr) -> bool {
     }
 }
 
-/// A stage name: a string, or a bare word, which Jenkins reads as the same
-/// string (`stage(Build)` is `stage('Build')`).
+/// A stage name: a string without `${...}`, or a bare word, which Jenkins
+/// reads as the same string (`stage(Build)` is `stage('Build')`).
 fn stage_name<'a>(args: &[&'a Arg]) -> Option<&'a str> {
     match args {
-        [Arg::Pos(Expr::Str { value, .. })] => Some(value),
+        [Arg::Pos(Expr::Str { value, interp: false, .. })] => Some(value),
         [Arg::Pos(Expr::Ident { name, .. })] if !matches!(name.as_str(), "true" | "false" | "null") => Some(name),
         _ => None,
     }
@@ -222,6 +222,24 @@ fn is_library_pipeline(sec: &Section) -> bool {
             .any(|x| x.name == name && (x.parens || !x.args.is_empty() || x.body.is_some()))
     };
     sec.name == "pipeline" && sec.args.is_empty() && sec.body.is_some_and(|body| calls(body, "agent") && calls(body, "stages"))
+}
+
+/// `${X}` outside a string, which Groovy reads as a call of `$` with a block.
+fn is_dollar_block(e: &Expr) -> bool {
+    matches!(e, Expr::Call { callee, .. } if callee.method_name() == Some("$"))
+}
+
+fn is_boolean(e: &Expr) -> bool {
+    matches!(e, Expr::Ident { name, .. } if name == "true" || name == "false")
+}
+
+/// Where an expression starts: `a.b()` at a.
+fn start(e: &Expr) -> Pos {
+    match e {
+        Expr::Call { callee, .. } => start(callee),
+        Expr::Prop { obj, .. } | Expr::Index { obj, .. } => start(obj),
+        e => e.pos(),
+    }
 }
 
 fn arg_expr(arg: &Arg) -> &Expr {
@@ -611,9 +629,16 @@ impl Validator<'_> {
                 },
                 "matrix" => self.matrix(x),
                 "stages" => self.stages(x, in_nested),
-                "failFast" => {}
+                "failFast" => self.boolean(x),
                 _ => self.section(x, in_nested, true),
             }
+        }
+    }
+
+    /// `failFast true`, `beforeAgent true`
+    fn boolean(&mut self, s: &Section) {
+        if !matches!(s.args.as_slice(), [Arg::Pos(e)] if is_boolean(e)) {
+            self.err(s.pos, format!("Expected a boolean with {}", s.name));
         }
     }
 
@@ -711,8 +736,27 @@ impl Validator<'_> {
         if let Some((c, scope)) = self.steps {
             steps::check_call(c, scope, name, args, e.pos(), Context::Declarative, false, &mut self.diags);
         }
+        // Jenkins does not look at the values of `step([$class: 'X', ...])`.
+        let class = args.iter().any(|a| match a {
+            Arg::Named { key, .. } => key == "$class",
+            Arg::Pos(Expr::Map { entries, .. }) => entries
+                .iter()
+                .any(|(k, _)| matches!(k, Expr::Ident { name, .. } | Expr::Str { value: name, .. } if name == "$class")),
+            _ => false,
+        });
         for a in args {
             self.computed_key(a);
+            let mut value = arg_expr(a);
+            // `git([url: ${URL}])` is `git(url: ${URL})`.
+            if let [Arg::Pos(Expr::Map { entries, .. })] = args {
+                value = entries.iter().map(|(_, v)| v).find(|v| is_dollar_block(v)).unwrap_or(value);
+            }
+            if is_dollar_block(value) && !class {
+                self.err(
+                    value.pos(),
+                    "${...} cannot be used as a value directly. Did you mean \"${...}\"? (add quotes)",
+                );
+            }
             self.method_args(arg_expr(a));
         }
         // Block-scoped steps such as dir('x') { ... } hold more steps. An
@@ -744,7 +788,7 @@ impl Validator<'_> {
         for a in args {
             match a {
                 Arg::Named { key, value, pos } if key == "failFast" => {
-                    if !matches!(value, Expr::Ident { name, .. } if name == "true" || name == "false") {
+                    if !is_boolean(value) {
                         self.err(*pos, "Expected a boolean with failFast");
                     }
                 }
@@ -767,6 +811,22 @@ impl Validator<'_> {
                 self.err(*pos, "Expected string literal");
             }
         }
+    }
+
+    /// An argument of an option, a trigger or a parameter can call a function,
+    /// `logRotator(...)`, but not a method, `config.get('x')`.
+    fn symbols(&mut self, e: &Expr) {
+        let Expr::Call { callee, args, .. } = e else { return };
+        if callee.method_name().is_none() {
+            let message = match callee.as_ref() {
+                Expr::Prop { obj, .. } if matches!(obj.as_ref(), Expr::Ident { .. }) => {
+                    "Method calls on objects not allowed outside \"script\" blocks."
+                }
+                _ => "Expected a symbol",
+            };
+            self.err(start(e), message);
+        }
+        args.iter().for_each(|a| self.symbols(arg_expr(a)));
     }
 
     /// Checks on values passed to steps and directives outside `script`.
@@ -949,14 +1009,20 @@ impl Validator<'_> {
         const JOINED: &str = "Environment variable values can only be joined together with \u{2018}+\u{2019}s.";
         match value {
             v if is_constant(v) => true,
-            Expr::Call { callee, .. } if callee.method_name() == Some("$") => {
+            v if is_dollar_block(v) => {
                 self.err(
                     value.pos(),
                     "${...} cannot be used as a value directly. Did you mean \"${...}\"? (add quotes)",
                 );
                 true
             }
-            Expr::Call { .. } => true,
+            Expr::Call { callee, args, .. } => {
+                let string = |a: &Arg| matches!(a, Arg::Pos(e) if is_constant(e));
+                if matches!(callee.as_ref(), Expr::Ident { name, .. } if name == "credentials") && !args.iter().all(string) {
+                    self.err(value.pos(), "Internal function call parameters must be strings.");
+                }
+                true
+            }
             // Groovy compiles `a ?: b` to a conditional, `a as T` to a cast
             // and `a..b` to a range: none is a binary expression to Jenkins.
             Expr::Binary { op, .. } if op == "?:" || op == "as" || op.contains("..") => {
@@ -1038,6 +1104,7 @@ impl Validator<'_> {
                 }
                 self.computed_key(a);
                 self.method_args(arg_expr(a));
+                self.symbols(arg_expr(a));
             }
             if let Some(kind) = dup_kind {
                 if !seen.insert(d.name) {
@@ -1138,6 +1205,9 @@ impl Validator<'_> {
             .iter()
             .filter(|st| !st.section().is_some_and(|x| WHEN_FLAGS.contains(&x.name)))
             .collect();
+        for flag in body.iter().filter_map(|st| st.section()).filter(|x| WHEN_FLAGS.contains(&x.name)) {
+            self.boolean(&flag);
+        }
         if conds.is_empty() {
             self.err(s.pos, "Empty when closure, remove the property or add some content.");
             return;

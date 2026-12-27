@@ -425,6 +425,10 @@ fn is_fixed_format(path: &str) -> bool {
 /// `_ - . / : @ , + =`.
 pub fn is_safe_filter(pattern: &str) -> bool {
     let pattern = pattern.strip_suffix(['+', '*']).unwrap_or(pattern);
+    // `\W` is `[^\w]`.
+    if matches!(pattern, r"\W" | r"[\W]") {
+        return true;
+    }
     let Some(class) = pattern.strip_prefix("[^").and_then(|p| p.strip_suffix(']')) else {
         return false;
     };
@@ -555,7 +559,16 @@ mod tests {
 
     #[test]
     fn safe_filters() {
-        for f in ["[^a-zA-Z0-9]", "[^A-Za-z0-9._-]", "[^\\w.\\-/]+", "[^0-9]", "[^\\w]*", "[^a-z+-9]"] {
+        for f in [
+            "[^a-zA-Z0-9]",
+            "[^A-Za-z0-9._-]",
+            "[^\\w.\\-/]+",
+            "[^0-9]",
+            "[^\\w]*",
+            "[^a-z+-9]",
+            "\\W+",
+            "[\\W]",
+        ] {
             assert!(is_safe_filter(f), "{f}");
         }
         for f in [

@@ -76,6 +76,9 @@ none
 [tn20_git_without_output]
 none
 
+[tn21_only_word_characters_kept]
+none
+
 [tp01_pull_request]
 6:35 high high regular CHANGE_TITLE
 7:34 high high regular CHANGE_BRANCH
