@@ -313,7 +313,8 @@ fn rule_messages() {
             if std::env::var_os(UPDATE).is_some() {
                 std::fs::write(&txt, &got).unwrap();
             }
-            if got != read(&txt) {
+            // Git on Windows may check it out with CRLF.
+            if got != read(&txt).replace("\r\n", "\n") {
                 failures.push(format!("{}:\n{got}", txt.display()));
             }
         }
