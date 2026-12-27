@@ -93,6 +93,10 @@ const RESERVED: &[&str] = &[
     "while",
 ];
 
+/// Keywords that Groovy reads as a name beside a dot: `package.name`, but not
+/// `default.name`.
+const NAMES_BESIDE_A_DOT: &[&str] = &["as", "def", "in", "package", "trait"];
+
 const NON_ARG_IDENTS: &[&str] = &["in", "instanceof", "as", "else", "catch", "finally"];
 
 struct Parser {
@@ -580,7 +584,12 @@ impl Parser {
                 self.next();
                 let n = self.peek();
                 let mut value = None;
-                if !(n.nl_before || n.is_ident("else") || n.is_punct(";") || n.is_punct("}") || matches!(n.kind, TokKind::Eof)) {
+                if !(n.nl_before
+                    || (word == "return" && n.is_ident("else"))
+                    || n.is_punct(";")
+                    || n.is_punct("}")
+                    || matches!(n.kind, TokKind::Eof))
+                {
                     value = Some(self.expr()?);
                 }
                 Ok(Stmt::Other {
@@ -639,7 +648,8 @@ impl Parser {
                 && matches!(self.peek_at(1).kind, TokKind::Ident(_))
                 && !self.peek_at(1).nl_before
                 && (self.peek_at(2).is_punct("{") || self.peek_at(2).is_punct(":"))
-                && !self.peek_at(2).nl_before =>
+                && !self.peek_at(2).nl_before
+                && !self.keyword_argument_ahead() =>
             {
                 self.next();
                 Err(self.unexpected("'(': Groovy reads a capitalized name before another name as a type, so call it with parentheses"))
@@ -1260,6 +1270,16 @@ impl Parser {
         Ok(())
     }
 
+    /// After a capitalized name, `default: 1` or `in {`: a keyword cannot be
+    /// the name of a variable, so this is a call.
+    fn keyword_argument_ahead(&self) -> bool {
+        let TokKind::Ident(n) = &self.peek_at(1).kind else { return false };
+        let n = n.as_str();
+        n == "in"
+            || self.peek_at(2).is_punct(":")
+                && (RESERVED.contains(&n) || PRIMITIVES.contains(&n) || matches!(n, "null" | "true" | "false" | "this" | "super" | "new"))
+    }
+
     fn named_key(&mut self) -> (String, Pos) {
         let t = self.next();
         self.next(); // ':'
@@ -1785,7 +1805,8 @@ impl Parser {
                     ));
                 }
                 // Keywords, not values: `a !in b` does not compile.
-                if (name == "in" && !self.peek_at(1).is_punct(".")) || RESERVED.contains(&name.as_str()) {
+                let named = NAMES_BESIDE_A_DOT.contains(&name.as_str()) && self.peek_at(1).is_punct(".");
+                if !named && (name == "in" || RESERVED.contains(&name.as_str())) {
                     return Err(self.unexpected("an expression"));
                 }
                 // The lexer keeps `6ce8` whole, for the validator to explain
@@ -2000,9 +2021,12 @@ impl Parser {
         };
         // `"... 2>$null"` in a `powershell` step: a keyword needs `\$`.
         if !raw.braced {
+            let dotted = sub.toks.iter().any(|t| t.is_punct("."));
             let word = sub.toks.iter().find(|t| {
                 matches!(&t.kind, TokKind::Ident(n)
-                    if matches!(n.as_str(), "null" | "true" | "false") || RESERVED.contains(&n.as_str()) || PRIMITIVES.contains(&n.as_str()))
+                    if matches!(n.as_str(), "null" | "true" | "false")
+                        || (RESERVED.contains(&n.as_str()) && !(dotted && NAMES_BESIDE_A_DOT.contains(&n.as_str())))
+                        || PRIMITIVES.contains(&n.as_str()))
             });
             if let Some(Token {
                 kind: TokKind::Ident(n),
