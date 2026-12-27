@@ -60,8 +60,8 @@ line, and for the findings a repository has today, a
 the code when it moves.
 
 Some options are not settings, because they are a choice for one run, not for
-the repository: `--fix`, `--diff`, `--output-format`, `--write-baseline`,
-`--verbose`, and `--remote` with its credentials.
+the repository: `--fix`, `--diff`, `--output-format`, `--fail-on-warning`,
+`--write-baseline`, `--verbose`, and `--remote` with its credentials.
 
 ## Paths and globs
 

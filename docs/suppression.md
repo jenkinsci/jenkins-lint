@@ -28,8 +28,9 @@ The same comment turns off the
 [`invalid-step-parameter`](errors.md#invalid-step-parameter) warnings and
 errors, and the [`unknown-step`](errors.md#unknown-step),
 [`declarative-in-scripted`](errors.md#declarative-in-scripted),
-[`step-in-noncps`](errors.md#step-in-noncps) and
-[`single-quoted-placeholder`](errors.md#single-quoted-placeholder) warnings:
+[`step-in-noncps`](errors.md#step-in-noncps),
+[`single-quoted-placeholder`](errors.md#single-quoted-placeholder) and
+[`unknown-agent-type`](errors.md#unknown-agent-type) warnings:
 
 ```groovy
 // jenkins-lint: ignore[unknown-step] buildPlugin is in our global library

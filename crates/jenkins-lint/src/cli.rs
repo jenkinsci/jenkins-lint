@@ -165,6 +165,9 @@ struct Args {
     #[arg(long, help_heading = "Settings")]
     no_config: bool,
 
+    /// Exit with 1 on warnings too, or when no files are found
+    #[arg(long, conflicts_with = "diff")]
+    fail_on_warning: bool,
     /// Output format
     #[arg(long, value_enum, value_name = "FORMAT", default_value_t = Format::Full)]
     output_format: Format,
@@ -228,6 +231,8 @@ pub struct Options {
     /// --diff: print what the fixes would change instead.
     pub diff: bool,
     pub format: Format,
+    /// --fail-on-warning: warnings fail the run, as errors do.
+    pub fail_on_warning: bool,
     pub skip: Vec<String>,
     pub include: Vec<String>,
     pub verbose: bool,
@@ -383,6 +388,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         show_fixes: a.show_fixes,
         diff: a.diff,
         format: a.output_format,
+        fail_on_warning: a.fail_on_warning,
         skip: a.skip,
         include: a.include,
         verbose: a.verbose,
@@ -628,6 +634,11 @@ impl Checked {
     fn valid(&self) -> bool {
         self.unreadable.is_none() && !self.report.diagnostics.iter().any(|d| d.severity == Severity::Error)
     }
+
+    /// Whether it fails the run.
+    fn fails(&self, o: &Options) -> bool {
+        !self.valid() || !self.findings.is_empty() || (o.fail_on_warning && !self.report.diagnostics.is_empty())
+    }
 }
 
 /// A file's text, or why it cannot be read.
@@ -803,7 +814,7 @@ pub fn run(o: Options) -> ExitCode {
     // Nothing to check: don't call Jenkins. A report is still written, so
     // that a tool reading it gets an empty one.
     if files.is_empty() && !report {
-        return ExitCode::SUCCESS;
+        return if o.fail_on_warning { ExitCode::FAILURE } else { ExitCode::SUCCESS };
     }
     let plan = match plan(&files, &o) {
         Ok(p) => p,
@@ -890,7 +901,7 @@ pub fn run(o: Options) -> ExitCode {
                 Severity::Warning => warnings += 1,
             }
         }
-        passed &= c.valid() && c.findings.is_empty();
+        passed &= !c.fails(&o);
         if !c.valid() {
             continue;
         }
@@ -1105,7 +1116,7 @@ fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &O
 fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode {
     let mode = o.mode();
     let mut unreadable = false;
-    let mut flagged = false;
+    let mut flagged = o.fail_on_warning && plan.jobs.is_empty();
     let mut changed = false;
     let mut items = Vec::new();
     let mut checked = Vec::new();
@@ -1151,7 +1162,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
             }
             continue;
         }
-        flagged |= !c.valid() || !c.findings.is_empty();
+        flagged |= c.fails(o);
         match o.format {
             Format::Json => items.push(serde_json::to_value(file_json(&name, &c.report, &c.findings, &c.fixed)).unwrap_or_default()),
             Format::Github => print!("{}", github_annotations(&name, &c.report, &c.findings)),

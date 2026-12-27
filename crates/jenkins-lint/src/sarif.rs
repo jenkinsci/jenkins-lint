@@ -43,6 +43,11 @@ const DIAGNOSTIC_RULES: &[(&str, &str, &str)] = &[
         "A placeholder such as ${env.X} in a single-quoted string, which Groovy does not fill in",
         "warning",
     ),
+    (
+        crate::validate::UNKNOWN_AGENT_TYPE,
+        "An agent type that is not built in, which a plugin may add",
+        "warning",
+    ),
 ];
 
 /// A file's findings, and the errors and warnings of checking it. A file

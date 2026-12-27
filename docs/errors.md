@@ -4,7 +4,7 @@ Besides the [security rules](rules/README.md), jenkins-lint reports what
 Jenkins itself would reject, step parameters that the latest version of a
 plugin does not take, and with [`--plugins` or `--steps`](steps.md), steps
 and parameters your plugins do not have. Errors fail the run.
-Warnings are printed and do not.
+Warnings are printed and do not, unless you pass `--fail-on-warning`.
 
 | Name | Level | Reported |
 |---|---|---|
@@ -14,6 +14,7 @@ Warnings are printed and do not.
 | [declarative-in-scripted](#declarative-in-scripted) | warning | Always |
 | [step-in-noncps](#step-in-noncps) | warning | Always |
 | [single-quoted-placeholder](#single-quoted-placeholder) | warning | Always |
+| [unknown-agent-type](#unknown-agent-type) | warning | Always |
 
 ## invalid-pipeline
 
@@ -227,3 +228,27 @@ On 17,462 public Jenkinsfiles and shared library files from GitHub, it
 reports 137 warnings in 46 files from 45 repositories. One per repository, 20
 picked at random were all real: most are a `${env.X}` or `${params.X}` in an
 `sh '''...'''` script.
+
+## unknown-agent-type
+
+An agent type that is not built into Jenkins. It can be a typo, which Jenkins
+rejects, or come from a plugin, such as `ecs`, so it is a warning:
+
+<!-- example: unknown-agent-type -->
+```console
+$ jenkins-lint Jenkinsfile
+warning[unknown-agent-type]: Agent type "dokcer" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Ignore this if a plugin provides it.
+ --> Jenkinsfile:3:9
+  |
+3 |         dokcer { image 'maven:3.9' }
+  |         ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#unknown-agent-type
+
+1 warning.
+```
+
+When a plugin provides it, turn the warning off with
+`// jenkins-lint: ignore[unknown-agent-type]` on the line, or
+`--ignore unknown-agent-type`. [`--remote`](remote.md) asks your Jenkins, which
+knows the types it has.

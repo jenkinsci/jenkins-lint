@@ -52,7 +52,7 @@ cargo build --release
 ```
 
 Exit code is `0` when no file has an error or a finding, `1` when any does,
-and `2` for usage errors. Warnings do not fail the run.
+and `2` for usage errors. Warnings do not fail the run, unless you pass `--fail-on-warning`.
 
 `--output-format json` prints one object per file:
 

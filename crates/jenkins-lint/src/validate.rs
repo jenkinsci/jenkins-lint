@@ -82,6 +82,8 @@ const POST_CONDITIONS: &[&str] = &[
     "notBuilt",
     "cleanup",
 ];
+/// An agent type that is not built in, which a plugin may add.
+pub const UNKNOWN_AGENT_TYPE: &str = "unknown-agent-type";
 const AGENT_TYPES: &[&str] = &["any", "docker", "dockerfile", "kubernetes", "label", "node", "none"];
 const WHEN_CONDITIONS: &[&str] = &[
     "allOf",
@@ -422,14 +424,17 @@ impl Validator<'_> {
             let t = &types[0];
             if !AGENT_TYPES.contains(&t.name) {
                 // Plugins can add agent types, so this cannot be a hard error offline.
-                self.diags.push(Diagnostic::warning(
-                    t.pos,
-                    format!(
-                        "Agent type \"{}\" is not built in (built-in types: {}). Ignore this if a plugin provides it.",
-                        t.name,
-                        list(AGENT_TYPES)
-                    ),
-                ));
+                self.diags.push(
+                    Diagnostic::warning(
+                        t.pos,
+                        format!(
+                            "Agent type \"{}\" is not built in (built-in types: {}). Ignore this if a plugin provides it.",
+                            t.name,
+                            list(AGENT_TYPES)
+                        ),
+                    )
+                    .code(UNKNOWN_AGENT_TYPE),
+                );
                 return;
             }
             self.agent_params(t);

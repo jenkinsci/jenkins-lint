@@ -140,7 +140,8 @@ export does.
 | A parameter a step does not take, in Scripted code or `script { }` | warns when it runs | warning |
 
 Errors fail the run, as they would fail the build: their words are those of
-Jenkins's validator. Warnings are printed and do not change the exit code.
+Jenkins's validator. Warnings are printed and do not change the exit code,
+unless you pass `--fail-on-warning`.
 With `--plugins`, all of them are warnings.
 
 Unknown steps are not reported in a file that can call a shared library's

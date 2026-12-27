@@ -14,6 +14,7 @@ Arguments:
   <PATH>...  Files or directories to check
 
 Options:
+      --fail-on-warning         Exit with 1 on warnings too, or when no files are found
       --output-format <FORMAT>  Output format [default: full] [possible values: full, concise, json,
                                 sarif, github]
   -v, --verbose                 Show what is checked, skipped and found
@@ -91,6 +92,10 @@ Documentation: https://jenkinsci.github.io/jenkins-lint/
 | `0` | No error and no finding shown, or `--output-format sarif`. With `--fix`, every finding was fixed; with `--diff`, no change |
 | `1` | An error or a finding was shown, or a file could not be read. With `--fix`, a finding is left; with `--diff`, a change |
 | `2` | Wrong command-line options |
+
+With `--fail-on-warning`, a warning exits with `1` too, and so does a run that
+finds no files to check. It cannot be used with `--diff`, and
+`--output-format sarif` still exits with `0`.
 
 ## Environment variables
 

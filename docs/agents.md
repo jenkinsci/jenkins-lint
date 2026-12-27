@@ -14,11 +14,15 @@ Most coding agents read an `AGENTS.md` at the root of the repository. Add:
 
 After you change a Jenkinsfile or Pipeline Groovy, run:
 
-    uvx jenkins-lint check <changed files>
+    uvx jenkins-lint check --fail-on-warning <changed files>
 
-Fix every error and finding until it exits 0. Don't silence findings with
+Fix every error, warning and finding until it exits 0. Don't silence them with
 `// jenkins-lint: ignore[...]` unless you are sure one is wrong, and say why.
 ```
+
+Keep `--fail-on-warning`: a step parameter that does not exist, such as
+`junit testResultz:`, is a [warning](errors.md), and without the option the
+run still exits with `0`.
 
 Claude Code reads `CLAUDE.md` instead: put the same lines there.
 
