@@ -346,3 +346,6 @@ none
 [tp46_library_class_property]
 6:32 high high regular TOKEN
 7:32 high high regular TOKEN
+
+[tp47_map_changed_in_the_else_branch]
+9:21 high high regular TOKEN
