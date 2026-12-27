@@ -118,7 +118,7 @@ pub fn bindings(e: &Expr, vars: &mut HashMap<String, Kind>) {
                     named.push((key.clone(), value));
                 }
             }
-            match callee.method_name() {
+            match callee.step_name() {
                 Some(name) => name.to_string(),
                 None => return,
             }

@@ -423,6 +423,10 @@ error: Expected a build parameter definition
 # Jenkins also reports: Empty when closure, remove the property or add some content.
 error: Expected a when condition
 
+[e118_computed_argument_name]
+error: Expected string literal
+error: Expected string literal
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]
@@ -550,14 +554,12 @@ error
 valid
 
 [s18_bad_token_in_switch]
-# Differs: Known gap: the parser only checks that brackets balance here.
 # Jenkins: unexpected token: default
-valid
+error
 
 [s19_bad_for_header]
-# Differs: Known gap: the parser only checks that brackets balance here.
 # Jenkins: unexpected token: <
-valid
+error
 
 [s20_label_colon_on_next_line]
 # Jenkins: unexpected token: :
@@ -681,6 +683,38 @@ error
 
 [s50_slash_at_line_start]
 # Jenkins: unexpected char: '/'
+error
+
+[s51_method_in_block]
+# Jenkins: Method definition not expected here. Please define the method at an appropriate place or perhaps try using a block/Closure instead.
+error
+
+[s52_assignment_to_string]
+# Jenkins: [name] is a constant expression, but it should be a variable expression
+error
+
+[s53_assignment_to_condition]
+# Jenkins: (params.NAME || name) is a binary expression, but it should be a variable expression
+error
+
+[s54_assignment_in_if]
+# Jenkins: expecting ')', found '='
+error
+
+[s55_tool_without_parentheses]
+# Jenkins: unexpected token: M3
+error
+
+[s56_trailing_comma_in_parameters]
+# Jenkins: unexpected token: )
+error
+
+[s57_key_without_parentheses]
+# Jenkins: illegal colon after argument expression
+error
+
+[s58_parameter_named_in]
+# Jenkins: unexpected token: BufferedReader
 error
 
 [v01_minimal]
@@ -990,6 +1024,9 @@ valid
 valid
 
 [v106_agent_strings_and_post_arguments]
+valid
+
+[v107_more_groovy_from_public_files]
 valid
 
 [x01_scripted_pipeline]

@@ -41,7 +41,7 @@ pub enum How {
 }
 
 /// A labeled value that ends up in a step's argument.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Use {
     /// The variable it comes from: `PASS`, `CHANGE_TITLE`, `params.VERSION`.
     pub name: String,
@@ -65,7 +65,7 @@ pub struct Use {
 
 /// An argument of a call into a library: `span`, `via` and `origin` of the
 /// value, in the file that calls it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
     pub span: Span,
     pub via: Option<String>,
@@ -141,18 +141,22 @@ pub fn flows(stmts: &[Stmt], library: Option<&Library>) -> (Vec<Flow>, Vec<Scrip
     let root = sources
         .names
         .into_iter()
-        .map(|(name, input)| (name, Binding::Source(Label::Input(input))))
+        .map(|(name, input)| (name, Binding::source(Label::Input(input))))
         .collect();
     let mut w = Walker {
         scopes: vec![root],
         prefixes: sources.prefixes,
         images: docker_images(stmts),
+        pipelines: pipelines(stmts),
         checked_out: has_default_declarative_checkout(stmts),
         helpers: methods(stmts),
         assigned: assigned(stmts),
         library,
         inside: None,
         calling: Vec::new(),
+        shared: 1,
+        jumps: Jumps::default(),
+        live: true,
         flows: Vec::new(),
         scripts: Vec::new(),
     };
@@ -174,7 +178,10 @@ pub fn flows(stmts: &[Stmt], library: Option<&Library>) -> (Vec<Flow>, Vec<Scrip
     // so the same flow can be met more than once.
     let mut seen = Vec::new();
     flows.retain(|f| {
-        let key = (f.sink, f.step.clone(), f.value.name.clone(), f.value.span);
+        // One build parameter, as `params.X` and as the variable `X`.
+        let name = f.value.name.strip_prefix("params.").unwrap_or(&f.value.name);
+        let secret = matches!(f.value.label, Label::Secret(_));
+        let key = (f.sink, f.step.clone(), name.to_string(), secret, f.value.span);
         let new = !seen.contains(&key);
         seen.push(key);
         new
@@ -247,26 +254,155 @@ fn pick<'a>(helpers: &[Helper<'a>], args: &[Arg]) -> Option<(Helper<'a>, bool)> 
 const MAX_CALL_DEPTH: usize = 4;
 
 /// What a name refers to.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 enum Binding {
-    /// A source: `PASS` in `withCredentials`, `CHANGE_TITLE`.
-    Source(Label),
+    /// A source: `PASS` in `withCredentials`, `CHANGE_TITLE`. With what one
+    /// way through the code sets the variable to instead, and whether that
+    /// sets only Groovy's variable, not the environment's.
+    Source(Label, Vec<Use>, bool),
     /// A variable that holds these values, maybe none: a local variable,
     /// or an environment variable (`true`) set from them.
     Holds(Vec<Use>, bool),
-    /// A method's Map parameter given named arguments: what each key holds.
+    /// A Map: what each key holds, and under `""` what any key may hold.
     Map(BTreeMap<String, Vec<Use>>),
+}
+
+impl Binding {
+    fn source(label: Label) -> Binding {
+        Binding::Source(label, Vec::new(), false)
+    }
+}
+
+/// The variables in scope, innermost last.
+type Scopes = Vec<HashMap<String, Binding>>;
+
+/// What the variables hold where the code leaves a block early.
+#[derive(Default)]
+struct Jumps {
+    /// To the end of the closure or method.
+    returned: Option<Scopes>,
+    /// To the end of the loop or `switch`.
+    broke: Option<Scopes>,
+    /// To a `catch`, or out of the build.
+    threw: Option<Scopes>,
+}
+
+impl Jumps {
+    fn or(self, other: Jumps) -> Jumps {
+        Jumps {
+            returned: merge(self.returned, other.returned),
+            broke: merge(self.broke, other.broke),
+            threw: merge(self.threw, other.threw),
+        }
+    }
+}
+
+fn merge(a: Option<Scopes>, b: Option<Scopes>) -> Option<Scopes> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(either(a, b)),
+        (a, b) => a.or(b),
+    }
+}
+
+/// What the variables hold after one of two ways through the code.
+fn either(mut a: Scopes, b: Scopes) -> Scopes {
+    for (a, b) in a.iter_mut().zip(b) {
+        for (name, y) in b {
+            match a.get_mut(&name) {
+                None => {
+                    a.insert(name, y);
+                }
+                Some(x) if *x == y => {}
+                Some(x) => match (x, y) {
+                    (Binding::Source(_, x, changed), y) => {
+                        *changed |= changes(&y);
+                        join(x, set(y));
+                    }
+                    (x, Binding::Source(label, mut y, changed)) => {
+                        let old = std::mem::replace(x, Binding::source(label));
+                        let changed = changed || changes(&old);
+                        join(&mut y, set(old));
+                        *x = Binding::Source(label, y, changed);
+                    }
+                    (Binding::Map(x), Binding::Map(y)) => {
+                        for (k, held) in y {
+                            join(x.entry(k).or_default(), held);
+                        }
+                    }
+                    (Binding::Holds(x, _), Binding::Holds(y, _)) => join(x, y),
+                    (Binding::Map(x), Binding::Holds(y, _)) => {
+                        if !y.is_empty() {
+                            join(x.entry(String::new()).or_default(), y);
+                        }
+                    }
+                    (x @ Binding::Holds(..), Binding::Map(mut y)) => {
+                        let old = set(std::mem::replace(x, Binding::Map(BTreeMap::new())));
+                        if !old.is_empty() {
+                            join(y.entry(String::new()).or_default(), old);
+                        }
+                        *x = Binding::Map(y);
+                    }
+                },
+            }
+        }
+    }
+    a
+}
+
+/// Whether a source's variable set to this differs from the environment's.
+fn changes(b: &Binding) -> bool {
+    match b {
+        Binding::Source(_, _, changed) => *changed,
+        Binding::Holds(_, env) => !env,
+        Binding::Map(_) => true,
+    }
+}
+
+/// `scopes` after a `finally` that turned `before` into `after`.
+fn apply(scopes: &mut Scopes, before: &Scopes, after: &Scopes) {
+    for (scope, (before, after)) in scopes.iter_mut().zip(before.iter().zip(after)) {
+        for (name, binding) in after {
+            if before.get(name) != Some(binding) {
+                scope.insert(name.clone(), binding.clone());
+            }
+        }
+    }
+}
+
+/// The values that a variable was set to.
+fn set(b: Binding) -> Vec<Use> {
+    match b {
+        Binding::Source(_, held, _) => held,
+        Binding::Holds(held, env) => held.into_iter().map(|u| Use { via_env: env, ..u }).collect(),
+        Binding::Map(keys) => keys.into_values().flatten().collect(),
+    }
+}
+
+/// One value can come by several ways, so where it was read tells it apart.
+fn join(a: &mut Vec<Use>, b: Vec<Use>) {
+    let key = |u: &Use| (u.name.clone(), u.origin.unwrap_or(u.span).start, u.escaped);
+    let mut have: HashSet<(String, Pos, bool)> = a.iter().map(key).collect();
+    a.extend(b.into_iter().filter(|u| have.insert(key(u))));
 }
 
 struct Walker<'a> {
     /// Names in scope, innermost last; the first holds the inputs every
     /// build can read.
-    scopes: Vec<HashMap<String, Binding>>,
+    scopes: Scopes,
+    /// How many of the outermost scopes a method sees: the build's, and in a
+    /// class its fields.
+    shared: usize,
+    /// Where the code left the blocks that the walk is in.
+    jumps: Jumps,
+    /// Whether the walk is at code that can run: not after a `return`.
+    live: bool,
     /// Sources known by the start of their name: `pr_` for the variables
     /// that the Generic Webhook Trigger makes from a JSON object `pr`.
     prefixes: Vec<(String, &'static Input)>,
     /// Variables that hold a Docker image: `def img = docker.image(...)`.
     images: HashSet<String>,
+    /// Names like `script` and `context` that the file uses as the pipeline.
+    pipelines: HashSet<&'a str>,
     /// Whether the workspace holds checked-out source (`checkout scm` or a
     /// declarative `pipeline` without `skipDefaultCheckout`).
     checked_out: bool,
@@ -308,6 +444,27 @@ impl<'a> Walker<'a> {
         self.scopes.pop();
     }
 
+    /// A closure, or a method: a `return` in it ends only its own body.
+    fn closure(&mut self, names: HashMap<String, Binding>, body: &'a [Stmt]) {
+        let (depth, live) = (self.scopes.len(), self.live);
+        let outer = (self.jumps.returned.take(), self.jumps.broke.take());
+        self.scoped(names, body);
+        if let Some(mut returned) = self.jumps.returned.take() {
+            returned.truncate(depth);
+            let end = std::mem::take(&mut self.scopes);
+            self.scopes = if self.live { either(end, returned) } else { returned };
+        }
+        self.live = live;
+        (self.jumps.returned, self.jumps.broke) = outer;
+    }
+
+    /// A method's scopes are not its caller's, so what it throws is dropped.
+    fn method(&mut self, names: HashMap<String, Binding>, body: &'a [Stmt]) {
+        let jumps = std::mem::take(&mut self.jumps);
+        self.closure(names, body);
+        self.jumps = jumps;
+    }
+
     fn bind(&mut self, name: &str, binding: Binding) {
         self.scopes.last_mut().expect("in a block").insert(name.to_string(), binding);
     }
@@ -330,7 +487,7 @@ impl<'a> Walker<'a> {
                     match secret_interpolation::credentials(name, value) {
                         Some(secrets) => {
                             for (var, kind) in secrets {
-                                self.bind(&var, Binding::Source(Label::Secret(kind)));
+                                self.bind(&var, Binding::source(Label::Secret(kind)));
                             }
                         }
                         None => {
@@ -345,7 +502,14 @@ impl<'a> Walker<'a> {
 
     fn stmt(&mut self, s: &'a Stmt) {
         match s {
-            Stmt::Expr(e) => self.expr(e, e.pos().line),
+            // `case 'a': { ... }` is a block, not a closure.
+            Stmt::Expr(Expr::Closure { params, body, .. }) if params.is_empty() => self.block(body),
+            Stmt::Expr(e) => {
+                self.expr(e, e.pos().line);
+                if self.is_error(e) {
+                    self.threw();
+                }
+            }
             Stmt::Decl { names, value, pos } => {
                 if let Some(v) = value {
                     self.expr(v, pos.line);
@@ -369,20 +533,180 @@ impl<'a> Walker<'a> {
                 }
             }
             // Its parameters hide the variables of the same name outside.
-            Stmt::MethodDef { params, body, .. } => self.scoped(locals(params), body),
-            Stmt::Control { bodies, .. } => {
-                for b in bodies {
-                    self.block(b);
+            Stmt::MethodDef { params, body, .. } => self.method(locals(params), body),
+            Stmt::Control { kind, cond, bodies, .. } => {
+                if let Some(c) = cond {
+                    self.expr(c, c.pos().line);
+                }
+                self.branches(kind, bodies);
+            }
+            // Its methods see its fields, and none of the script's variables.
+            Stmt::Class { body, .. } => {
+                let outer = self.scopes.split_off(1);
+                let helpers = std::mem::replace(&mut self.helpers, methods(body));
+                let shared = std::mem::replace(&mut self.shared, 2);
+                self.block(body);
+                self.shared = shared;
+                self.helpers = helpers;
+                self.scopes.extend(outer);
+            }
+            Stmt::Other { kind, value, pos } => {
+                if let Some(v) = value {
+                    self.expr(v, pos.line);
+                }
+                match *kind {
+                    "throw" => self.threw(),
+                    "return" if value.as_ref().is_some_and(|v| self.is_error(v)) => self.threw(),
+                    "return" if self.live => {
+                        self.jumps.returned = merge(self.jumps.returned.take(), Some(self.scopes.clone()));
+                        self.live = false;
+                    }
+                    "break" if self.live => {
+                        self.jumps.broke = merge(self.jumps.broke.take(), Some(self.scopes.clone()));
+                        self.live = false;
+                    }
+                    _ => {}
                 }
             }
-            Stmt::Other { .. } => {}
         }
+    }
+
+    fn threw(&mut self) {
+        if self.live {
+            self.jumps.threw = merge(self.jumps.threw.take(), Some(self.scopes.clone()));
+            self.live = false;
+        }
+    }
+
+    /// `error 'text'`, the step.
+    fn is_error(&self, e: &Expr) -> bool {
+        matches!(e, Expr::Call { callee, .. } if callee.step_name() == Some("error")) && !self.helpers.contains_key("error")
+    }
+
+    /// The bodies of an `if`, a `switch`, a loop or a `try`. After them, a
+    /// variable holds what any way through them leaves in it.
+    fn branches(&mut self, kind: &str, bodies: &'a [Vec<Stmt>]) {
+        let live = self.live;
+        let after = match kind {
+            "try" => self.try_catch(bodies),
+            "synchronized" => {
+                bodies.iter().for_each(|b| self.block(b));
+                return;
+            }
+            "if" => {
+                let before = self.scopes.clone();
+                let mut after = (bodies.len() == 1).then(|| before.clone());
+                for b in bodies {
+                    self.scopes.clone_from(&before);
+                    self.live = live;
+                    self.block(b);
+                    after = merge(after, self.live.then(|| self.scopes.clone()));
+                }
+                after
+            }
+            // A loop's body may not run, and neither may any `case`.
+            _ => {
+                let before = self.scopes.clone();
+                let outer = self.jumps.broke.take();
+                let is_default = |b: &Vec<Stmt>| matches!(b.first(), Some(Stmt::Other { kind: "default", .. }));
+                let mut after = (!bodies.iter().any(is_default)).then(|| before.clone());
+                self.live = false;
+                for b in bodies {
+                    // From the case before it, or straight to this one.
+                    let end = std::mem::replace(&mut self.scopes, before.clone());
+                    if self.live {
+                        self.scopes = either(end, before.clone());
+                    }
+                    self.live = live;
+                    self.block(b);
+                }
+                let end = (self.live && !bodies.is_empty()).then(|| self.scopes.clone());
+                after = merge(merge(after, end), self.jumps.broke.take());
+                if let Some(a) = &mut after {
+                    a.truncate(before.len());
+                }
+                self.jumps.broke = outer;
+                after
+            }
+        };
+        self.live = live && after.is_some();
+        if let Some(after) = after {
+            self.scopes = after;
+        }
+    }
+
+    /// A `try`, and what the variables hold where the code goes on after it.
+    fn try_catch(&mut self, bodies: &'a [Vec<Stmt>]) -> Option<Scopes> {
+        let (live, before) = (self.live, self.scopes.clone());
+        let outer = std::mem::take(&mut self.jumps);
+        let (finally, bodies) = match bodies.split_last() {
+            Some((last, rest)) if matches!(last.first(), Some(Stmt::Other { kind: "finally", .. })) => (Some(last), rest),
+            _ => (None, bodies),
+        };
+        let (body, catches) = bodies.split_first()?;
+        self.block(body);
+        let mut after = self.live.then(|| self.scopes.clone());
+        // Any statement can throw: take the state before, at the end, and at
+        // each `throw`.
+        let mut thrown = either(before, std::mem::take(&mut self.scopes));
+        if let Some(threw) = self.jumps.threw.take() {
+            thrown = either(thrown, threw);
+        }
+        for c in catches {
+            self.scopes.clone_from(&thrown);
+            self.live = live;
+            self.block(c);
+            after = merge(after, self.live.then(|| self.scopes.clone()));
+        }
+        if catches.is_empty() {
+            self.jumps.threw = Some(thrown.clone());
+        }
+        self.scopes = thrown;
+        self.live = live;
+        if let Some(finally) = finally {
+            // It runs whichever way the code leaves the rest.
+            let mut left = std::mem::take(&mut self.jumps);
+            let mut start = std::mem::take(&mut self.scopes);
+            for way in [&after, &left.returned, &left.broke, &left.threw].into_iter().flatten() {
+                start = either(start, way.clone());
+            }
+            self.scopes.clone_from(&start);
+            self.block(finally);
+            let ways = [&mut after, &mut left.returned, &mut left.broke, &mut left.threw];
+            if self.live {
+                ways.into_iter().flatten().for_each(|way| apply(way, &start, &self.scopes));
+            } else {
+                ways.into_iter().for_each(|way| *way = None);
+            }
+            self.jumps = left.or(std::mem::take(&mut self.jumps));
+        }
+        self.jumps = outer.or(std::mem::take(&mut self.jumps));
+        after
     }
 
     fn expr(&mut self, e: &'a Expr, line: usize) {
         match e {
             Expr::Call { callee, args, .. } => {
-                match (callee.method_name(), callee.as_ref()) {
+                let step = match callee.as_ref() {
+                    // `jenkins.deploy()` with vars/jenkins.groovy.
+                    Expr::Prop { obj, .. } if matches!(obj.as_ref(), Expr::Ident { name, .. } if self.in_library(name)) => None,
+                    callee => callee.step_name(),
+                };
+                match (step, callee.as_ref()) {
+                    // What a build that failed holds reaches `post` too.
+                    (Some("post"), _) => {
+                        if let Some(threw) = self.jumps.threw.clone() {
+                            self.scopes = either(std::mem::take(&mut self.scopes), threw);
+                        }
+                    }
+                    (Some("catchError" | "warnError"), _) => {
+                        let outer = self.jumps.threw.take();
+                        args.iter().for_each(|a| self.expr(arg_value(a), line));
+                        if let Some(threw) = std::mem::replace(&mut self.jumps.threw, outer) {
+                            self.scopes = either(std::mem::take(&mut self.scopes), threw);
+                        }
+                        return;
+                    }
                     (Some(name), _) => match name {
                         "withCredentials" => return self.with_credentials(args),
                         "withEnv" => return self.with_env(args, line),
@@ -427,7 +751,7 @@ impl<'a> Walker<'a> {
                                     self.sink(Sink::Argument, s, value, false, line, None);
                                 }
                             }
-                            if let Some(helper) = self.helper(s, args) {
+                            if let Some(helper) = self.helper(s, args).filter(|_| callee.method_name().is_some()) {
                                 self.call(s, helper, args);
                             } else {
                                 self.library_step(s, "call", args, line);
@@ -440,22 +764,47 @@ impl<'a> Walker<'a> {
                             self.library_step(step, name, args, line);
                         }
                     }
+                    // `{ x -> ... }(TOKEN)`
+                    (None, Expr::Closure { params, body, .. }) => {
+                        let helper = Helper {
+                            params,
+                            body,
+                            method: false,
+                        };
+                        self.call("", helper, args);
+                    }
                     _ => {}
                 }
                 self.expr(callee, line);
+                let (each, items) = match callee.as_ref() {
+                    Expr::Prop { obj, name, .. } if EACH.contains(&name.as_str()) => (name.as_str(), self.uses(obj, true)),
+                    _ => ("", Vec::new()),
+                };
                 for a in args {
-                    self.expr(arg_value(a), line);
+                    match arg_value(a) {
+                        // `names.each { sh "... ${it}" }`
+                        Expr::Closure { params, body, .. } if !items.is_empty() => {
+                            let mut names = closure_locals(params);
+                            // Not the index of `eachWithIndex { x, i -> }`
+                            // or the key of `each { key, value -> }`.
+                            let item = if each == "eachWithIndex" { params.first() } else { params.last() };
+                            let item = item.map_or("it", String::as_str).to_string();
+                            names.insert(item, Binding::Holds(items.clone(), false));
+                            self.closure(names, body);
+                        }
+                        a => self.expr(a, line),
+                    }
                 }
             }
-            Expr::Closure { params, body, .. } => self.scoped(locals(params), body),
+            Expr::Closure { params, body, .. } => self.closure(closure_locals(params), body),
             Expr::Assign { op, target, value, .. } => {
                 self.expr(value, line);
-                let mut held = self.uses(value, true);
+                let mut held = self.held(value);
                 match target.as_ref() {
                     Expr::Ident { name, .. } => {
                         if *op == "+=" {
                             let mut old = self.lookup_held(name);
-                            old.append(&mut held);
+                            join(&mut old, held);
                             held = old;
                         }
                         // Where the variable is declared, or here.
@@ -538,7 +887,11 @@ impl<'a> Walker<'a> {
             return;
         }
         let Some(held) = self.arguments(args) else { return };
-        let outer = if helper.method { self.scopes.split_off(1) } else { Vec::new() };
+        let outer = if helper.method {
+            self.scopes.split_off(self.shared)
+        } else {
+            Vec::new()
+        };
         self.enter(step, name, helper, held);
         self.scopes.extend(outer);
     }
@@ -546,8 +899,7 @@ impl<'a> Walker<'a> {
     /// `deploy(TOKEN)` or `deploy.toProd(TOKEN)` with vars/deploy.groovy:
     /// walk its method `call` or `toProd`, as `call` does for a helper.
     fn library_step(&mut self, step: &'a str, method: &str, args: &'a [Arg], line: usize) {
-        let known = self.helpers.contains_key(step) || self.assigned.contains(step) || self.scopes.iter().any(|s| s.contains_key(step));
-        if known || !self.can_call(Some(step), method) {
+        if !self.in_library(step) || !self.can_call(Some(step), method) {
             return;
         }
         let Some(code) = self.library.and_then(|l| l.step(step)) else {
@@ -567,6 +919,8 @@ impl<'a> Walker<'a> {
         let inside = self.inside.replace(Inside { step, line });
         let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
         let images = std::mem::replace(&mut self.images, docker_images(code));
+        let pipelines = std::mem::replace(&mut self.pipelines, pipelines(code));
+        let shared = std::mem::replace(&mut self.shared, 1);
         let assigned = std::mem::replace(&mut self.assigned, assigned(code));
         let helpers = std::mem::replace(&mut self.helpers, helpers);
         let checked_out = self.checked_out;
@@ -574,9 +928,17 @@ impl<'a> Walker<'a> {
         self.inside = inside;
         self.scopes = scopes;
         self.images = images;
+        self.pipelines = pipelines;
+        self.shared = shared;
         self.assigned = assigned;
         self.helpers = helpers;
         self.checked_out = checked_out;
+    }
+
+    /// Whether a name is a step of the library, not something of this file.
+    fn in_library(&self, name: &str) -> bool {
+        let known = self.helpers.contains_key(name) || self.assigned.contains(name) || self.scopes.iter().any(|s| s.contains_key(name));
+        !known && self.library.is_some_and(|l| l.step(name).is_some())
     }
 
     fn can_call(&self, step: Option<&str>, method: &str) -> bool {
@@ -603,7 +965,7 @@ impl<'a> Walker<'a> {
         let empty = |b: &Binding| match b {
             Binding::Map(keys) => keys.values().all(Vec::is_empty),
             Binding::Holds(held, _) => held.is_empty(),
-            Binding::Source(_) => false,
+            Binding::Source(..) => false,
         };
         (!held.iter().all(empty)).then_some(held)
     }
@@ -619,7 +981,11 @@ impl<'a> Walker<'a> {
         let mut params = locals(names);
         params.extend(names.iter().cloned().zip(held));
         self.calling.push((step, name.to_string()));
-        self.scoped(params, helper.body);
+        if helper.method {
+            self.method(params, helper.body);
+        } else {
+            self.closure(params, helper.body);
+        }
         self.calling.pop();
     }
 
@@ -693,13 +1059,13 @@ impl<'a> Walker<'a> {
             // A build parameter is an environment variable, unless a
             // variable of the same name hides it.
             match binding(var) {
-                None | Some(Binding::Source(Label::Input(_))) => var,
+                None | Some(Binding::Source(Label::Input(_), _, false)) => var,
                 _ => return None,
             }
         } else {
             match binding(&name) {
-                Some(Binding::Source(_) | Binding::Holds(_, true)) => &name,
-                Some(Binding::Holds(_, false) | Binding::Map(_)) => return None,
+                Some(Binding::Source(_, _, false) | Binding::Holds(_, true)) => &name,
+                Some(_) => return None,
                 None if self.prefixes.iter().any(|(p, _)| name.starts_with(p.as_str())) || JENKINS_VARIABLES.contains(&name.as_str()) => {
                     &name
                 }
@@ -721,7 +1087,7 @@ impl<'a> Walker<'a> {
             _ => None,
         });
         let (step, command_line): (&str, Vec<&Expr>) = match method {
-            "build" if is_ident(obj, "docker") => ("docker.build", positional.skip(1).take(1).collect()),
+            "build" if is_docker(obj) => ("docker.build", positional.skip(1).take(1).collect()),
             "run" | "withRun" if self.is_image(obj) => (method, positional.take(2).collect()),
             _ => return,
         };
@@ -750,10 +1116,12 @@ impl<'a> Walker<'a> {
         }
         let names: HashMap<String, Binding> = vars
             .into_iter()
-            .map(|(name, kind)| (name, Binding::Source(Label::Secret(kind))))
+            .map(|(name, kind)| (name, Binding::source(Label::Secret(kind))))
             .collect();
         for body in bodies {
-            self.scoped(names.clone(), body);
+            let mut locals = closure_locals(&[]);
+            locals.extend(names.clone());
+            self.closure(locals, body);
         }
     }
 
@@ -777,7 +1145,9 @@ impl<'a> Walker<'a> {
             }
         }
         for body in bodies {
-            self.scoped(names.clone(), body);
+            let mut locals = closure_locals(&[]);
+            locals.extend(names.clone());
+            self.closure(locals, body);
         }
     }
 
@@ -787,7 +1157,19 @@ impl<'a> Walker<'a> {
     fn name_of(&self, e: &Expr) -> Option<(String, Span)> {
         let found = name_of(e)?;
         if let Some((qualifier, _)) = found.0.split_once('.') {
-            if self.scopes.iter().any(|s| s.contains_key(qualifier)) {
+            // Not in `script.params.X`, where it is always the build's.
+            let bare = matches!(e, Expr::Prop { obj, .. } | Expr::Index { obj, .. } if is_ident(obj, qualifier));
+            if bare && self.scopes.iter().any(|s| s.contains_key(qualifier)) {
+                return None;
+            }
+        } else if let Expr::Prop { obj, .. } = e {
+            // `script.TOKEN` is a variable of the build, never a local one,
+            // and `context.key` may be the key of a Map.
+            let local = matches!(
+                self.scopes.iter().rev().find_map(|s| s.get(&found.0)),
+                Some(Binding::Holds(_, false) | Binding::Map(_))
+            );
+            if local || !last_name(obj).is_some_and(|n| self.pipelines.contains(n)) {
                 return None;
             }
         }
@@ -798,8 +1180,15 @@ impl<'a> Walker<'a> {
     fn binding(&self, e: &Expr) -> Binding {
         match self.map(e) {
             Some(keys) => Binding::Map(keys),
-            None => Binding::Holds(self.uses(e, true), false),
+            None => Binding::Holds(self.held(e), false),
         }
+    }
+
+    /// What a variable set to `e` holds, each value once.
+    fn held(&self, e: &Expr) -> Vec<Use> {
+        let mut held = Vec::new();
+        join(&mut held, self.uses(e, true));
+        held
     }
 
     /// What each key of a Map holds: a literal with literal keys, a variable
@@ -878,8 +1267,10 @@ impl<'a> Walker<'a> {
     fn collect(&self, e: &Expr, at: Option<Span>, how: How, deep: bool, out: &mut Vec<Use>) {
         if let Some((map, key, span, default)) = key_of(e) {
             if let Some(Binding::Map(keys)) = self.scopes.iter().rev().find_map(|s| s.get(map)) {
-                let held = keys.get(&key).map(Vec::as_slice).unwrap_or_default();
-                out.extend(held.iter().map(|u| Use {
+                let any = String::new();
+                let any = keys.get(&any).filter(|_| !key.is_empty());
+                let held = keys.get(&key).into_iter().chain(any).flatten();
+                out.extend(held.map(|u| Use {
                     span: at.unwrap_or(span),
                     how,
                     via: Some(map.to_string()),
@@ -945,7 +1336,7 @@ impl<'a> Walker<'a> {
                 }
                 if self.checked_out {
                     if let Some((src_name, input)) = workspace_source(callee, args) {
-                        let step = callee.method_name().unwrap_or_default();
+                        let step = callee.step_name().unwrap_or_default();
                         out.push(Use {
                             name: src_name,
                             label: Label::Input(input),
@@ -977,7 +1368,9 @@ impl<'a> Walker<'a> {
                             self.collect(arg, at, how, deep, out);
                         }
                     }
-                } else if matches!(callee.as_ref(), Expr::Prop { name, .. } if AS_TEXT.contains(&name.as_str())) {
+                } else if matches!(callee.as_ref(), Expr::Prop { obj, name, .. } if AS_TEXT.contains(&name.as_str())
+                    || name == "encode" && is_named(obj, "URLEncoder") || name == "toJson" && is_named(obj, "JsonOutput"))
+                {
                     for a in args {
                         self.collect(arg_value(a), at, How::Formatted, deep, out);
                     }
@@ -1025,7 +1418,16 @@ impl<'a> Walker<'a> {
             entry: None,
         };
         match self.scopes.iter().rev().find_map(|s| s.get(var)) {
-            Some(Binding::Source(label)) => out.push(source(*label)),
+            Some(Binding::Source(label, held, _)) => {
+                out.push(source(*label));
+                out.extend(held.iter().map(|u| Use {
+                    span,
+                    how,
+                    via: Some(var.to_string()),
+                    origin: u.origin.or(Some(u.span)),
+                    ..u.clone()
+                }));
+            }
             Some(Binding::Map(keys)) => out.extend(keys.values().flatten().map(|u| Use {
                 span,
                 how,
@@ -1076,6 +1478,18 @@ const JENKINS_VARIABLES: &[&str] = &[
     "NODE_NAME",
     "WORKSPACE",
     "WORKSPACE_TMP",
+];
+
+/// Methods that call a closure with each item.
+const EACH: &[&str] = &[
+    "each",
+    "eachWithIndex",
+    "collect",
+    "collectEntries",
+    "find",
+    "findAll",
+    "any",
+    "every",
 ];
 
 /// Methods that return their arguments as text.
@@ -1159,7 +1573,7 @@ fn escapes(callee: &Expr, args: &[Arg]) -> bool {
     };
     match name.as_str() {
         n if ESCAPING_METHODS.contains(&n) => true,
-        "encode" => is_ident(obj, "URLEncoder"),
+        "encode" => is_named(obj, "URLEncoder"),
         "replaceAll" | "replace" => match (text(0), text(1)) {
             (Some(pattern), Some(with)) if name == "replaceAll" && script_injection::is_safe_filter(pattern) => {
                 with.chars().all(script_injection::is_inert)
@@ -1174,9 +1588,8 @@ fn escapes(callee: &Expr, args: &[Arg]) -> bool {
 /// Keep how the caller passes these values to a library step.
 fn enter_library(b: &mut Binding) {
     let uses: Vec<&mut Use> = match b {
-        Binding::Holds(held, _) => held.iter_mut().collect(),
+        Binding::Holds(held, _) | Binding::Source(_, held, _) => held.iter_mut().collect(),
         Binding::Map(keys) => keys.values_mut().flatten().collect(),
-        Binding::Source(_) => Vec::new(),
     };
     for u in uses {
         u.entry = Some(Box::new(Entry {
@@ -1190,6 +1603,54 @@ fn enter_library(b: &mut Binding) {
 /// Parameters of a method or closure: variables that hold nothing known.
 fn locals(names: &[String]) -> HashMap<String, Binding> {
     names.iter().map(|n| (n.clone(), Binding::Holds(Vec::new(), false))).collect()
+}
+
+/// The same for a closure, where a missing list of parameters means `it`.
+fn closure_locals(params: &[String]) -> HashMap<String, Binding> {
+    let mut names = locals(params);
+    if params.is_empty() {
+        names.insert("it".into(), Binding::Holds(Vec::new(), false));
+    }
+    names
+}
+
+/// The names in `ast::PIPELINE` that a file calls steps on or reads the
+/// build's variables from: `script` in `script.sh(...)` and `script.env`.
+fn pipelines(stmts: &[Stmt]) -> HashSet<&str> {
+    let mut out = HashSet::new();
+    let mut classes = Vec::new();
+    visit(stmts, &mut |node| match node {
+        Node::Stmt(Stmt::Class { body, .. }) => classes.push(body),
+        Node::Expr(Expr::Prop { obj, name, .. }) if obj.is_pipeline() && PIPELINE_MEMBERS.contains(&name.as_str()) => {
+            out.extend(last_name(obj));
+        }
+        _ => {}
+    });
+    classes.into_iter().for_each(|c| out.extend(pipelines(c)));
+    out
+}
+
+const PIPELINE_MEMBERS: &[&str] = &[
+    "env",
+    "params",
+    "currentBuild",
+    "sh",
+    "bat",
+    "powershell",
+    "pwsh",
+    "echo",
+    "error",
+    "node",
+    "stage",
+    "withCredentials",
+    "withEnv",
+];
+
+fn last_name(e: &Expr) -> Option<&str> {
+    match e {
+        Expr::Ident { name, .. } | Expr::Prop { name, .. } => Some(name),
+        _ => None,
+    }
 }
 
 /// `cfg.key`, `cfg['key']` or `cfg.get('key', default)`: the map, the key,
@@ -1240,6 +1701,16 @@ fn arg_value(a: &Arg) -> &Expr {
     }
 }
 
+/// `docker`, or `script.docker` in library code.
+fn is_docker(e: &Expr) -> bool {
+    is_ident(e, "docker") || matches!(e, Expr::Prop { obj, name, .. } if name == "docker" && obj.is_pipeline())
+}
+
+/// A class by its name or its full name: `java.net.URLEncoder`.
+fn is_named(e: &Expr, class: &str) -> bool {
+    is_ident(e, class) || matches!(e, Expr::Prop { name, .. } if name == class)
+}
+
 fn is_ident(e: &Expr, name: &str) -> bool {
     matches!(e, Expr::Ident { name: n, .. } if n == name)
 }
@@ -1249,32 +1720,41 @@ fn is_ident(e: &Expr, name: &str) -> bool {
 /// `env.NAME` and build parameters as `params.NAME`.
 fn name_of(e: &Expr) -> Option<(String, Span)> {
     let qualifier = |obj: &Expr| match obj {
-        Expr::Ident { name, .. } if name == "env" || name == "params" => Some(name.clone()),
+        Expr::Ident { name, .. } if name == "env" || name == "params" => Some((name.clone(), obj.pos())),
+        // `script.env` in library code
+        Expr::Prop { obj, name, .. } if (name == "env" || name == "params") && (obj.is_pipeline() || is_ident(obj, "this")) => {
+            Some((name.clone(), start(obj)))
+        }
         _ => None,
     };
     match e {
         Expr::Ident { name, pos } => Some((name.clone(), ident_span(*pos, name))),
-        Expr::Prop { obj, name, pos } => Some((
-            format!("{}.{name}", qualifier(obj)?),
-            Span {
-                start: obj.pos(),
-                end: ident_span(Pos { col: pos.col + 1, ..*pos }, name).end,
-            },
-        )),
+        Expr::Prop { obj, name, pos } => {
+            // `script.TOKEN` reads TOKEN.
+            let (name, start) = match qualifier(obj) {
+                Some((q, start)) => (format!("{q}.{name}"), start),
+                None if obj.is_pipeline() => (name.clone(), start(obj)),
+                None => return None,
+            };
+            let end = ident_span(Pos { col: pos.col + 1, ..*pos }, name.rsplit('.').next().unwrap_or(&name)).end;
+            Some((name, Span { start, end }))
+        }
         Expr::Index { obj, index, pos } => {
-            let q = qualifier(obj)?;
+            let (q, start) = qualifier(obj)?;
             let [Expr::Str { value, interp: false, .. }] = index.as_slice() else {
                 return None;
             };
-            Some((
-                format!("{q}.{value}"),
-                Span {
-                    start: obj.pos(),
-                    end: *pos,
-                },
-            ))
+            Some((format!("{q}.{value}"), Span { start, end: *pos }))
         }
         _ => None,
+    }
+}
+
+/// Where `a.b` starts: at a.
+fn start(e: &Expr) -> Pos {
+    match e {
+        Expr::Prop { obj, .. } => start(obj),
+        e => e.pos(),
     }
 }
 
@@ -1307,7 +1787,7 @@ fn env_entry_name(e: &Expr) -> Option<String> {
 /// `docker.image(...)` or `docker.build(...)`.
 fn is_image_call(e: &Expr) -> bool {
     let Expr::Call { callee, .. } = e else { return false };
-    matches!(callee.as_ref(), Expr::Prop { obj, name, .. } if is_ident(obj, "docker") && (name == "image" || name == "build"))
+    matches!(callee.as_ref(), Expr::Prop { obj, name, .. } if is_docker(obj) && (name == "image" || name == "build"))
 }
 
 /// Variables that are ever given a Docker image.
@@ -1459,7 +1939,7 @@ fn only_id_placeholders(format: &str) -> bool {
 /// `readFile(...)` or a shell step with `returnStdout: true` running a git
 /// metadata command.
 fn workspace_source(callee: &Expr, args: &[Arg]) -> Option<(String, &'static Input)> {
-    match callee.method_name()? {
+    match callee.step_name()? {
         "readFile" => Some(("readFile(...)".into(), script_injection::workspace_file())),
         step if SHELL_STEPS.contains(&step) => {
             let returns_stdout = args.iter().any(|a| {

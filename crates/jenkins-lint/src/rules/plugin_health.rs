@@ -437,7 +437,7 @@ mod tests {
         let (unhealthy, _) = step_where(|h| h.deprecation.is_empty() && h.security.is_empty());
         let src = format!(
             "pipeline {{\n  agent any\n  stages {{\n    stage('a') {{\n      steps {{\n        sh 'make'\n        \
-             {deprecated}()\n        {deprecated}()\n        {unhealthy} 'x'\n      }}\n    }}\n  }}\n}}\n"
+             {deprecated}()\n        {deprecated}()\n        {unhealthy}('x')\n      }}\n    }}\n  }}\n}}\n"
         );
         let f = found(&src);
         assert_eq!(

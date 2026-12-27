@@ -245,6 +245,12 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// Whether `/=` here starts a slashy string, as in `split(/=/)`. After a
+    /// word it is the operator, even in `return /=x/`.
+    fn equals_allowed(&self) -> bool {
+        self.regex_allowed() && !matches!(self.out.last(), Some(t) if matches!(t.kind, TokKind::Ident(_)))
+    }
+
     fn run(mut self) -> Result<Vec<Token>, Diagnostic> {
         self.lex()?;
         Ok(self.out)
@@ -343,7 +349,7 @@ impl<'a> Lexer<'a> {
                     pos,
                     "Unexpected '/' at the start of a line: Groovy cannot read a slashy string or a division there. Indent the line, or end the line before with the operator",
                 ));
-            } else if c == '/' && (self.regex_allowed() || nl) && self.peek(1) != Some('=') {
+            } else if c == '/' && (self.regex_allowed() || nl) && (self.peek(1) != Some('=') || self.equals_allowed()) {
                 // After a line break, `/` starts a new statement's slashy string.
                 self.slashy(pos)?
             } else if c.is_ascii_digit() || (c == '.' && self.peek(1).is_some_and(|d| d.is_ascii_digit()) && !self.prev_is_value()) {

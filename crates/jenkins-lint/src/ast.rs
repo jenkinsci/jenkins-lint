@@ -131,6 +131,12 @@ pub enum Stmt {
         body: Vec<Stmt>,
         pos: Pos,
     },
+    /// A class, interface or trait: its fields, methods and nested types.
+    Class {
+        name: String,
+        body: Vec<Stmt>,
+        pos: Pos,
+    },
     /// if/for/while/try/switch and friends, with their nested bodies.
     Control {
         kind: &'static str,
@@ -214,7 +220,11 @@ impl Stmt {
     pub fn pos(&self) -> Pos {
         match self {
             Stmt::Expr(e) => e.pos(),
-            Stmt::Decl { pos, .. } | Stmt::MethodDef { pos, .. } | Stmt::Control { pos, .. } | Stmt::Other { pos, .. } => *pos,
+            Stmt::Decl { pos, .. }
+            | Stmt::MethodDef { pos, .. }
+            | Stmt::Class { pos, .. }
+            | Stmt::Control { pos, .. }
+            | Stmt::Other { pos, .. } => *pos,
         }
     }
 
@@ -244,6 +254,27 @@ impl Expr {
             Expr::Str { value, interp: false, .. } => Some(value),
             Expr::Prop { obj, name, .. } if matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "this") => Some(name),
             _ => None,
+        }
+    }
+
+    /// The step a call runs, also through the object that shared library
+    /// classes get for it: `steps.sh(...)`, `this.script.echo(...)`.
+    pub fn step_name(&self) -> Option<&str> {
+        match self {
+            // Any object's `sh` is the step.
+            Expr::Prop { obj, name, .. } if obj.is_pipeline() || SHELL.contains(&name.as_str()) => Some(name),
+            e => e.method_name(),
+        }
+    }
+
+    /// The usual names of the Pipeline script in library code.
+    pub fn is_pipeline(&self) -> bool {
+        match self {
+            Expr::Ident { name, .. } => PIPELINE.contains(&name.as_str()),
+            Expr::Prop { obj, name, .. } => {
+                PIPELINE.contains(&name.as_str()) && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "this")
+            }
+            _ => false,
         }
     }
 
@@ -277,6 +308,19 @@ impl Expr {
     }
 }
 
+const SHELL: &[&str] = &["sh", "bat", "powershell", "pwsh"];
+const PIPELINE: &[&str] = &[
+    "steps",
+    "script",
+    "context",
+    "ctx",
+    "pipeline",
+    "dsl",
+    "jenkins",
+    "self",
+    "scriptCtx",
+];
+
 /// A statement or an expression, for `visit`.
 #[derive(Clone, Copy)]
 pub enum Node<'a> {
@@ -298,6 +342,8 @@ pub fn visit<'a>(stmts: &'a [Stmt], f: &mut impl FnMut(Node<'a>)) {
                 }
             }
             Stmt::MethodDef { body, .. } => visit(body, f),
+            // Only the dataflow walk reads classes so far.
+            Stmt::Class { .. } => {}
             Stmt::Control { cond, bodies, .. } => {
                 if let Some(c) = cond {
                     visit_expr(c, f);

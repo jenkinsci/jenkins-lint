@@ -38,6 +38,12 @@ none
 [tn12_map_copy_other_key]
 none
 
+[tn13_branches]
+none
+
+[tn14_overwritten]
+none
+
 [tp01_username_password]
 7:33 low high pedantic USER
 7:41 high high regular PASS
@@ -129,3 +135,35 @@ none
 5:27 high high regular TOKEN
 13:31 high high regular TOKEN
 14:20 high high regular TOKEN
+
+[tp22_control_flow]
+5:28 high high regular TOKEN
+8:43 high high regular TOKEN
+10:28 high high regular TOKEN
+13:34 high high regular TOKEN
+16:38 high high regular TOKEN
+
+[tp23_branches]
+9:15 high high regular TOKEN
+19:15 high high regular TOKEN
+26:15 high high regular TOKEN
+27:30 high high regular TOKEN
+40:11 high high regular TOKEN
+
+[tp24_library_class]
+14:30 high high regular TOKEN
+15:44 high high regular TOKEN
+21:26 high high regular TOKEN
+
+[tp25_encoded]
+3:28 high high regular TOKEN
+5:18 high high regular TOKEN
+
+[tp26_left_early]
+10:15 high high regular TOKEN
+18:15 high high regular TOKEN
+25:23 high high regular TOKEN
+35:15 high high regular TOKEN
+40:15 high high regular TOKEN
+49:19 high high regular TOKEN
+60:11 high high regular TOKEN
