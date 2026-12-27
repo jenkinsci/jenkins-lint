@@ -17,6 +17,9 @@ none
 [tn05_own_images]
 none
 
+[tn06_built_in_a_stage]
+none
+
 [tp01_docker_agent]
 4:19 medium high regular maven
 
@@ -35,3 +38,10 @@ none
 [tp05_tag_without_digest]
 3:28 low high pedantic maven:3.9.9-eclipse-temurin-21
 8:34 low high pedantic localhost:5000/tools:1.4
+
+[tp06_built_elsewhere]
+2:28 medium high regular maven
+10:34 medium high regular node
+12:34 medium high regular python
+14:34 medium high regular golang
+22:34 medium high regular golang

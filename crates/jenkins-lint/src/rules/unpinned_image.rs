@@ -44,13 +44,15 @@ fn version(image: &str) -> Version<'_> {
 pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     let mut findings = Vec::new();
     let built = built(stmts);
-    let mut pushed: Vec<Pos> = Vec::new();
+    // `docker.image('app').push()` pulls nothing, and `.pull()` always does.
+    let (mut pushed, mut pulled) = (Vec::new(), Vec::new());
     visit(stmts, &mut |node| {
         let Node::Expr(e) = node else { return };
-        // `docker.image('app').push()` pulls nothing.
         if let Expr::Prop { obj, name, .. } = e {
-            if name == "push" || name == "tag" {
-                pushed.push(obj.pos());
+            match name.as_str() {
+                "push" | "tag" => pushed.push(obj.pos()),
+                "pull" => pulled.push(obj.pos()),
+                _ => {}
             }
         }
         // `docker.image('maven').inside { }`
@@ -59,7 +61,9 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                 if name == "image" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker"))
             {
                 if let Some(Arg::Pos(image)) = args.first().filter(|_| !pushed.contains(pos)) {
-                    report(image, pos.line, "docker.image(...)", &mut findings);
+                    if pulled.contains(pos) || !built.has(image) {
+                        report(image, pos.line, "docker.image(...)", &mut findings);
+                    }
                 }
                 return;
             }
@@ -73,11 +77,16 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                     let Some(docker) = s.section().filter(|s| s.name == "docker") else {
                         continue;
                     };
-                    if let Some(Arg::Pos(image)) = docker.args.first() {
+                    if let Some(Arg::Pos(image)) = docker.args.first().filter(|a| !built.has_arg(a)) {
                         report(image, docker.pos.line, "a docker agent", &mut findings);
                     }
                     for s in docker.body.unwrap_or_default() {
-                        if let Some(Arg::Pos(image)) = s.section().filter(|s| s.name == "image").and_then(|s| s.args.first().copied()) {
+                        if let Some(Arg::Pos(image)) = s
+                            .section()
+                            .filter(|s| s.name == "image")
+                            .and_then(|s| s.args.first().copied())
+                            .filter(|a| !built.has_arg(a))
+                        {
                             report(image, s.pos().line, "a docker agent", &mut findings);
                         }
                     }
@@ -96,46 +105,152 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
             _ => {}
         }
     });
-    findings.retain(|f| {
-        !built
-            .iter()
-            .any(|b| f.message.strip_prefix(b.as_str()).is_some_and(|m| m.starts_with([' ', ':'])))
-    });
     findings
 }
 
-/// The images that the file builds itself, without their tags: `app` in
-/// `docker.build('app:1')` and in `sh 'docker build -t app .'`.
-fn built(stmts: &[Stmt]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut add = |image: &str| {
-        let image = image.trim_matches(['"', '\'']);
-        let name = image.rfind('/').map_or(0, |i| i + 1);
-        let end = image[name..].find(':').map_or(image.len(), |i| name + i);
-        if end > name {
-            out.push(image[..end].to_string());
+/// The images that the file builds itself.
+#[derive(Default)]
+struct Built {
+    /// Name, tag, and where. The tag is None when a variable holds it.
+    images: Vec<(String, Option<String>, Pos)>,
+    /// The strings on each labeled node, `node('linux') { }` or a stage with
+    /// such an agent, outer ones first.
+    nodes: Vec<(String, Vec<Pos>)>,
+}
+
+impl Built {
+    /// Whether the file built `image` earlier, and not on a node with
+    /// another label.
+    fn has(&self, image: &Expr) -> bool {
+        let Expr::Str {
+            value, interp: false, pos, ..
+        } = image
+        else {
+            return false;
+        };
+        let Some((name, tag)) = name_and_tag(value) else { return false };
+        self.images.iter().any(|(n, t, at)| {
+            *n == name && (t.is_none() || *t == tag) && (at.line, at.col) < (pos.line, pos.col) && self.same_node(at, pos)
+        })
+    }
+
+    fn has_arg(&self, arg: &Arg) -> bool {
+        matches!(arg, Arg::Pos(image) if self.has(image))
+    }
+
+    fn same_node(&self, a: &Pos, b: &Pos) -> bool {
+        let label = |pos| self.nodes.iter().rev().find(|(_, n)| n.contains(pos)).map(|(label, _)| label);
+        match (label(a), label(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
         }
+    }
+
+    fn add(&mut self, image: &str, pos: Pos) {
+        if let Some((name, tag)) = name_and_tag(image) {
+            self.images.push((name, tag, pos));
+        }
+    }
+}
+
+/// `('org/app', '1')` for `org/app:1`. No tag means `latest`, and a tag with
+/// a variable is None. None when a variable is in the name.
+fn name_and_tag(image: &str) -> Option<(String, Option<String>)> {
+    let fixed = &image[..image.find(['$', '%']).unwrap_or(image.len())];
+    let last = fixed.rfind('/').map_or(0, |i| i + 1);
+    let (name, tag) = match fixed[last..].find(':') {
+        Some(i) => (&fixed[..last + i], Some(&fixed[last + i + 1..])),
+        None => (fixed, Some("latest")),
     };
-    visit(stmts, &mut |node| match node {
-        Node::Expr(Expr::Call { callee, args, .. }) => {
-            if let (Expr::Prop { obj, name, .. }, Some(Arg::Pos(Expr::Str { value, .. }))) = (callee.as_ref(), args.first()) {
-                if name == "build" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker") {
-                    add(value);
-                }
+    let variable = fixed.len() < image.len();
+    if name.len() == last || (variable && name.len() == fixed.len()) {
+        return None;
+    }
+    Some((name.to_string(), tag.filter(|_| !variable).map(String::from)))
+}
+
+/// `app` in `docker.build('app:1')` and in `sh 'docker build -t app .'`.
+fn built(stmts: &[Stmt]) -> Built {
+    let mut out = Built::default();
+    visit(stmts, &mut |node| {
+        let Node::Expr(e @ Expr::Call { callee, args, .. }) = node else {
+            return;
+        };
+        if let (Expr::Prop { obj, name, .. }, Some(Arg::Pos(Expr::Str { value, pos, .. }))) = (callee.as_ref(), args.first()) {
+            if name == "build" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker") {
+                out.add(value, *pos);
             }
         }
-        Node::Expr(Expr::Str { value, .. }) if value.contains("docker") => {
-            for line in value.replace("\\\n", " ").lines() {
-                let mut words = line.split_whitespace().skip_while(|w| *w != "docker");
-                if words.any(|w| w == "build") {
-                    let words: Vec<&str> = words.collect();
-                    words.windows(2).filter(|w| w[0] == "-t" || w[0] == "--tag").for_each(|w| add(w[1]));
+        let Some(section) = e.section() else { return };
+        match (section.name, section.body) {
+            ("sh" | "bat" | "powershell" | "pwsh", None) => {
+                let script = section.args.iter().find_map(|a| match a {
+                    Arg::Pos(v) => Some(v),
+                    Arg::Named { key, value, .. } => (key == "script").then_some(value),
+                });
+                if let Some(Expr::Str { value, pos, .. }) = script {
+                    for line in value.replace("\\\n", " ").lines() {
+                        line.split(['&', '|', ';']).flat_map(build_tags).for_each(|t| out.add(t, *pos));
+                    }
                 }
             }
+            ("node", Some(body)) => {
+                if let Some(Arg::Pos(Expr::Str { value, .. })) = section.args.first() {
+                    out.nodes.push((value.clone(), strings(body)));
+                }
+            }
+            ("stage", Some(body)) => {
+                let agent = body.iter().filter(|s| s.section().is_some_and(|s| s.name == "agent"));
+                if let Some(label) = agent.filter_map(label).next() {
+                    out.nodes.push((label, strings(body)));
+                }
+            }
+            _ => {}
         }
-        _ => {}
     });
     out
+}
+
+/// `x` in `agent { label 'x' }` and `agent { docker { label 'x' } }`.
+fn label(agent: &Stmt) -> Option<String> {
+    let mut out = None;
+    visit(std::slice::from_ref(agent), &mut |node| {
+        let Node::Expr(e) = node else { return };
+        if let Some(section) = e.section().filter(|s| s.name == "label") {
+            if let Some(Arg::Pos(Expr::Str { value, .. })) = section.args.first() {
+                out = Some(value.clone());
+            }
+        }
+    });
+    out
+}
+
+fn strings(body: &[Stmt]) -> Vec<Pos> {
+    let mut out = Vec::new();
+    visit(body, &mut |node| {
+        if let Node::Expr(Expr::Str { pos, .. }) = node {
+            out.push(*pos);
+        }
+    });
+    out
+}
+
+/// The tags that one shell command gives to the image it builds.
+fn build_tags(command: &str) -> Vec<&str> {
+    let mut words = command
+        .split_whitespace()
+        .skip_while(|w| matches!(*w, "sudo" | "time" | "if" | "then" | "!") || w.contains('='));
+    let build = words.next() == Some("docker")
+        && words.find(|w| !w.starts_with('-') && !matches!(*w, "buildx" | "image" | "builder")) == Some("build");
+    let mut tags = Vec::new();
+    while let Some(word) = words.next().filter(|_| build) {
+        match word.strip_prefix("--tag=") {
+            Some(tag) => tags.push(tag),
+            None if word == "-t" || word == "--tag" => tags.extend(words.next()),
+            None => {}
+        }
+    }
+    tags.iter().map(|t| t.trim_matches(['"', '\''])).collect()
 }
 
 fn report(image: &Expr, stmt_line: usize, used_by: &str, findings: &mut Vec<Finding>) {
@@ -209,7 +324,7 @@ fn report(image: &Expr, stmt_line: usize, used_by: &str, findings: &mut Vec<Find
 
 #[cfg(test)]
 mod tests {
-    use super::{version, Version};
+    use super::{build_tags, name_and_tag, version, Version};
 
     #[test]
     fn versions() {
@@ -222,5 +337,19 @@ mod tests {
         assert_eq!(version("localhost:5000/maven:3"), Version::Tag("3"));
         assert_eq!(version("maven@sha256:0123abcd"), Version::Digest);
         assert_eq!(version("maven:3.9.9@sha256:0123abcd"), Version::Digest);
+    }
+
+    #[test]
+    fn built_images() {
+        assert_eq!(build_tags("docker build --pull -t app:1 --tag=web ."), ["app:1", "web"]);
+        assert_eq!(build_tags("DOCKER_BUILDKIT=1 sudo docker buildx build -t 'app' ."), ["app"]);
+        assert!(build_tags("docker run -t maven mvn build -t node").is_empty());
+        assert!(build_tags("# docker build -t maven .").is_empty());
+        assert!(build_tags("echo docker build -t maven .").is_empty());
+        let tag = |t: &str| Some(t.to_string());
+        assert_eq!(name_and_tag("registry:5000/app"), Some(("registry:5000/app".into(), tag("latest"))));
+        assert_eq!(name_and_tag("app:ci"), Some(("app".into(), tag("ci"))));
+        assert_eq!(name_and_tag("app:${env.BUILD_ID}"), Some(("app".into(), None)));
+        assert_eq!(name_and_tag("$REGISTRY/app:1"), None);
     }
 }
