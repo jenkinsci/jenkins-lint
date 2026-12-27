@@ -432,8 +432,14 @@ impl Parser {
                     handled = true;
                 }
                 if self.peek().is_ident("finally") {
-                    self.next();
-                    bodies.push(self.block()?);
+                    let pos = self.next().pos;
+                    let mut body = vec![Stmt::Other {
+                        kind: "finally",
+                        value: None,
+                        pos,
+                    }];
+                    body.extend(self.block()?);
+                    bodies.push(body);
                     handled = true;
                 }
                 if !handled {
@@ -478,7 +484,7 @@ impl Parser {
                     value = Some(self.expr()?);
                 }
                 Ok(Stmt::Other {
-                    kind: "return",
+                    kind: if word == "throw" { "throw" } else { "return" },
                     value,
                     pos,
                 })
@@ -533,6 +539,9 @@ impl Parser {
     /// `for (x in xs)` gives x what xs holds, as `def x = xs` would.
     fn for_header(&mut self) -> PResult<Vec<Stmt>> {
         let open = self.expect("(")?.pos;
+        while self.peek().is_punct("@") {
+            self.annotation()?;
+        }
         // `for (x in xs)`, `for (def x : xs)`, `for (Map.Entry<K, V> x in xs)`
         let mut k = 0;
         let mut depth = 0usize;
@@ -576,7 +585,7 @@ impl Parser {
             if self.eat(";") || self.eat(",") {
                 continue;
             }
-            out.push(self.stmt()?);
+            out.push(self.grouped(true, |p| p.stmt())?);
             let t = self.peek();
             if !(t.is_punct(";") || t.is_punct(",") || t.is_punct(")")) {
                 return Err(self.unexpected("';' or ')'"));
@@ -1479,11 +1488,11 @@ impl Parser {
                 self.skip_type()?;
                 args.push(Arg::Pos(self.expr()?));
             } else {
-                let labels = matches!(self.peek().kind, TokKind::Punct("(") | TokKind::Str { .. });
+                let start = self.i;
                 let e = self.expr()?;
                 let pos = e.pos();
                 // `f((key): value)`
-                args.push(Arg::Pos(if labels && self.eat(":") {
+                args.push(Arg::Pos(if self.eat_label_colon(start)? {
                     let entries = vec![(e, self.expr()?)];
                     Expr::Map { entries, pos }
                 } else {
@@ -1497,6 +1506,27 @@ impl Parser {
         }
         self.expect(")")?;
         Ok(args)
+    }
+
+    /// The `:` after a key that starts at token `start`. Groovy wants
+    /// parentheses around a key such as `a + b`.
+    fn eat_label_colon(&mut self, start: usize) -> PResult<bool> {
+        if !self.peek().is_punct(":") {
+            return Ok(false);
+        }
+        let mut depth = 0usize;
+        let closed = self.toks[start..self.i].iter().position(|t| {
+            match t.kind {
+                TokKind::Punct("(" | "[" | "{") => depth += 1,
+                TokKind::Punct(")" | "]" | "}") => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth == 0
+        });
+        if closed != Some(self.i - 1 - start) {
+            return Err(self.unexpected("',' or a closing bracket: put a key that is not a name or a string in parentheses"));
+        }
+        Ok(self.eat(":"))
     }
 
     /// At a `{`: whether a parameter list follows, `{ ->`, `{ it ->` or
@@ -1708,8 +1738,9 @@ impl Parser {
                 entries.push((k, v));
                 is_map = true;
             } else {
+                let start = self.i;
                 let e = self.expr()?;
-                if self.eat(":") {
+                if self.eat_label_colon(start)? {
                     let v = self.expr()?;
                     entries.push((e, v));
                     is_map = true;
@@ -1919,6 +1950,8 @@ mod tests {
     fn control_flow_heads() {
         ok("for (int i = 0, j = 1; i < n; i++, j--) { }");
         ok("for (;;) { }");
+        ok("for (int i = 0; i < n\n && i < m; i++) { }");
+        ok("for (@SuppressWarnings('x') String x in xs) { }");
         ok("for (x in f((key): 1)) { }");
         ok("while ((line = in.readLine()) != null) { }");
         ok("for (Map.Entry<String, List<String>> e : m) { }");

@@ -35,6 +35,9 @@ none
 [tn11_workspace_ids]
 none
 
+[tn12_same_names]
+none
+
 [tp01_pull_request]
 6:35 high high regular CHANGE_TITLE
 7:34 high high regular CHANGE_BRANCH

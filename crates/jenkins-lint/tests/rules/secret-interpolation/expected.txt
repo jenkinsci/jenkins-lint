@@ -41,6 +41,9 @@ none
 [tn13_branches]
 none
 
+[tn14_overwritten]
+none
+
 [tp01_username_password]
 7:33 low high pedantic USER
 7:41 high high regular PASS
@@ -155,3 +158,12 @@ none
 [tp25_encoded]
 3:28 high high regular TOKEN
 5:18 high high regular TOKEN
+
+[tp26_left_early]
+10:15 high high regular TOKEN
+18:15 high high regular TOKEN
+25:23 high high regular TOKEN
+35:15 high high regular TOKEN
+40:15 high high regular TOKEN
+49:19 high high regular TOKEN
+60:11 high high regular TOKEN
