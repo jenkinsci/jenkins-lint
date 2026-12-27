@@ -1,7 +1,11 @@
 # What the audit finds in each case, with --persona auditor: one line per
 # finding, as line:column severity confidence persona, then the first word
 # of the message, or none.
-# tp cases are true positives, tn cases true negatives.
+#
+# tp true positive:  a problem, reported
+# tn true negative:  no problem, not reported
+# fp false positive: no problem, but reported (known bug)
+# fn false negative: a problem, but not reported (known gap)
 
 [tn01_healthy_step]
 none

@@ -5,6 +5,9 @@
 # test_cases_match_jenkins in tests/test_docker_linter.py checks that against
 # the Jenkins of tests/jenkins-server/.
 #
+# Names: e errors in a Declarative Pipeline, s syntax errors, v valid,
+# x not Declarative, p depends on plugins or the controller.
+#
 # Under each [case]:
 #   valid             no error
 #   error             at least one error (Groovy syntax messages are worded

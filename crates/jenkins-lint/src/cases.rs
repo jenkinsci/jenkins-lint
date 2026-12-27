@@ -18,7 +18,11 @@ const UPDATE: &str = "UPDATE_EXPECTED";
 
 const HEADER: &str = "\
 # What is found in each case: one line per finding, or none.
-# tests/README.md explains the format.
+#
+# tp true positive:  a problem, reported
+# tn true negative:  no problem, not reported
+# fp false positive: no problem, but reported (known bug)
+# fn false negative: a problem, but not reported (known gap)
 ";
 
 /// An expected.txt: the comment at its top, and its `[case]`s in order.

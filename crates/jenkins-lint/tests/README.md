@@ -20,14 +20,20 @@ file, the baseline. What a rule finds belongs in a case, not in `cli.rs`.
 
 The start of a case's name says what it is.
 
-| In `rules/` and `warnings/` | |
-|---|---|
-| `tp` | a problem that is found |
-| `tn` | no problem, and nothing is found. One case per rule has an `ignore` comment |
-| `fn` | a known gap: a problem that is not found yet |
-| `fp` | a known false finding: no problem, but one is found |
+In `rules/` and `warnings/`:
 
-| In `jenkins/` | |
+| | Stands for | A problem? | Reported? |
+|---|---|---|---|
+| `tp` | true positive | yes | yes |
+| `tn` | true negative | no | no |
+| `fp` | false positive | no | yes: a known bug |
+| `fn` | false negative | yes | no: a known gap |
+
+Each rule has a `tn` case with an `ignore` comment.
+
+In `jenkins/`:
+
+| | Stands for |
 |---|---|
 | `e` | errors in a Declarative Pipeline |
 | `s` | syntax errors |
