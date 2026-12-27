@@ -160,7 +160,7 @@ impl Parser {
         let start = self.expect("(")?.pos;
         let mut params = Vec::new();
         let mut name = None;
-        // Nesting of `( )`, which ends the list, and of `[ ]` and `< >`.
+        // Nesting of `( )`, which ends the list, and of `[ ]`, `{ }` and `< >`.
         let mut parens = 1;
         let mut depth = 0usize;
         let mut in_default = false;
@@ -186,8 +186,8 @@ impl Parser {
                     self.i -= 1;
                     return Err(self.unexpected("',' or ')'"));
                 }
-                TokKind::Punct("[") => depth += 1,
-                TokKind::Punct("]") => depth = depth.saturating_sub(1),
+                TokKind::Punct("[" | "{") => depth += 1,
+                TokKind::Punct("]" | "}") => depth = depth.saturating_sub(1),
                 TokKind::Punct("<") if !in_default => depth += 1,
                 TokKind::Punct(">") if !in_default => depth = depth.saturating_sub(1),
                 TokKind::Punct("=") if depth == 0 => in_default = true,
@@ -197,6 +197,10 @@ impl Parser {
                     if self.peek().is_punct(")") {
                         return Err(self.unexpected("a parameter"));
                     }
+                }
+                TokKind::Ident(n) if n == "in" && !in_default => {
+                    self.i -= 1;
+                    return Err(self.unexpected("a parameter"));
                 }
                 TokKind::Ident(n) if depth == 0 && !in_default => name = Some(n),
                 _ => {}
@@ -752,7 +756,7 @@ impl Parser {
             self.skip_type()?;
         }
         let name_at = self.i;
-        if self.ident_name().is_some_and(|n| PRIMITIVES.contains(&n.as_str())) {
+        if self.ident_name().is_some_and(|n| n == "in" || PRIMITIVES.contains(&n.as_str())) {
             return Err(self.unexpected("a name"));
         }
         let (name, quoted) = match self.next().kind {
@@ -1359,11 +1363,11 @@ impl Parser {
                 self.skip_type()?;
                 args.push(Arg::Pos(self.expr()?));
             } else {
-                let labels = matches!(self.peek().kind, TokKind::Punct("(") | TokKind::Str { .. });
+                let start = self.i;
                 let e = self.expr()?;
                 let pos = e.pos();
                 // `f((key): value)`
-                args.push(Arg::Pos(if labels && self.eat(":") {
+                args.push(Arg::Pos(if self.eat_label_colon(start)? {
                     let entries = vec![(e, self.expr()?)];
                     Expr::Map { entries, pos }
                 } else {
@@ -1377,6 +1381,27 @@ impl Parser {
         }
         self.expect(")")?;
         Ok(args)
+    }
+
+    /// The `:` after a key that starts at token `start`. Groovy wants
+    /// parentheses around a key such as `a + b`.
+    fn eat_label_colon(&mut self, start: usize) -> PResult<bool> {
+        if !self.peek().is_punct(":") {
+            return Ok(false);
+        }
+        let mut depth = 0usize;
+        let closed = self.toks[start..self.i].iter().position(|t| {
+            match t.kind {
+                TokKind::Punct("(" | "[" | "{") => depth += 1,
+                TokKind::Punct(")" | "]" | "}") => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            depth == 0
+        });
+        if closed != Some(self.i - 1 - start) {
+            return Err(self.unexpected("',' or a closing bracket: put a key that is not a name or a string in parentheses"));
+        }
+        Ok(self.eat(":"))
     }
 
     /// At a `{`: whether a parameter list follows, `{ ->`, `{ it ->` or
@@ -1456,7 +1481,7 @@ impl Parser {
                         format!("Unexpected '{name}': a name cannot start with a digit"),
                     ));
                 }
-                if PRIMITIVES.contains(&name.as_str()) && self.peek_at(1).is_punct("(") {
+                if PRIMITIVES.contains(&name.as_str()) && self.peek_at(1).is_punct("(") && (self.in_group || !self.peek_at(1).nl_before) {
                     return Err(Diagnostic::error(
                         pos,
                         format!("Primitive type literal: {name} cannot be used as a method name"),
@@ -1594,8 +1619,9 @@ impl Parser {
                 entries.push((k, v));
                 is_map = true;
             } else {
+                let start = self.i;
                 let e = self.expr()?;
-                if self.eat(":") {
+                if self.eat_label_colon(start)? {
                     let v = self.expr()?;
                     entries.push((e, v));
                     is_map = true;
@@ -1705,6 +1731,10 @@ impl Parser {
                         }
                     }
                     TokKind::Punct(",") if depth == 0 => params.extend(name.take()),
+                    TokKind::Ident(n) if n == "in" => {
+                        self.i -= 1;
+                        return Err(self.unexpected("a parameter"));
+                    }
                     TokKind::Ident(n) if depth == 0 => name = Some(n),
                     _ => {}
                 }
@@ -2071,7 +2101,10 @@ mod tests {
         ok("'a=b'.split(/=/)");
         ok("submodules [:]");
         ok("f(name: 'x', (key): 1)");
-        ok("def r(BufferedReader in) { in.readLine() }");
+        ok("def x = in.readLine()");
+        ok("def r(a = { x, y -> x + y }, b = { f 'x', y: 1 }) { a(1, 2) }");
+        ok("a.in /= 2");
+        ok("int\n(1)");
         ok("Maven \"${m}\"");
         ok("def x = Maven 'M3'");
         ok("if ((a = b)) { }");
@@ -2088,6 +2121,13 @@ mod tests {
             "def double(x) { }",
             "boolean(name: 'x')",
             "class A : B { }",
+            "def r(BufferedReader in) { }",
+            "def c = { in -> 1 }",
+            "def in = 1",
+            "f('a' + 'b': 1)",
+            "f((a).b: 1)",
+            "[a.b: 1]",
+            "return /=x/",
         ] {
             fails(src);
         }

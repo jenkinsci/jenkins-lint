@@ -2,6 +2,10 @@ import groovy.transform.Field
 
 static @Field List names = []
 
+def total(add = { a, b -> a + b }) {
+    add(1, 2)
+}
+
 pipeline {
     agent any
     stages {

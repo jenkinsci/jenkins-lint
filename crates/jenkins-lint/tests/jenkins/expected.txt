@@ -423,6 +423,10 @@ error: Expected a build parameter definition
 # Jenkins also reports: Empty when closure, remove the property or add some content.
 error: Expected a when condition
 
+[e118_computed_argument_name]
+error: Expected string literal
+error: Expected string literal
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]
@@ -705,6 +709,14 @@ error
 
 [s56_trailing_comma_in_parameters]
 # Jenkins: unexpected token: )
+error
+
+[s57_key_without_parentheses]
+# Jenkins: illegal colon after argument expression
+error
+
+[s58_parameter_named_in]
+# Jenkins: unexpected token: BufferedReader
 error
 
 [v01_minimal]

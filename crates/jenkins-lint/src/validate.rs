@@ -712,6 +712,7 @@ impl Validator<'_> {
             steps::check_call(c, scope, name, args, e.pos(), Context::Declarative, false, &mut self.diags);
         }
         for a in args {
+            self.computed_key(a);
             self.method_args(arg_expr(a));
         }
         // Block-scoped steps such as dir('x') { ... } hold more steps. An
@@ -753,6 +754,17 @@ impl Validator<'_> {
                 } => self.steps(*pos, body),
                 Arg::Named { pos, .. } => self.err(*pos, "Expected closure or failFast"),
                 Arg::Pos(e) => self.err(e.pos(), "Expected closure or failFast"),
+            }
+        }
+    }
+
+    /// `echo((params.KEY): 'x')`: the parser gives such an argument the
+    /// position of its key. Jenkins reads `(KEY)` as the name KEY.
+    fn computed_key(&mut self, a: &Arg) {
+        let Arg::Pos(Expr::Map { entries, pos }) = a else { return };
+        if let Some((key, _)) = entries.first().filter(|(k, _)| k.pos() == *pos) {
+            if !matches!(key, Expr::Ident { .. } | Expr::Str { interp: false, .. }) {
+                self.err(*pos, "Expected string literal");
             }
         }
     }
@@ -1024,6 +1036,7 @@ impl Validator<'_> {
                 if has_closure {
                     self.err(d.pos, "Method call arguments cannot contain closures");
                 }
+                self.computed_key(a);
                 self.method_args(arg_expr(a));
             }
             if let Some(kind) = dup_kind {
