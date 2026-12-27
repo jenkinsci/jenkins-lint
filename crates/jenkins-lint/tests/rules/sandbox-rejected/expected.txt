@@ -3,6 +3,11 @@
 # of the message, or none.
 # tp cases are true positives, tn cases true negatives.
 
+[fn01_other_ways_to_jenkins]
+# should: 2:13 medium high pedantic Jenkins.getInstanceOrNull()
+# should: 3:13 medium high pedantic Jenkins.instanceOrNull
+none
+
 [tn01_pipeline_api]
 none
 
@@ -16,6 +21,12 @@ none
 none
 
 [tn05_in_a_string]
+none
+
+[tn06_methods_of_other_objects]
+none
+
+[tn07_another_file_class]
 none
 
 [tp01_jenkins_instance]
@@ -52,3 +63,27 @@ none
 7:21 medium high pedantic System.out
 8:21 medium high pedantic java.lang.System.err
 10:25 medium high pedantic System.err
+
+[tp08_full_names]
+4:13 medium high pedantic new
+5:13 medium high pedantic new
+6:13 medium high pedantic java.io.File.createTempFile()
+7:13 medium high pedantic java.lang.System.getenv()
+8:5 medium high pedantic java.lang.Runtime.getRuntime()
+9:13 medium high pedantic hudson.model.Hudson.instance
+10:13 medium high pedantic Jenkins.instance
+11:13 medium high pedantic currentBuild.rawBuild
+
+[tp09_file_streams]
+2:13 medium high pedantic new
+3:13 medium high pedantic new
+4:13 medium high pedantic new
+5:13 medium high pedantic new
+6:13 medium high pedantic File.listRoots()
+
+[tp10_exit]
+2:5 medium high pedantic System.exit()
+
+[tp11_file_beside_another_file_class]
+5:5 medium high pedantic java.io.File.createTempFile()
+6:5 medium high pedantic new

@@ -1,0 +1,9 @@
+node {
+    withCredentials([string(credentialsId: 'token', variable: 'TOKEN')]) {
+        deploy(TOKEN)
+        deploy.toProd(TOKEN)
+        publish(token: TOKEN)
+        ship(token: TOKEN)
+        loop(TOKEN)
+    }
+}

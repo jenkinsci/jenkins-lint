@@ -20,6 +20,33 @@ none
 [tn06_sets_branch_name]
 none
 
+[tn07_comparators]
+none
+
+[tn08_parameter_defined_twice]
+none
+
+[tn09_comparator_not_known]
+none
+
+[tn10_other_operators]
+none
+
+[tn11_named_pattern_fallback]
+none
+
+[tn12_globs]
+none
+
+[tn13_other_objects]
+none
+
+[tn14_branch_name_declared]
+none
+
+[tn15_parameterized_cron]
+none
+
 [tp01_boolean_param]
 9:50 medium high pedantic params.DEPLOY
 13:59 medium high pedantic params.SONAR
@@ -48,3 +75,32 @@ none
 9:27 medium high pedantic branch
 16:28 medium high pedantic branch
 22:36 medium medium pedantic branch
+
+[tp07_comparators]
+5:36 medium high pedantic branch
+9:27 medium high pedantic branch
+13:27 medium medium pedantic branch
+17:24 medium medium pedantic tag
+
+[tp08_equals_method]
+10:51 medium high pedantic params.DEPLOY
+14:46 medium medium pedantic 'production'
+
+[tp09_named_pattern]
+7:37 medium high pedantic branch
+8:59 medium high pedantic branch
+9:54 medium high pedantic tag
+10:34 medium medium pedantic tag
+
+[tp10_regular_expressions]
+7:28 medium medium pedantic branch
+8:28 medium medium pedantic branch
+9:28 medium medium pedantic branch
+10:28 medium medium pedantic branch
+11:28 medium medium pedantic branch
+12:28 medium medium pedantic branch
+13:28 medium medium pedantic branch
+14:28 medium medium pedantic branch
+
+[tp11_other_variables_declared]
+4:28 medium high pedantic BRANCH_NAME

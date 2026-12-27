@@ -1,0 +1,25 @@
+high[controller-execution]: built-in is the label of the Jenkins controller, so the steps of this node block run on it: a build there runs as Jenkins itself, and can read the controller's files, its secrets and every job's configuration. Run them on an agent instead, as in node('linux') { ... }.
+ --> messages.groovy:1:6
+  |
+1 | node('built-in') {
+  |      ^^^^^^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/controller-execution/
+
+high[controller-execution]: master is the label of the Jenkins controller, and 'linux || master' lets the steps of this node block run on it: a build there runs as Jenkins itself, and can read the controller's files, its secrets and every job's configuration. Run them on an agent instead, as in node('linux') { ... }.
+ --> messages.groovy:4:6
+  |
+4 | node('linux || master') {
+  |      ^^^^^^^^^^^^^^^^^
+
+high[controller-execution]: built-in is the label of the Jenkins controller, so the steps of this agent run on it: a build there runs as Jenkins itself, and can read the controller's files, its secrets and every job's configuration. Run them on an agent instead, as in agent { label 'linux' }.
+ --> messages.groovy:8:19
+  |
+8 |     agent { label 'built-in' }
+  |                   ^^^^^^^^^^
+
+high[controller-execution]: master is the label of the Jenkins controller, and 'docker || master' lets the steps of this agent run on it: a build there runs as Jenkins itself, and can read the controller's files, its secrets and every job's configuration. Run them on an agent instead, as in agent { label 'linux' }.
+  --> messages.groovy:11:27
+   |
+11 |             agent { label 'docker || master' }
+   |                           ^^^^^^^^^^^^^^^^^^

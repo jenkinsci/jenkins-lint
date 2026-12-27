@@ -1,0 +1,10 @@
+// The file's own deploy runs, not the one in vars/.
+node {
+    withCredentials([string(credentialsId: 'token', variable: 'TOKEN')]) {
+        deploy(TOKEN)
+    }
+}
+
+def deploy(t, target = 'prod') {
+    sh "deploy ${t}"
+}

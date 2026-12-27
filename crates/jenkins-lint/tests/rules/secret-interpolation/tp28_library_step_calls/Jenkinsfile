@@ -1,0 +1,11 @@
+// One finding for each call and value, at the call.
+node {
+    withCredentials([string(credentialsId: 'token', variable: 'TOKEN')]) {
+        def t = TOKEN
+        deploy(t)
+        deploy(t)
+        def c = [token: TOKEN]
+        publish(c)
+        deploy("x $TOKEN")
+    }
+}

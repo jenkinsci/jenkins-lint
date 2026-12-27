@@ -2,6 +2,36 @@
 # finding, as line:column severity confidence persona variable, or none.
 # tp cases are true positives, tn cases true negatives.
 
+[fn01_set_in_another_stage]
+# should: 5:30 high high regular TOKEN
+none
+
+[fn02_two_variables_in_one_def]
+# should: 4:28 high high regular TOKEN
+# should: 6:28 high high regular TOKEN
+none
+
+[fn03_added_to_a_collection]
+# should: 5:28 high high regular TOKEN
+# should: 8:20 high high regular TOKEN
+# should: 11:20 high high regular TOKEN
+none
+
+[fn04_nested_map]
+# should: 5:32 high high regular TOKEN
+none
+
+[fn05_string_builder]
+# should: 5:12 high high regular TOKEN
+none
+
+[fn06_default_before_the_secret]
+# should: 3:24 high high regular TOKEN
+none
+
+[fp01_default_before_the_secret]
+3:14 high high regular TOKEN
+
 [tn01_single_quotes]
 none
 
@@ -42,6 +72,57 @@ none
 none
 
 [tn14_overwritten]
+none
+
+[tn15_library_step_safe]
+none
+
+[tn16_names_hide_library_steps]
+none
+
+[tn17_ignored_library_call]
+none
+
+[tn18_docker_cert_path]
+none
+
+[tn19_facts_about_the_secret]
+none
+
+[tn20_assigned_name_hides_library_step]
+none
+
+[tn21_library_named_jenkins]
+none
+
+[tn22_switch_replaces_it]
+none
+
+[tn23_after_every_case_returned]
+none
+
+[tn24_other_closure_methods]
+none
+
+[tn25_variables_of_other_objects]
+none
+
+[tn26_user_name_outside_a_script]
+none
+
+[tn27_assigned_in_a_method]
+none
+
+[tn28_key_removed_or_replaced]
+none
+
+[tn29_run_of_other_objects]
+none
+
+[tn30_script_is_a_parameter]
+none
+
+[tn31_with_env_other_shapes]
 none
 
 [tp01_username_password]
@@ -167,3 +248,97 @@ none
 40:15 high high regular TOKEN
 49:19 high high regular TOKEN
 60:11 high high regular TOKEN
+
+[tp27_library_step]
+3:16 high high regular TOKEN
+4:23 high high regular TOKEN
+5:24 high high regular TOKEN
+6:21 high high regular TOKEN
+7:14 high high regular TOKEN
+
+[tp28_library_step_calls]
+5:16 high high regular TOKEN
+6:16 high high regular TOKEN
+8:17 high high regular TOKEN
+9:19 high high regular TOKEN
+
+[tp29_own_method_before_library_step]
+9:16 high high regular TOKEN
+
+[tp30_each_item]
+4:30 high high regular TOKEN
+5:47 high high regular TOKEN
+6:33 high high regular TOKEN
+7:40 high high regular TOKEN
+8:30 high high regular TOKEN
+9:33 high high regular TOKEN
+10:29 high high regular TOKEN
+11:31 high high regular TOKEN
+13:19 high high regular TOKEN
+
+[tp31_escaped_is_still_secret]
+4:20 high high regular PIN
+5:20 high high regular PIN
+6:20 high high regular PIN
+
+[tp32_map_default]
+4:15 high high regular TOKEN
+5:15 high high regular TOKEN
+6:15 high high regular TOKEN
+8:15 high high regular TOKEN
+
+[tp33_through_a_variable]
+4:25 high high regular TOKEN
+6:60 high high regular TOKEN
+7:30 high high regular TOKEN
+
+[tp34_map_changed_in_a_branch]
+9:21 high high regular TOKEN
+12:22 high high regular TOKEN
+19:21 high high regular TOKEN
+25:21 high high regular TOKEN
+
+[tp35_environment_variable_replaced]
+6:21 high high regular TOKEN
+
+[tp36_closure_called_at_once]
+3:33 high high regular TOKEN
+4:34 high high regular TOKEN
+
+[tp37_with_env_joined]
+4:26 high high regular TOKEN
+
+[tp38_config_with_defaults]
+6:21 high high regular TOKEN
+
+[tp39_docker_image_without_def]
+3:56 high high regular TOKEN
+4:29 high high regular TOKEN
+5:33 high high regular TOKEN
+
+[tp40_methods_with_the_same_name]
+2:25 high high regular TOKEN
+10:17 high high regular TOKEN
+
+[tp41_return_error_in_try]
+11:25 high high regular TOKEN
+
+[tp42_switch_falls_through]
+8:29 high high regular TOKEN
+17:21 high high regular TOKEN
+
+[tp43_ignore_comment_elsewhere]
+5:21 high high regular TOKEN
+9:21 high high regular TOKEN
+11:21 high high regular TOKEN
+
+[tp44_added_to_a_string]
+5:21 high high regular TOKEN
+8:21 high high regular TOKEN
+
+[tp45_helper_that_calls_itself]
+5:17 high high regular TOKEN
+
+[tp46_library_class_property]
+6:32 high high regular TOKEN
+7:32 high high regular TOKEN

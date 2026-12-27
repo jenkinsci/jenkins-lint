@@ -3,6 +3,18 @@
 # of the message, or none.
 # tp cases are true positives, tn cases true negatives.
 
+[fn01_library_class]
+# should: 5:15 medium high pedantic input
+none
+
+[fn02_null_submitter]
+# should: 3:5 medium high pedantic input
+none
+
+[fp01_submitter_in_a_map]
+3:5 medium high pedantic input
+5:5 medium high pedantic input
+
 [tn01_submitter]
 none
 
@@ -30,3 +42,7 @@ none
 
 [tp05_shared_library]
 4:9 medium high pedantic input
+
+[tp06_not_a_submitter]
+3:5 medium high pedantic input
+4:5 medium high pedantic input

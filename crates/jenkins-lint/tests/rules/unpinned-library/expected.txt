@@ -2,6 +2,10 @@
 # finding, as line:column severity confidence persona library, or none.
 # tp cases are true positives, tn cases true negatives.
 
+[fn01_library_class]
+# should: 5:23 medium medium regular shared
+none
+
 [tn01_pinned]
 none
 
@@ -12,6 +16,9 @@ none
 none
 
 [tn04_ignore_comment]
+none
+
+[tn05_other_named_arguments]
 none
 
 [tp01_annotation_branch]

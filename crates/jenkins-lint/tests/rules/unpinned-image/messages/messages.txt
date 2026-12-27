@@ -1,0 +1,19 @@
+medium[unpinned-image]: maven has no tag, so a docker agent pulls maven:latest, which changes whenever its publisher pushes: builds can break or run code nobody reviewed. Pin a version tag and a digest, as in 'maven:<version>@sha256:<digest>'.
+ --> messages.groovy:3:24
+  |
+3 |         docker { image 'maven' }
+  |                        ^^^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/
+
+medium[unpinned-image]: registry.example.com:5000/tools/node:latest is the latest tag, which changes whenever its publisher pushes: builds can break or run code nobody reviewed. Pin a version tag and a digest, as in 'registry.example.com:5000/tools/node:<version>@sha256:<digest>'.
+ --> messages.groovy:9:34
+  |
+9 |                     docker.image('registry.example.com:5000/tools/node:latest').inside {
+  |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+low[unpinned-image]: localhost:5000/tools:1.4 has the tag 1.4 but no digest, and its publisher can move a tag to another image. Add the digest, as in 'localhost:5000/tools:1.4@sha256:<digest>'.
+  --> messages.groovy:12:34
+   |
+12 |                     docker.image('localhost:5000/tools:1.4').pull()
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^

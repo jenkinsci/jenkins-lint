@@ -14,10 +14,13 @@ JENKINS_LINT_BIN names another binary.
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -29,6 +32,7 @@ pytestmark = pytest.mark.docker
 ROOT = Path(__file__).resolve().parent.parent
 GOOD = ROOT / "tests" / "Jenkinsfile"
 BAD = ROOT / "tests" / "Jenkinsfile.fail"
+CASES = ROOT / "crates" / "jenkins-lint" / "tests" / "jenkins"
 
 
 def binary() -> str:
@@ -111,17 +115,74 @@ def test_validate_endpoint_works_without_crumb(jenkins_url):
     unsecured. If this fails, CSRF protection blocks anonymous requests,
     which breaks the other tests here and corpus/compare.py.
     """
-    data = urllib.parse.urlencode(
-        {
-            "jenkinsfile": "pipeline {\n agent any\n stages { stage('X') "
-            "{ steps { echo 'hi' } } }\n}\n"
-        }
-    ).encode()
-    request = urllib.request.Request(
-        f"{jenkins_url}/pipeline-model-converter/validate", data=data
+    status, body = ask(
+        jenkins_url,
+        "pipeline {\n agent any\n stages { stage('X') { steps { echo 'hi' } } }\n}\n",
     )
-    with urllib.request.urlopen(request, timeout=15) as response:
-        assert response.status == 200
-        body = response.read().decode()
+    assert status == 200
     if body.strip().startswith("{"):
         assert json.loads(body).get("status") == "ok"
+
+
+def ask(url, source):
+    """The HTTP status and the text of Jenkins's own validator."""
+    data = urllib.parse.urlencode({"jenkinsfile": source}).encode()
+    request = urllib.request.Request(
+        f"{url}/pipeline-model-converter/validate", data=data
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, ""
+
+
+def plain(message):
+    """One line, without the lists of names that depend on the plugins."""
+    message = " ".join(message.split()).rstrip(".")
+    return re.sub(r"\[\w+(, \w+)+\]", "[...]", message)
+
+
+def recorded(lines):
+    """What tests/jenkins/expected.txt says Jenkins answers."""
+    said = [x[11:] for x in lines if x.startswith("# Jenkins: ")]
+    also = [x[24:] for x in lines if x.startswith("# Jenkins also reports: ")]
+    ours = [x[7:] for x in lines if x.startswith("error: ")]
+    return [x for x in (said or ours) + also if x != "valid"]
+
+
+def disagreement(url, name, lines):
+    """How Jenkins's answer differs from the recorded one, or None."""
+    source = (CASES / f"{name}.groovy").read_text(encoding="utf-8")
+    status, text = ask(url, source)
+    want = [plain(m) for m in recorded(lines)]
+    if any(m.startswith("no verdict") for m in want):
+        return None if status == 500 else f"{name}: Jenkins has a verdict now: {text}"
+    if status != 200:
+        return f"{name}: HTTP {status}"
+    if "did not contain the 'pipeline' step" in text:
+        want = [m for m in want if not m.startswith("Jenkinsfile content")]
+    elif "Jenkinsfile successfully validated" not in text:
+        # A message goes on with its position and the line, so compare the start.
+        got = re.split(r"^WorkflowScript: \d+: ", text, flags=re.MULTILINE)[1:]
+        got = [plain(m) for m in got] or ["an error without a message"]
+        new = [m for m in got if not any(m.startswith(w) for w in want)]
+        gone = [w for w in want if not any(m.startswith(w) for m in got)]
+        if want and not new and not gone:
+            return None
+        return f"{name}: recorded {want}, Jenkins says {text}"
+    return f"{name}: recorded {want}, Jenkins says valid" if want else None
+
+
+def test_cases_match_jenkins(jenkins_url):
+    """Jenkins still answers what tests/jenkins/expected.txt records."""
+    cases = {}
+    for line in (CASES / "expected.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("[") and line.endswith("]"):
+            lines = cases[line[1:-1]] = []
+        elif cases and line:
+            lines.append(line)
+    assert cases
+    with ThreadPoolExecutor(8) as pool:
+        found = pool.map(lambda c: disagreement(jenkins_url, *c), cases.items())
+        assert [d for d in found if d] == []

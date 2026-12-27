@@ -1,0 +1,37 @@
+# What is found in each case: one line per warning, as
+# line:column message, or none.
+# tests/README.md explains the format.
+
+[tn01_declarative]
+none
+
+[tn02_declarative_in_a_library_step]
+none
+
+[tn03_scripted_forms]
+none
+
+[tn04_names_of_the_file]
+none
+
+[tn05_ignore_comment]
+none
+
+[tn06_job_dsl]
+none
+
+[tn07_a_library_step_with_its_own_dsl]
+none
+
+[tp01_in_a_stage]
+2:5 agent is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'agent'". In a Scripted Pipeline, use node('label') { ... }.
+4:9 environment is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'environment'". In a Scripted Pipeline, use withEnv(['NAME=value']) { ... }.
+7:9 steps is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'steps'". In a Scripted Pipeline, use the steps, directly in stage('...') { ... }.
+10:9 when is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'when'". In a Scripted Pipeline, use if (...) { ... }.
+12:5 post is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'post'". In a Scripted Pipeline, use try { ... } catch (e) { ... } finally { ... }.
+
+[tp02_top_level]
+1:1 parameters is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'parameters'". In a Scripted Pipeline, use properties([parameters([...])]).
+
+[tp03_in_other_steps]
+5:17 steps is a Declarative Pipeline directive, but this file has no pipeline block, so Jenkins fails here with "No such DSL method 'steps'". In a Scripted Pipeline, use the steps, directly in stage('...') { ... }.

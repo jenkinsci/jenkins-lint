@@ -1,0 +1,62 @@
+low[secret-interpolation]: USER_NAME is a credential's user name or ID, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$USER_NAME" ...', so that the shell reads it from the environment.
+ --> where_it_goes.groovy:3:21
+  |
+3 |         sh "curl -u ${USER_NAME}:${PASS} https://example.com"
+  |                     ^^^^^^^^^^^^
+  |
+  = help: [*] fixable with the `--fix` option
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
+
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$PASS" ...', so that the shell reads it from the environment.
+ --> where_it_goes.groovy:3:34
+  |
+3 |         sh "curl -u ${USER_NAME}:${PASS} https://example.com"
+  |                                  ^^^^^^^
+  |
+  = help: [*] fixable with the `--fix` option
+
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the bat script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in bat '... %PASS% ...', so that the shell reads it from the environment.
+ --> where_it_goes.groovy:4:22
+  |
+4 |         bat "curl -u ${PASS} https://example.com"
+  |                      ^^^^^^^
+
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the powershell script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in powershell '... $env:PASS ...', so that the shell reads it from the environment.
+ --> where_it_goes.groovy:5:29
+  |
+5 |         powershell "curl -u ${PASS} https://example.com"
+  |                             ^^^^^^^
+  |
+  = help: [*] fixable with the `--fix` option
+
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the pwsh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in pwsh '... $env:PASS ...', so that the shell reads it from the environment.
+ --> where_it_goes.groovy:6:23
+  |
+6 |         pwsh "curl -u ${PASS} https://example.com"
+  |                       ^^^^^^^
+  |
+  = help: [*] fixable with the `--fix` option
+
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the command line that docker.build runs in a shell: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in docker.build(image, '... "$PASS" ...'), so that the shell reads it from the environment.
+ --> where_it_goes.groovy:7:47
+  |
+7 |         docker.build('app', "--build-arg PASS=${PASS} .")
+  |                                               ^^^^^^^
+
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the command line that run runs in a shell: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in run('... "$PASS" ...'), so that the shell reads it from the environment.
+ --> where_it_goes.groovy:8:42
+  |
+8 |         docker.image('app').run("-e PASS=${PASS}")
+  |                                          ^^^^^^^
+
+high[secret-interpolation]: PASS is a secret, and Groovy interpolates it into the command line that withRun runs in a shell: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in withRun('... "$PASS" ...'), so that the shell reads it from the environment.
+ --> where_it_goes.groovy:9:46
+  |
+9 |         docker.image('app').withRun("-e PASS=${PASS}") {
+  |                                              ^^^^^^^
+
+low[secret-interpolation]: PASS is a secret, and Groovy interpolates it into an argument of echo, which Jenkins warns about. Keep secrets out of Groovy strings.
+  --> where_it_goes.groovy:11:25
+   |
+11 |         echo "password: ${PASS}"
+   |                         ^^^^^^^

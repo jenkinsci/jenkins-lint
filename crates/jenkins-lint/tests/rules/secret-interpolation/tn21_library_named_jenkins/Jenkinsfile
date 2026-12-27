@@ -1,0 +1,5 @@
+node {
+    withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {
+        jenkins.sh("curl -u ${TOKEN} https://example.com")
+    }
+}

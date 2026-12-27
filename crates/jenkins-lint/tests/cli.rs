@@ -1408,19 +1408,6 @@ fn values_are_followed_into_library_steps() {
 }
 
 #[test]
-fn library_steps_that_read_the_environment_are_fine() {
-    let dir = library();
-    write(
-        dir.path(),
-        "vars/deploy.groovy",
-        "def call(String token) {\n  withEnv([\"NEXUS_TOKEN=${token}\"]) {\n    sh 'curl -u \"admin:$NEXUS_TOKEN\" https://nexus.example.com'\n  }\n}\n",
-    );
-    assert!(passed(dir.path(), "deploy(TOKEN)").is_empty());
-    // A key that the step does not put into a script.
-    assert!(passed(dir.path(), "publish([secret: TOKEN, token: 'x'])").is_empty());
-}
-
-#[test]
 fn input_is_followed_into_library_steps() {
     let dir = library();
     write(dir.path(), "Jenkinsfile", "node {\n  deploy(env.CHANGE_TITLE)\n}\n");
@@ -1432,23 +1419,6 @@ fn input_is_followed_into_library_steps() {
         "{}",
         r.out
     );
-}
-
-#[test]
-fn names_of_the_file_hide_library_steps() {
-    let dir = library();
-    // Its own method, even called with other arguments than it takes.
-    assert_eq!(
-        passed(
-            dir.path(),
-            "deploy(TOKEN)\n}\ndef deploy(t, target = 'prod') {\n  sh \"deploy ${t}\""
-        ),
-        ["5:14"]
-    );
-    assert!(passed(dir.path(), "deploy(TOKEN)\n}\ndef deploy() {").is_empty());
-    assert!(passed(dir.path(), "def deploy = load 'deploy.groovy'\ndeploy(TOKEN)\ndeploy.toProd(TOKEN)").is_empty());
-    assert!(passed(dir.path(), "node { deploy = load 'deploy.groovy' }\nnode { deploy.toProd(TOKEN) }").is_empty());
-    assert!(passed(dir.path(), "steps.each { deploy -> deploy.toProd(TOKEN) }").is_empty());
 }
 
 #[test]
@@ -1467,13 +1437,6 @@ fn a_library_step_s_own_problems_stay_in_its_file() {
     let r = run(dir.path(), &["--output-format", "concise", "."]);
     assert_eq!(r.out.matches(": script-injection: ").count(), 1, "{}", r.out);
     assert!(!r.out.contains("Jenkinsfile:"), "{}", r.out);
-}
-
-#[test]
-fn calls_into_library_steps_can_be_ignored() {
-    let dir = library();
-    assert!(passed(dir.path(), "// jenkins-lint: ignore[secret-interpolation] fake\ndeploy(\n  TOKEN)").is_empty());
-    assert!(passed(dir.path(), "deploy(TOKEN) // jenkins-lint: ignore[secret-interpolation] fake").is_empty());
 }
 
 #[test]
@@ -1537,20 +1500,6 @@ fn steps_come_from_the_nearest_library() {
     // From inside a directory too.
     let r = run(&dir.path().join("jobs"), &["--output-format", "concise", "Jenkinsfile"]);
     assert_eq!(found(&r.out), ["Jenkinsfile:secret-interpolation"], "{}", r.out);
-}
-
-#[test]
-fn library_steps_that_cannot_be_read() {
-    let dir = library();
-    write(dir.path(), "vars/deploy.groovy", "def x = {\n");
-    assert!(passed(dir.path(), "deploy(TOKEN)\ndeploy.toProd(TOKEN)").is_empty());
-    // Two methods that both take the argument: which one runs is not known.
-    write(
-        dir.path(),
-        "vars/publish.groovy",
-        "def call(String token) {\n  sh \"$token\"\n}\ndef call(Map c) {\n  echo c.target\n}\n",
-    );
-    assert!(passed(dir.path(), "publish(token: TOKEN)").is_empty());
 }
 
 #[test]

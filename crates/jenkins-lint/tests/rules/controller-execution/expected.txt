@@ -2,6 +2,10 @@
 # finding, as line:column severity confidence persona label, or none.
 # tp cases are true positives, tn cases true negatives.
 
+[fn01_library_class]
+# should: 6:20 high high regular built-in
+none
+
 [tn01_agents]
 none
 
@@ -15,6 +19,9 @@ none
 none
 
 [tn05_ignore_comment]
+none
+
+[tn06_other_named_arguments]
 none
 
 [tp01_agent_label]
@@ -44,3 +51,7 @@ none
 
 [tp08_shared_library]
 3:10 high high regular master
+
+[tp09_other_agent_types]
+7:27 high high regular master
+16:31 high high regular built-in

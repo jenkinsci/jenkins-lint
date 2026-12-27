@@ -1,0 +1,21 @@
+// Every variable of the GitLab plugin.
+node {
+    sh "echo ${env.gitlabMergeRequestTitle}"
+    sh "echo ${env.gitlabMergeRequestDescription}"
+    sh "echo ${env.gitlabSourceBranch}"
+    sh "echo ${env.gitlabBranch}"
+    sh "echo ${env.gitlabUserName}"
+    sh "echo ${env.gitlabTriggerPhrase}"
+    sh "echo ${env.gitlabUserEmail}"
+    sh "echo ${env.gitlabUserUsername}"
+    sh "echo ${env.gitlabSourceRepoName}"
+    sh "echo ${env.gitlabSourceNamespace}"
+    sh "echo ${env.gitlabSourceRepoHomepage}"
+    sh "echo ${env.gitlabSourceRepoURL}"
+    sh "echo ${env.gitlabSourceRepoSshUrl}"
+    sh "echo ${env.gitlabSourceRepoHttpUrl}"
+    sh "echo ${env.gitlabMergeRequestLabels}"
+    sh "echo ${env.gitlabMergedByUser}"
+    sh "echo ${env.gitlabMergeRequestAssignee}"
+    sh "echo ${env.gitlabTargetBranch}"
+}

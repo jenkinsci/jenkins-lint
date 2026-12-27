@@ -1,10 +1,9 @@
 # Expected offline results for the cases in this directory.
 #
-# Every case was also sent to Jenkins's own validator
-# (POST /pipeline-model-converter/validate on Jenkins 2.580.1 with
-# pipeline-model-definition 2.2293.v6e7193cec599, the plugin set of
-# tests/jenkins-server/). Unless a comment says
-# otherwise, the expectation below is what Jenkins answered.
+# Unless a comment says otherwise, the expectation below is what Jenkins's own
+# validator answers for the file (POST /pipeline-model-converter/validate).
+# test_cases_match_jenkins in tests/test_docker_linter.py checks that against
+# the Jenkins of tests/jenkins-server/.
 #
 # Under each [case]:
 #   valid             no error
@@ -12,7 +11,9 @@
 #                     differently from Jenkins's compiler)
 #   error: MESSAGE    exactly these error messages, in any order
 #   warning: MESSAGE  exactly these warning messages, in any order
-#   # Jenkins: ...    what Jenkins said, where it differs from the line above
+#   # Jenkins: ...    what Jenkins says, one line per message, where it differs
+#                     from the lines below; "valid" and "no verdict" too
+#   # Jenkins also reports: ...   a message of Jenkins that is not reported here
 #   # Differs: ...    a known difference from Jenkins, and why
 
 [e01_missing_agent]
@@ -121,6 +122,7 @@ error: Empty when closure, remove the property or add some content.
 error: post can not be empty
 
 [e30_agent_label_no_arg]
+# Jenkins: Expected an agent
 # Jenkins: No agent type specified. Must be one of [any, docker, dockerfile, label, none]
 # Differs: the types Jenkins lists depend on its plugins.
 error: Expected an agent
@@ -356,7 +358,8 @@ error: Expected a step
 error: Expected a step
 
 [e94_stage_name_with_closure]
-# Jenkins: Expected a stage; No stages specified
+# Jenkins: Expected a stage
+# Jenkins: No stages specified
 error
 
 [e95_step_on_property_chain]
@@ -387,6 +390,7 @@ error: No variables specified for environment
 error: Groovy compilation error(s) in script. Error(s): "Ambiguous expression could be either a parameterless closure expression or an isolated open code block; solution: Add an explicit closure parameter list, e.g. {it -> ...}, or force it to be treated as an open block by giving it a label, e.g. L:{...}"
 
 [e104_agent_without_type]
+# Jenkins: Expected an agent
 # Jenkins: No agent type specified. Must be one of [any, docker, dockerfile, label, none]
 # Differs: the types Jenkins lists depend on its plugins.
 error: Expected an agent
@@ -424,8 +428,391 @@ error: Expected a build parameter definition
 error: Expected a when condition
 
 [e118_computed_argument_name]
+# Jenkins also reports: Invalid parameter "error", did you mean "message"?
+# Jenkins also reports: Invalid parameter "error", did you mean "time"?
 error: Expected string literal
 error: Expected string literal
+
+[e119_old_section_names]
+error: The ‘properties’ section has been renamed as of version 0.8. Use ‘options’ instead.
+error: The ‘jobProperties’ section has been renamed as of version 0.7. Use ‘properties’ instead.
+error: The ‘notifications’ section has been removed as of version 0.6. Use ‘post’ for all post-build actions.
+error: The ‘postBuild’ section has been renamed as of version 0.6. Use ‘post’ for all post-build actions.
+
+[e120_empty_pipeline]
+error: Missing required section "stages"
+error: Missing required section "agent"
+
+[e121_pipeline_without_block]
+# Differs: the validator finds no pipeline block to check; Jenkins cannot run the step without one.
+# Jenkins: valid
+error: Expected a block with the "pipeline" step
+
+[e122_agent_other_word]
+# Jenkins also reports: No agent type specified. Must be one of [any, docker, dockerfile, label, none]
+error: Only "agent none", "agent any" or "agent {...}" are allowed.
+
+[e123_agent_two_words]
+# Jenkins also reports: No agent type specified. Must be one of [any, docker, dockerfile, label, none]
+error: Only "agent none", "agent any" or "agent {...}" are allowed.
+
+[e124_agent_two_types]
+# Jenkins also reports: No agent type specified. Must be one of [any, docker, dockerfile, label, none]
+error: Only one agent type is allowed per agent section
+
+[e125_agent_empty]
+# Jenkins: Expected an agent
+# Jenkins: No agent type specified. Must be one of [any, docker, dockerfile, label, none]
+error: Expected an agent
+error: No agent type specified. Must be one of [any, docker, dockerfile, kubernetes, label, node, none]
+
+[e126_agent_node_without_label]
+error: Missing required parameter for agent type "node": label
+
+[e127_agent_node_statement]
+# Jenkins: Expected to find ‘someKey "someValue"’
+error: Expected to find ‘key "value"’
+
+[e128_agent_value_and_block]
+# Differs: Known gap: Jenkins ignores the value before the block.
+# Jenkins: valid
+error: Only "agent none", "agent any" or "agent {...}" are allowed.
+
+[e129_parallel_without_block]
+# Jenkins also reports: No stages specified
+error: Expected a block for parallel
+
+[e130_stages_without_block]
+# Jenkins also reports: No stages specified
+error: Expected a block for stages
+
+[e131_top_level_sections_without_block]
+# Jenkins: Expected a block for environment
+# Jenkins: Expected a block for tools
+# Jenkins: Expected a block for options
+# Jenkins: Expected a block
+# Jenkins: Expected a block for triggers
+# Jenkins: Expected a block for parameters
+# Jenkins: Expected a block for libraries
+# Jenkins: post can not be empty
+# Jenkins: No variables specified for environment
+# Jenkins: No tools specified
+error: Expected a block for environment
+error: Expected a block for tools
+error: Expected a block for options
+error: Expected a block for post
+error: Expected a block for triggers
+error: Expected a block for parameters
+error: Expected a block for libraries
+
+[e132_if_in_pipeline]
+# Jenkins: Not a valid section definition: "if (x) {
+error: Not a valid section definition: "statement". Some extra configuration is required.
+
+[e133_def_in_stage]
+# Jenkins: Not a valid stage section definition: "def x = 1". Some extra configuration is required
+error: Not a valid stage section definition: "x". Some extra configuration is required.
+
+[e134_if_in_stage]
+# Jenkins: Not a valid stage section definition: "if (x) {
+error: Not a valid stage section definition: "statement". Some extra configuration is required.
+
+[e135_stage_empty]
+error: Expected one of "steps", "stages", or "parallel" for stage "A"
+
+[e136_bare_placeholder_step]
+# Jenkins: Expected a step
+error: ${...} cannot be used as a value directly. Did you mean "${...}"? (add quotes)
+
+[e137_node_as_step_argument]
+# Differs: Known gap: Jenkins refuses these only in the options, triggers and parameters sections.
+# Jenkins: valid
+error: Invalid step "node" used - not allowed in this context - The node step cannot be called as an argument to a method in Declarative Pipelines
+
+[e138_node_as_option_argument]
+error: Invalid step "node" used - not allowed in this context - The node step cannot be called as an argument to a method in Declarative Pipelines
+
+[e139_stage_as_option_argument]
+error: Invalid step "stage" used - not allowed in this context - The stage step cannot be used in Declarative Pipelines
+
+[e140_properties_as_option_argument]
+error: Invalid step "properties" used - not allowed in this context - The properties step cannot be used in Declarative Pipelines
+
+[e141_parallel_as_option_argument]
+# Jenkins: no verdict; its validator answers HTTP 500 for this file.
+error: Invalid step "parallel" used - not allowed in this context - The parallel step can only be used as the only top-level step in a stage's step block
+
+[e142_parallel_beside_other_step]
+# Jenkins: Invalid step "parallel" used - not allowed in this context - The parallel step can only be used as the only top-level step in a stages step block
+error: Invalid step "parallel" used - not allowed in this context - The parallel step can only be used as the only top-level step in a stage's step block
+
+[e143_loops_and_blocks_in_steps]
+error: Expected a step
+error: Expected a step
+error: Expected a step
+error: Expected a step
+
+[e144_return_throw_assert_in_steps]
+error: Expected a step
+error: Expected a step
+error: Expected a step
+
+[e145_environment_if]
+# Jenkins: Expected name=value pairs
+error: Expected name=value pairs
+error: "statement" is not a valid environment expression. Use "key = value" pairs with valid Java/shell keys.
+
+[e146_environment_name_with_dot]
+# Jenkins: Expected string literal
+error: Expected name=value pairs
+error: No variables specified for environment
+error: "env.FOO" is not a valid environment expression. Use "key = value" pairs with valid Java/shell keys.
+
+[e147_environment_name_with_dollar]
+# Jenkins: "foo$bar" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only letters, numbers or underscores
+error: Expected name=value pairs
+error: No variables specified for environment
+error: "foo$bar" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only letters, numbers or underscores.
+
+[e148_environment_duplicate_name]
+error: Duplicate environment variable name: "FOO"
+
+[e149_environment_plus_equals]
+# Jenkins: "FOO +" is not a valid identifier and cannot be used for an environment variable. Identifiers must start with a letter or underscore and can contain only letters, numbers or underscores
+# Jenkins: Expected name=value pairs
+# Jenkins: No variables specified for environment
+error: Expected name=value pairs
+error: No variables specified for environment
+error: "FOO = ..." is not a valid environment expression. Use "key = value" pairs with valid Java/shell keys.
+
+[e150_libraries_other_content]
+# Jenkins: Expected a "lib(...)" but got library 'b'
+# Jenkins: Expected a "lib(...)" but got lib
+# Jenkins: Expected a "lib(...)" but got def x = 1
+error: Expected a "lib(...)" but got library(...)
+error: Expected a "lib(...)" but got lib
+error: Expected a "lib(...)" but got statement
+
+[e151_libraries_empty]
+error: libraries can not be empty
+
+[e152_input_duplicate_and_unknown_fields]
+error: Multiple occurrences of the message section
+error: Not a valid field for input: "timeout"
+
+[e153_input_statement]
+# Jenkins: Not a valid section definition: "def x = 1". Some extra configuration is required
+error: Expected a block
+
+[e154_when_not_two_conditions]
+error: Nested when condition "not" requires exactly 1 child condition(s).
+
+[e155_when_not_empty]
+# Jenkins: Nested when condition "not" requires exactly 1 child condition(s)
+error: Nested when condition "not" requires at least one child condition.
+
+[e156_when_any_of_empty]
+error: Nested when condition "anyOf" requires at least one child condition.
+
+[e157_when_not_without_block]
+# Jenkins: No additional arguments are allowed for children when condition "not"
+error: No additional arguments are allowed for children when condition "not".
+error: Nested when condition "not" requires at least one child condition.
+
+[e158_when_statement]
+error: Expected a when condition
+
+[e159_when_only_before_agent]
+error: Empty when closure, remove the property or add some content.
+
+[e160_when_argument_missing]
+# Differs: Known gap: the arguments of a when condition are not checked yet.
+# Jenkins: Missing required parameter: "value"
+valid
+
+[e161_when_argument_unknown]
+# Differs: Known gap: the arguments of a when condition are not checked yet.
+# Jenkins: Invalid parameter "patern", did you mean "pattern"?
+valid
+
+[e162_when_expression_empty]
+# Differs: Known gap: an empty expression block is not reported yet.
+# Jenkins: Groovy compilation error(s) in expression. Error(s): "Ambiguous expression could be either a parameterless closure expression or an isolated open code block; solution: Add an explicit closure parameter list, e.g. {it -> ...}, or force it to be treated as an open block by giving it a label, e.g. L:{...}"
+valid
+
+[e163_matrix_axes_empty]
+error: No axis directives specified
+
+[e164_matrix_axis_without_name]
+error: Missing required section "name"
+
+[e165_matrix_axis_name_empty]
+# Jenkins: No argument for field "name"
+# Jenkins: Missing required section "name"
+error: Expected string literal
+
+[e166_matrix_axis_two_names]
+# Jenkins: Too many arguments for field "name"
+# Jenkins: Missing required section "name"
+error: Expected string literal
+
+[e167_matrix_axis_statement]
+# Jenkins: Not a valid section definition: "axis {
+error: Expected an axis
+
+[e168_matrix_axis_values_twice]
+# Differs: Known gap: a second values line is not reported yet.
+# Jenkins: Multiple occurrences of the values section
+valid
+
+[e169_matrix_axis_values_empty]
+# Differs: Known gap: values without a value is not reported yet.
+# Jenkins: Missing required section "values"
+valid
+
+[e170_matrix_axis_value_shapes]
+error: Expected string literal but got "x${y}"
+
+[e171_matrix_axis_values_list]
+# Jenkins: Expected string literal but got ${['a', 'b']}
+error: Expected string literal but got ['a', 'b']
+
+[e172_matrix_exclude_other_content]
+# Jenkins: Expected a block for axis
+# Jenkins: Missing required section "name"
+# Jenkins: Missing required section "values"
+error: Expected an axis
+
+[e173_matrix_exclude_statement]
+# Jenkins: Expected a block for exclude
+# Jenkins: No axis directives specified
+error: Expected an axis
+
+[e174_matrix_exclude_empty]
+error: No axis directives specified
+
+[e175_matrix_exclude_values_and_not_values]
+error: Exclude axis must contain either "values" or "notValues"
+
+[e176_matrix_steps]
+error: Missing required section "stages"
+error: Undefined section "steps"
+
+[e177_matrix_stages_without_block]
+# Jenkins also reports: No stages specified
+error: Expected a block for stages
+
+[e178_options_empty]
+error: options can not be empty
+
+[e179_triggers_empty]
+error: triggers can not be empty
+
+[e180_triggers_statement]
+error: Expected a trigger
+
+[e181_parameters_empty]
+error: parameters can not be empty
+
+[e182_parameters_statement]
+error: Expected a build parameter definition
+
+[e183_options_duplicate]
+error: Duplicate option name: "timestamps"
+
+[e184_post_duplicate_condition]
+error: Duplicate build condition name: "always"
+
+[e185_post_condition_empty]
+error: No steps specified for branch
+
+[e186_post_condition_without_block]
+# Jenkins also reports: post can not be empty
+error: The ‘post’ section can only contain build condition names with code blocks. Valid condition names are [always, changed, fixed, regression, aborted, success, unsuccessful, unstable, failure, notBuilt, cleanup]
+
+[e187_post_statement]
+# Jenkins also reports: post can not be empty
+error: The ‘post’ section can only contain build condition names with code blocks. Valid condition names are [always, changed, fixed, regression, aborted, success, unsuccessful, unstable, failure, notBuilt, cleanup]
+
+[e188_number_too_big]
+error: BigIntegers cannot be used as constants in Declarative. The maximum value for an integer is 9,223,372,036,854,775,807 and the minimum value for an integer is -9,223,372,036,854,775,808.
+
+[e189_environment_method_calls]
+error: Environment variable values must either be single quoted, double quoted, or function calls.
+
+[e190_matrix_in_parallel]
+error: "matrix" or "parallel" cannot be nested inside another "matrix" or "parallel".
+
+[e191_parallel_with_agent_and_tools]
+error: "agent" is not allowed in stage "A" as it contains parallel or matrix stages
+error: "tools" is not allowed in stage "A" as it contains parallel or matrix stages
+
+[e192_agent_label_without_value]
+# Jenkins: No argument for map key "docker"
+error: Expected an agent
+error: No agent type specified. Must be one of [any, docker, dockerfile, kubernetes, label, node, none]
+
+[e193_parallel_step_fail_fast]
+error: Expected a boolean with failFast
+
+[e194_parallel_step_other_value]
+error: Expected closure or failFast
+
+[e195_environment_empty]
+error: No variables specified for environment
+
+[e196_environment_bare_placeholder]
+# Jenkins: ${BAR} cannot be used as a value directly. Did you mean "${BAR}"? (add quotes)
+error: ${...} cannot be used as a value directly. Did you mean "${...}"? (add quotes)
+
+[e197_environment_minus]
+error: No variables specified for environment
+error: Environment variable values can only be joined together with ‘+’s.
+
+[e198_environment_joined_three]
+error: Environment variable values to be concatenated together must be single or double quoted.
+
+[e199_option_as_map]
+error: Options cannot be defined as maps
+
+[e200_option_with_block]
+error: Options definitions cannot have blocks
+
+[e201_option_job_property_of_a_directive]
+# Jenkins: Invalid option type "parameters". Valid option types: [buildDiscarder, catchError, checkoutToSubdirectory, disableConcurrentBuilds, disableRestartFromStage, disableResume, durabilityHint, newContainerPerStage, overrideIndexTriggers, parallelsAlwaysFailFast, preserveStashes, quietPeriod, rateLimitBuilds, retry, script, skipDefaultCheckout, skipStagesAfterUnstable, timeout, timestamps, waitUntil, warnError, withChecks, withContext, withCredentials, withEnv, wrap, ws]
+# Jenkins: Invalid option type "pipelineTriggers". Valid option types: [buildDiscarder, catchError, checkoutToSubdirectory, disableConcurrentBuilds, disableRestartFromStage, disableResume, durabilityHint, newContainerPerStage, overrideIndexTriggers, parallelsAlwaysFailFast, preserveStashes, quietPeriod, rateLimitBuilds, retry, script, skipDefaultCheckout, skipStagesAfterUnstable, timeout, timestamps, waitUntil, warnError, withChecks, withContext, withCredentials, withEnv, wrap, ws]
+# Jenkins: The "parameters" job property cant be used in the "options" directive. Use the "parameters {...}" directive instead
+error: The "parameters" job property can't be used in the "options" directive. Use the "parameters {...}" directive instead.
+
+[e202_option_closure_argument]
+# Jenkins: no verdict; its validator answers HTTP 500 for this file.
+error: Method call arguments cannot contain closures
+
+[e203_when_without_block]
+# Jenkins: no verdict; its validator answers HTTP 500 for this file.
+error: Expected a block for when
+
+[e204_when_block_on_branch]
+error: No children when conditions are allowed for when condition "branch".
+
+[e205_matrix_excludes_empty]
+error: No exclude directives specified
+
+[e206_matrix_axis_duplicate_value]
+error: Duplicate axis value: "a"
+
+[e207_matrix_axis_without_values]
+error: Missing required section "values"
+
+[e208_call_in_pipeline]
+# Jenkins: Expected a symbol
+# Jenkins: Undefined section "error"
+error: Not a valid section definition: "['a'].each(...)". Some extra configuration is required.
+
+[e209_step_on_a_list]
+error: Expected a symbol
+error: Expected a step
+error: Expected a step
 
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
@@ -715,6 +1102,84 @@ error
 
 [s58_parameter_named_in]
 # Jenkins: unexpected token: BufferedReader
+error
+
+[s63_bad_unicode_escape]
+# Jenkins: an error without a message
+error
+
+[s64_unterminated_placeholder]
+# Jenkins: end of line reached within a simple string 'x' or "x" or /x/; solution: for multi-line literals, use triple quotes '''x''' or """x""" or /x/ or $/x/$
+error
+
+[s65_unterminated_comment_in_placeholder]
+# Jenkins: end of line reached within a simple string 'x' or "x" or /x/; solution: for multi-line literals, use triple quotes '''x''' or """x""" or /x/ or $/x/$
+error
+
+[s66_annotation_at_end]
+# Differs: Known gap: this is not reported yet.
+# Jenkins: unexpected token: }
+valid
+
+[s67_number_after_dot_name]
+# Jenkins: unexpected token: 1
+error
+
+[s68_in_without_left_side]
+# Jenkins: unexpected token: in
+error
+
+[s69_number_assigned]
+# Jenkins: [1] is a constant expression, but it should be a variable expression
+error
+
+[s70_ternary_assigned]
+# Jenkins: class org.codehaus.groovy.ast.expr.TernaryExpression, with its value '(a) ? b : c', is a bad expression as the left hand side of an assignment operator
+error
+
+[s71_method_without_name]
+# Jenkins: expecting '=', found '{'
+error
+
+[s72_multiple_assignment_keyword]
+# Differs: Known gap: this is not reported yet.
+# Jenkins: unexpected token: 1
+valid
+
+[s73_for_without_semicolon]
+# Jenkins: 3 expressions are required for the classic for loop, you gave 2
+error
+
+[s74_for_unclosed]
+# Jenkins: expecting ')', found ''
+error
+
+[s75_switch_unclosed]
+# Jenkins: unexpected token:
+error
+
+[s76_method_parameters_unclosed]
+# Jenkins: unexpected token: b
+error
+
+[s77_class_unclosed]
+# Jenkins: unexpected token:
+error
+
+[s78_map_unclosed]
+# Jenkins: unexpected token:
+error
+
+[s79_closure_unclosed]
+# Jenkins: expecting '}', found ''
+error
+
+[s80_name_after_dot_missing]
+# Jenkins: unexpected token: )
+error
+
+[s81_closure_params_missing_arrow]
+# Jenkins: unexpected token: b
 error
 
 [v01_minimal]
@@ -1029,6 +1494,60 @@ valid
 [v107_more_groovy_from_public_files]
 valid
 
+[v110_environment_typed_values]
+valid
+
+[v111_empty_stage_name]
+valid
+
+[v112_environment_numbers]
+valid
+
+[v113_libraries]
+valid
+
+[v114_input_all_fields]
+valid
+
+[v115_when_flags]
+valid
+
+[v116_when_named_arguments]
+valid
+
+[v117_option_with_a_map]
+valid
+
+[v118_agent_docker_block]
+valid
+
+[v119_agent_none_with_block]
+valid
+
+[v120_matrix_exclude_not_values]
+valid
+
+[v121_matrix_exclude_unknown_axis]
+valid
+
+[v122_fail_fast_without_parallel]
+valid
+
+[v123_number_types]
+valid
+
+[v124_node_and_script_with_argument]
+valid
+
+[v125_step_names_on_objects]
+valid
+
+[v126_sections_in_any_order]
+valid
+
+[v127_parallel_step_alone]
+valid
+
 [x01_scripted_pipeline]
 # Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
 # Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
@@ -1132,6 +1651,61 @@ valid
 valid
 
 [x22_groovy_corners_scripted]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x23_string_escapes]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x24_string_continued_lines]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x25_line_comment_in_placeholder]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x26_block_comment_in_placeholder]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x27_operators]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x28_spread_arguments]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x29_index_with_names]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x30_quoted_member_name]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x31_typed_declarations]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x32_anonymous_class]
+# Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
+# Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x33_pipeline_in_if_of_library_step]
 # Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
 # Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
 valid

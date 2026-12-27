@@ -1,0 +1,73 @@
+high[secret-interpolation]: TOKEN is a secret, and Groovy puts it into login and interpolates that into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+  --> how_it_gets_there.groovy:2:17
+   |
+ 2 |     sh "curl -u ${login} https://example.com"
+   |                 ^^^^^^^^
+...
+15 |         curl(TOKEN)
+   |              ----- TOKEN is read here, into login
+   |
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
+
+high[secret-interpolation]: TOKEN is a secret, and + joins it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+ --> how_it_gets_there.groovy:7:25
+  |
+7 |         sh 'curl -u ' + TOKEN + ' https://example.com'
+  |                         ^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and format or concat puts it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+ --> how_it_gets_there.groovy:8:30
+  |
+8 |         sh 'curl -u '.concat(TOKEN)
+  |                              ^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and it is the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+ --> how_it_gets_there.groovy:9:12
+  |
+9 |         sh TOKEN
+  |            ^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy puts it into login and interpolates that into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+  --> how_it_gets_there.groovy:11:21
+   |
+10 |         def login = TOKEN
+   |                     ----- TOKEN is read here, into login
+11 |         sh "curl -u ${login} https://example.com"
+   |                     ^^^^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy puts it into login, which + joins into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+  --> how_it_gets_there.groovy:12:25
+   |
+10 |         def login = TOKEN
+   |                     ----- TOKEN is read here, into login
+11 |         sh "curl -u ${login} https://example.com"
+12 |         sh 'curl -u ' + login + ' https://example.com'
+   |                         ^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy puts it into login, which format or concat puts into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+  --> how_it_gets_there.groovy:13:60
+   |
+10 |         def login = TOKEN
+   |                     ----- TOKEN is read here, into login
+...
+13 |         sh String.format('curl -u %s https://example.com', login)
+   |                                                            ^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy puts it into login, which becomes the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+  --> how_it_gets_there.groovy:14:12
+   |
+10 |         def login = TOKEN
+   |                     ----- TOKEN is read here, into login
+...
+14 |         sh login
+   |            ^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy puts it into LOGIN and interpolates that into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+  --> how_it_gets_there.groovy:17:25
+   |
+16 |         withEnv(["LOGIN=${TOKEN}"]) {
+   |                         -------- TOKEN is read here, into LOGIN
+17 |             sh "curl -u ${env.LOGIN} https://example.com"
+   |                         ^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option

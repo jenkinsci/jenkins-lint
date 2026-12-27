@@ -2,6 +2,15 @@
 # finding, as line:column severity confidence persona image, or none.
 # tp cases are true positives, tn cases true negatives.
 
+[fn01_library_class]
+# should: 6:29 medium high regular maven
+none
+
+[fn02_with_docker_container]
+# should: 2:25 medium high regular maven
+# should: 5:32 medium high regular node:latest
+none
+
 [tn01_digests]
 none
 
@@ -53,3 +62,7 @@ none
 10:34 medium high regular node
 17:27 medium high regular maven
 26:27 medium high regular golang
+
+[tp08_other_calls]
+2:18 medium high regular node
+4:22 medium high regular python

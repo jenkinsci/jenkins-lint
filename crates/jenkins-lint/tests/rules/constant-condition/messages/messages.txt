@@ -1,0 +1,72 @@
+medium[constant-condition]: params.DEPLOY is a boolean, so comparing it with the string 'true' is never true
+  --> messages.groovy:11:51
+   |
+11 |                     expression { params.DEPLOY == 'true' }
+   |                                                   ^^^^^^
+   |
+   = help: test the boolean itself: if (params.DEPLOY), or params.DEPLOY == true
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/constant-condition/
+
+medium[constant-condition]: params.DEPLOY is a boolean, so comparing it with the string 'false' is always true
+  --> messages.groovy:12:51
+   |
+12 |                     expression { params.DEPLOY != 'false' }
+   |                                                   ^^^^^^^
+   |
+   = help: test the boolean itself: if (params.DEPLOY), or params.DEPLOY == true
+
+medium[constant-condition]: 'production' is not one of the choices of TARGET, so this comparison is never true
+  --> messages.groovy:13:51
+   |
+13 |                     expression { params.TARGET == 'production' }
+   |                                                   ^^^^^^^^^^^^
+   |
+   = help: the choices are 'test', 'prod': fix the value, or add it to the choices
+
+medium[constant-condition]: BRANCH_NAME never starts with origin/, so this comparison is never true
+  --> messages.groovy:14:53
+   |
+14 |                     expression { env.BRANCH_NAME == 'origin/main' }
+   |                                                     ^^^^^^^^^^^^^
+   |
+   = help: compare with the branch name alone: 'main'
+
+medium[constant-condition]: branch 'refs/heads/main' never matches: BRANCH_NAME has no refs/heads/ prefix
+  --> messages.groovy:15:28
+   |
+15 |                     branch 'refs/heads/main'
+   |                            ^^^^^^^^^^^^^^^^^
+   |
+   = help: write branch 'main'
+
+medium[constant-condition]: branch '*/main' only matches branch names with a / in them, and BRANCH_NAME has no remote
+  --> messages.groovy:16:28
+   |
+16 |                     branch '*/main'
+   |                            ^^^^^^^^
+   |
+   = help: write branch 'main'
+
+medium[constant-condition]: branch 'release/.*' is a regular expression, but branch matches it as a glob
+  --> messages.groovy:17:28
+   |
+17 |                     branch 'release/.*'
+   |                            ^^^^^^^^^^^^
+   |
+   = help: write the glob branch 'release/*', or add comparator: 'REGEXP'
+
+medium[constant-condition]: branch '(main|develop)' is a regular expression, but branch matches it as a glob
+  --> messages.groovy:18:28
+   |
+18 |                     branch '(main|develop)'
+   |                            ^^^^^^^^^^^^^^^^
+   |
+   = help: add comparator: 'REGEXP'
+
+medium[constant-condition]: tag 'refs/tags/v1' never matches: TAG_NAME has no refs/tags/ prefix
+  --> messages.groovy:19:25
+   |
+19 |                     tag 'refs/tags/v1'
+   |                         ^^^^^^^^^^^^^^
+   |
+   = help: write tag 'v1'

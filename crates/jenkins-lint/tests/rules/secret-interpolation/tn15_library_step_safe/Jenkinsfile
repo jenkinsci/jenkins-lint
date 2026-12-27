@@ -1,0 +1,9 @@
+node {
+    withCredentials([string(credentialsId: 'token', variable: 'TOKEN')]) {
+        deploy(TOKEN)
+        publish([secret: TOKEN, token: 'x'])
+        either(token: TOKEN)
+        broken(TOKEN)
+        notThere(TOKEN)
+    }
+}

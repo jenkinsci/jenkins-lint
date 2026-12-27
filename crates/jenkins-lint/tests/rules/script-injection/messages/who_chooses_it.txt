@@ -1,0 +1,120 @@
+medium[script-injection]: params.VERSION is a build parameter, and Groovy interpolates it into the sh script: anyone who can start the build chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$VERSION" ...'.
+  --> who_chooses_it.groovy:16:14
+   |
+16 |     sh "echo ${params.VERSION}"
+   |              ^^^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+
+low[script-injection]: params.TARGET is a choice or boolean parameter, and Groovy interpolates it into the sh script: Jenkins accepts only its declared values, so it is safe while it keeps its type. Read it from the environment instead: sh '... "$TARGET" ...'.
+  --> who_chooses_it.groovy:17:14
+   |
+17 |     sh "echo ${params.TARGET}"
+   |              ^^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+medium[script-injection]: params.OTHER is a build parameter, and Groovy interpolates it into the sh script: unless it is a choice or boolean parameter, anyone who can start the build chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$OTHER" ...'.
+  --> who_chooses_it.groovy:18:14
+   |
+18 |     sh "echo ${params.OTHER}"
+   |              ^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+medium[script-injection]: CHANGE_AUTHOR_EMAIL is the pull request author's email address, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and an email address can hold shell syntax. Read it from the environment instead: sh '... "$CHANGE_AUTHOR_EMAIL" ...'.
+  --> who_chooses_it.groovy:19:14
+   |
+19 |     sh "echo ${env.CHANGE_AUTHOR_EMAIL}"
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+low[script-injection]: CHANGE_AUTHOR is the pull request author's user name, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, though its format leaves little room for shell syntax. Read it from the environment instead: sh '... "$CHANGE_AUTHOR" ...'.
+  --> who_chooses_it.groovy:20:14
+   |
+20 |     sh "echo ${env.CHANGE_AUTHOR}"
+   |              ^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+low[script-injection]: BRANCH_NAME is the branch name, and Groovy interpolates it into the sh script: anyone who can push to the repository chooses it. Read it from the environment instead: sh '... "$BRANCH_NAME" ...'.
+  --> who_chooses_it.groovy:21:14
+   |
+21 |     sh "echo ${env.BRANCH_NAME}"
+   |              ^^^^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+high[script-injection]: ghprbPullLongDescription is the pull request description, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$ghprbPullLongDescription" ...'.
+  --> who_chooses_it.groovy:22:14
+   |
+22 |     sh "echo ${env.ghprbPullLongDescription}"
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+low[script-injection]: GERRIT_CHANGE_COMMIT_MESSAGE is the commit message, and Groovy interpolates it into the sh script: anyone who can upload a change chooses it, but it is Base64-encoded, which is safe until something decodes it. Read it from the environment instead: sh '... "$GERRIT_CHANGE_COMMIT_MESSAGE" ...'.
+  --> who_chooses_it.groovy:23:14
+   |
+23 |     sh "echo ${env.GERRIT_CHANGE_COMMIT_MESSAGE}"
+   |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+high[script-injection]: BODY is a Generic Webhook Trigger variable, and Groovy interpolates it into the sh script: anyone who can read the webhook token in this file chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$BODY" ...'.
+  --> who_chooses_it.groovy:24:14
+   |
+24 |     sh "echo ${BODY} ${NUMBER} ${FILTERED}"
+   |              ^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+high[script-injection]: NUMBER is a Generic Webhook Trigger variable, and Groovy interpolates it into the sh script: anyone who can read the webhook token in this file chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$NUMBER" ...'.
+  --> who_chooses_it.groovy:24:22
+   |
+24 |     sh "echo ${BODY} ${NUMBER} ${FILTERED}"
+   |                      ^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+low[script-injection]: FILTERED is a Generic Webhook Trigger variable, and Groovy interpolates it into the sh script: its regexpFilter leaves no shell syntax in it. Read it from the environment instead: sh '... "$FILTERED" ...'.
+  --> who_chooses_it.groovy:24:32
+   |
+24 |     sh "echo ${BODY} ${NUMBER} ${FILTERED}"
+   |                                ^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option
+
+low[script-injection]: readFile(...) is text from a file in the checked-out workspace, and Groovy interpolates it into the sh script: anyone who can open a pull request or push to the repository can control it in a pull request build, and shell syntax in it runs on the agent. Store it in a variable and pass it in the environment with withEnv instead.
+  --> who_chooses_it.groovy:25:14
+   |
+25 |     sh "echo ${readFile('VERSION')}"
+   |              ^^^^^^^^^^^^^^^^^^^^^^
+
+low[script-injection]: git log output is text from the checked-out repository, and Groovy puts it into subject and interpolates that into the sh script: anyone who can open a pull request or push to the repository can control it in a pull request build, and shell syntax in it runs on the agent. Pass subject in the environment instead: withEnv(["SUBJECT=${subject}"]) { sh '... "$SUBJECT" ...' }.
+  --> who_chooses_it.groovy:27:14
+   |
+26 |     def subject = sh(returnStdout: true, script: 'git log -1 --pretty=%s')
+   |                   -- git log output is read here, into subject
+27 |     sh "echo ${subject}"
+   |              ^^^^^^^^^^
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy puts it into title and interpolates that into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Pass title in the environment instead: withEnv(["TITLE=${title}"]) { sh '... "$TITLE" ...' }.
+  --> who_chooses_it.groovy:29:14
+   |
+28 |     def title = env.CHANGE_TITLE
+   |                 ---------------- CHANGE_TITLE is read here, into title
+29 |     sh "echo ${title}"
+   |              ^^^^^^^^
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy puts it into TITLE and interpolates that into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read TITLE from the environment instead: sh '... "$TITLE" ...'.
+  --> who_chooses_it.groovy:31:18
+   |
+30 |     withEnv(["TITLE=${env.CHANGE_TITLE}"]) {
+   |                     ------------------- CHANGE_TITLE is read here, into TITLE
+31 |         sh "echo ${env.TITLE}"
+   |                  ^^^^^^^^^^^^
+   |
+   = help: [*] fixable with the `--fix` option

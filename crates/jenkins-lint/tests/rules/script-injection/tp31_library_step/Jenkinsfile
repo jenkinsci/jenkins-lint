@@ -1,0 +1,3 @@
+node {
+    deploy(env.CHANGE_TITLE)
+}

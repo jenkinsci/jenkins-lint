@@ -1,0 +1,7 @@
+node {
+    withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {
+        deploy = load 'deploy.groovy'
+        deploy(TOKEN)
+        deploy.call(TOKEN)
+    }
+}

@@ -1,0 +1,27 @@
+# What is found in each case: one line per warning, as
+# line:column message, or none.
+# tests/README.md explains the format.
+
+[tn01_instantaneous_steps]
+none
+
+[tn02_other_methods]
+none
+
+[tn03_not_a_step]
+none
+
+[tn04_ignore_comment]
+none
+
+[tp01_steps]
+3:15 sh is a Pipeline step, but changes() is @NonCPS, so Jenkins does not run it as written: it logs "expected to call changes but wound up catching sh", skips the rest of the method, and changes() returns the step's result instead. Remove @NonCPS, or call the step outside the method.
+5:9 node is a Pipeline step, but changes() is @NonCPS, so Jenkins does not run it as written: it logs "expected to call changes but wound up catching node", skips the rest of the method, and changes() returns the step's result instead. Remove @NonCPS, or call the step outside the method.
+
+[tp02_modifiers]
+14:5 readFile is a Pipeline step, but tag() is @NonCPS, so Jenkins does not run it as written: it logs "expected to call tag but wound up catching readFile", skips the rest of the method, and tag() returns the step's result instead. Remove @NonCPS, or call the step outside the method.
+
+[tp03_control_flow]
+5:13 archiveArtifacts is a Pipeline step, but publish() is @NonCPS, so Jenkins does not run it as written: it logs "expected to call publish but wound up catching archiveArtifacts", skips the rest of the method, and publish() returns the step's result instead. Remove @NonCPS, or call the step outside the method.
+9:9 sleep is a Pipeline step, but publish() is @NonCPS, so Jenkins does not run it as written: it logs "expected to call publish but wound up catching sleep", skips the rest of the method, and publish() returns the step's result instead. Remove @NonCPS, or call the step outside the method.
+11:9 bat is a Pipeline step, but publish() is @NonCPS, so Jenkins does not run it as written: it logs "expected to call publish but wound up catching bat", skips the rest of the method, and publish() returns the step's result instead. Remove @NonCPS, or call the step outside the method.

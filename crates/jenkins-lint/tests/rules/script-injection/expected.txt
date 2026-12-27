@@ -2,6 +2,16 @@
 # finding, as line:column severity confidence persona variable, or none.
 # tp cases are true positives, tn cases true negatives.
 
+[fn01_returned_by_a_method]
+# should: 6:14 high high regular CHANGE_TITLE
+none
+
+[fp01_checked_before_use]
+6:14 medium medium regular params.VERSION
+
+[fp02_number_in_brackets]
+10:15 high medium regular number
+
 [tn01_environment_in_single_quotes]
 none
 
@@ -36,6 +46,30 @@ none
 none
 
 [tn12_same_names]
+none
+
+[tn13_numbers_and_tests]
+none
+
+[tn14_workspace_before_checkout]
+none
+
+[tn15_skip_default_checkout]
+none
+
+[tn16_git_prints_only_ids]
+none
+
+[tn17_label_is_not_run]
+none
+
+[tn18_variables_of_other_objects]
+none
+
+[tn19_quotes_escaped]
+none
+
+[tn20_git_without_output]
 none
 
 [tp01_pull_request]
@@ -159,3 +193,139 @@ none
 13:15 medium medium regular params.VERSION
 19:11 high high regular CHANGE_TITLE
 19:11 medium medium regular params.VERSION
+
+[tp24_branch_api_variables]
+3:14 high high regular CHANGE_TITLE
+4:14 high high regular CHANGE_BRANCH
+5:14 high high regular CHANGE_AUTHOR_DISPLAY_NAME
+6:14 medium medium pedantic CHANGE_AUTHOR_EMAIL
+7:14 low high pedantic CHANGE_AUTHOR
+8:14 low high pedantic CHANGE_FORK
+9:14 low low auditor CHANGE_TARGET
+10:14 low low auditor BRANCH_NAME
+11:14 low low auditor TAG_NAME
+12:14 low low auditor GIT_BRANCH
+13:14 low low auditor GIT_LOCAL_BRANCH
+
+[tp25_ghprb_variables]
+3:14 high high regular ghprbPullTitle
+4:14 high high regular ghprbPullDescription
+5:14 high high regular ghprbPullLongDescription
+6:14 high high regular ghprbSourceBranch
+7:14 high high regular ghprbActualCommitAuthor
+8:14 high high regular ghprbActualCommitAuthorEmail
+9:14 high high regular ghprbCommentBody
+10:14 high high regular ghprbTriggerAuthor
+11:14 medium medium pedantic ghprbTriggerAuthorEmail
+12:14 medium medium pedantic ghprbPullAuthorEmail
+13:14 low high pedantic ghprbPullAuthorLogin
+14:14 low high pedantic ghprbPullAuthorLoginMention
+15:14 low high pedantic ghprbTriggerAuthorLogin
+16:14 low high pedantic ghprbTriggerAuthorLoginMention
+17:14 low high pedantic ghprbAuthorRepoGitUrl
+18:14 low low auditor ghprbTargetBranch
+
+[tp26_gitlab_variables]
+3:14 high high regular gitlabMergeRequestTitle
+4:14 high high regular gitlabMergeRequestDescription
+5:14 high high regular gitlabSourceBranch
+6:14 high high regular gitlabBranch
+7:14 high high regular gitlabUserName
+8:14 high high regular gitlabTriggerPhrase
+9:14 medium medium pedantic gitlabUserEmail
+10:14 low high pedantic gitlabUserUsername
+11:14 low high pedantic gitlabSourceRepoName
+12:14 low high pedantic gitlabSourceNamespace
+13:14 low high pedantic gitlabSourceRepoHomepage
+14:14 low high pedantic gitlabSourceRepoURL
+15:14 low high pedantic gitlabSourceRepoSshUrl
+16:14 low high pedantic gitlabSourceRepoHttpUrl
+17:14 low low auditor gitlabMergeRequestLabels
+18:14 low low auditor gitlabMergedByUser
+19:14 low low auditor gitlabMergeRequestAssignee
+20:14 low low auditor gitlabTargetBranch
+
+[tp27_gerrit_variables]
+3:14 high high regular GERRIT_CHANGE_SUBJECT
+4:14 high high regular GERRIT_TOPIC
+5:14 high high regular GERRIT_OLD_TOPIC
+6:14 high high regular GERRIT_HASHTAGS
+7:14 high high regular GERRIT_ADDED_HASHTAGS
+8:14 high high regular GERRIT_REMOVED_HASHTAGS
+9:14 high high regular GERRIT_CHANGE_OWNER
+10:14 high high regular GERRIT_CHANGE_OWNER_NAME
+11:14 high high regular GERRIT_PATCHSET_UPLOADER
+12:14 high high regular GERRIT_PATCHSET_UPLOADER_NAME
+13:14 high high regular GERRIT_EVENT_ACCOUNT
+14:14 high high regular GERRIT_EVENT_ACCOUNT_NAME
+15:14 high high regular GERRIT_CHANGE_ABANDONER
+16:14 high high regular GERRIT_CHANGE_ABANDONER_NAME
+17:14 high high regular GERRIT_CHANGE_RESTORER
+18:14 high high regular GERRIT_CHANGE_RESTORER_NAME
+19:14 high high regular GERRIT_TOPIC_CHANGER
+20:14 high high regular GERRIT_TOPIC_CHANGER_NAME
+21:14 medium medium pedantic GERRIT_CHANGE_OWNER_EMAIL
+22:14 medium medium pedantic GERRIT_PATCHSET_UPLOADER_EMAIL
+23:14 medium medium pedantic GERRIT_EVENT_ACCOUNT_EMAIL
+24:14 medium medium pedantic GERRIT_CHANGE_ABANDONER_EMAIL
+25:14 medium medium pedantic GERRIT_CHANGE_RESTORER_EMAIL
+26:14 medium medium pedantic GERRIT_TOPIC_CHANGER_EMAIL
+27:14 low high pedantic GERRIT_CHANGE_OWNER_USERNAME
+28:14 low high pedantic GERRIT_PATCHSET_UPLOADER_USERNAME
+29:14 low high pedantic GERRIT_EVENT_ACCOUNT_USERNAME
+30:14 low low auditor GERRIT_CHANGE_COMMIT_MESSAGE
+31:14 low low auditor GERRIT_EVENT_COMMENT_TEXT
+32:14 low low auditor GERRIT_BRANCH
+33:14 low low auditor GERRIT_REFNAME
+
+[tp28_parameter_classes]
+13:16 medium high regular params.VERSION
+13:34 medium high regular params.NOTES
+13:50 medium high regular params.PIN
+14:16 low high auditor params.TARGET
+14:33 low high auditor params.DRY_RUN
+
+[tp29_webhook_requests]
+17:15 high medium regular title
+18:15 low low auditor sha
+18:22 low low auditor number
+18:32 low low auditor project
+19:15 high medium regular ref
+19:22 high medium regular ref_0
+19:31 high medium regular x_event_key
+
+[tp30_workspace_after_checkout]
+5:35 low low auditor readFile(...)
+7:23 low low auditor git
+
+[tp31_library_step]
+2:12 high high regular CHANGE_TITLE
+
+[tp32_git_options]
+4:14 low low auditor git
+6:14 low low auditor git
+
+[tp33_skip_default_checkout_false]
+11:38 low low auditor readFile(...)
+
+[tp34_parameters_in_square_brackets]
+10:14 medium high regular params.VERSION
+10:35 medium high regular params.NOTES
+10:54 medium medium regular params.BRANCH
+10:74 low high auditor params.TARGET
+
+[tp35_post_after_a_failure]
+19:22 high high regular CHANGE_TITLE
+
+[tp36_not_escaped_enough]
+3:15 high high regular CHANGE_TITLE
+4:15 high high regular CHANGE_TITLE
+5:15 high high regular CHANGE_TITLE
+6:15 high high regular CHANGE_TITLE
+7:15 high high regular CHANGE_TITLE
+8:15 high high regular CHANGE_TITLE
+9:15 high high regular CHANGE_TITLE
+
+[tp37_git_before_a_pipe]
+4:14 low low auditor git
+6:14 low low auditor git

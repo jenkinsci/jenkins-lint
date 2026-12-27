@@ -4,6 +4,8 @@
 
 pub mod ast;
 pub mod baseline;
+#[cfg(test)]
+mod cases;
 pub mod check;
 pub mod cli;
 pub mod config;

@@ -1,0 +1,10 @@
+def setup() {
+    deploy = load 'deploy.groovy'
+}
+
+node {
+    withCredentials([string(credentialsId: 'c', variable: 'TOKEN')]) {
+        setup()
+        deploy(TOKEN)
+    }
+}

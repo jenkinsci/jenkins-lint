@@ -1,0 +1,48 @@
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$CHANGE_TITLE" ...'.
+ --> where_it_goes.groovy:2:14
+  |
+2 |     sh "echo ${env.CHANGE_TITLE}"
+  |              ^^^^^^^^^^^^^^^^^^^
+  |
+  = help: [*] fixable with the `--fix` option
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the bat script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: in bat, %CHANGE_TITLE% is expanded before cmd reads the line, so turn on delayed expansion and use !CHANGE_TITLE!.
+ --> where_it_goes.groovy:3:15
+  |
+3 |     bat "echo ${env.CHANGE_TITLE}"
+  |               ^^^^^^^^^^^^^^^^^^^
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the powershell script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: powershell '... $env:CHANGE_TITLE ...'.
+ --> where_it_goes.groovy:4:22
+  |
+4 |     powershell "echo ${env.CHANGE_TITLE}"
+  |                      ^^^^^^^^^^^^^^^^^^^
+  |
+  = help: [*] fixable with the `--fix` option
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the pwsh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: pwsh '... $env:CHANGE_TITLE ...'.
+ --> where_it_goes.groovy:5:16
+  |
+5 |     pwsh "echo ${env.CHANGE_TITLE}"
+  |                ^^^^^^^^^^^^^^^^^^^
+  |
+  = help: [*] fixable with the `--fix` option
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the command line that docker.build runs in a shell: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: docker.build(image, '... "$CHANGE_TITLE" ...').
+ --> where_it_goes.groovy:6:44
+  |
+6 |     docker.build('app', "--build-arg TITLE=${env.CHANGE_TITLE} .")
+  |                                            ^^^^^^^^^^^^^^^^^^^
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the command line that run runs in a shell: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: run('... "$CHANGE_TITLE" ...').
+ --> where_it_goes.groovy:7:39
+  |
+7 |     docker.image('app').run("-e TITLE=${env.CHANGE_TITLE}")
+  |                                       ^^^^^^^^^^^^^^^^^^^
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates it into the command line that withRun runs in a shell: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: withRun('... "$CHANGE_TITLE" ...').
+ --> where_it_goes.groovy:8:43
+  |
+8 |     docker.image('app').withRun("-e TITLE=${env.CHANGE_TITLE}") {
+  |                                           ^^^^^^^^^^^^^^^^^^^

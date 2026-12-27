@@ -1,0 +1,13 @@
+medium[unrestricted-input]: input has no submitter, so any user who can reach this build can approve it and let the build go on. Name the users or groups who may approve, as in input { message '...'; submitter 'release-managers' }.
+ --> messages.groovy:5:13
+  |
+5 |             input {
+  |             ^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/unrestricted-input/
+
+medium[unrestricted-input]: input has no submitter, so any user who can reach this build can approve it and let the build go on. Name the users or groups who may approve, as in input message: '...', submitter: 'release-managers'.
+ --> messages.groovy:9:17
+  |
+9 |                 input 'Really?'
+  |                 ^^^^^

@@ -1,0 +1,12 @@
+node {
+    withCredentials([string(credentialsId: 'token', variable: 'TOKEN')]) {
+        def deploy = load 'deploy.groovy'
+        deploy(TOKEN)
+        deploy.toProd(TOKEN)
+        [helper].each { publish -> publish.toProd(TOKEN) }
+        ship(TOKEN)
+    }
+}
+
+def ship() {
+}

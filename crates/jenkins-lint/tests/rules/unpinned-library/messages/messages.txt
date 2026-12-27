@@ -1,0 +1,31 @@
+medium[unpinned-library]: shared is loaded from main, which looks like a branch: whoever can push to it changes what this pipeline runs, without sandbox limits if the library is trusted. Pin a tag or a commit SHA instead, as in @Library('shared@v1.4.0') _.
+ --> messages.groovy:1:11
+  |
+1 | @Library(['shared@main', 'utils']) _
+  |           ^^^^^^^^^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/unpinned-library/
+
+medium[unpinned-library]: utils has no version, so it loads the default version that Jenkins configures for it, which may be a branch. Pin a tag or a commit SHA, as in @Library('utils@v1.4.0') _.
+ --> messages.groovy:1:26
+  |
+1 | @Library(['shared@main', 'utils']) _
+  |                          ^^^^^^^
+
+medium[unpinned-library]: tools is loaded from develop, which looks like a branch: whoever can push to it changes what this pipeline runs, without sandbox limits if the library is trusted. Pin a tag or a commit SHA instead, as in library('tools@v1.4.0').
+ --> messages.groovy:3:9
+  |
+3 | library 'tools@develop'
+  |         ^^^^^^^^^^^^^^^
+
+medium[unpinned-library]: deploy is loaded from a version that Groovy computes when the build runs, which may name a branch. Pin a tag or a commit SHA, as in library('deploy@v1.4.0').
+ --> messages.groovy:4:9
+  |
+4 | library "deploy@${params.VERSION}"
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+medium[unpinned-library]: release is loaded from feature/new, which looks like a branch: whoever can push to it changes what this pipeline runs, without sandbox limits if the library is trusted. Pin a tag or a commit SHA instead, as in lib('release@v1.4.0').
+ --> messages.groovy:9:13
+  |
+9 |         lib('release@feature/new')
+  |             ^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,8 @@
+node {
+    withCredentials([string(credentialsId: 'token', variable: 'TOKEN')]) {
+        // jenkins-lint: ignore[secret-interpolation] a fake one for tests
+        deploy(
+            TOKEN)
+        deploy(TOKEN) // jenkins-lint: ignore[secret-interpolation]
+    }
+}

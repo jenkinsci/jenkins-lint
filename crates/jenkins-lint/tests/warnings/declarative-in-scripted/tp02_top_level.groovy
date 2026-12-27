@@ -1,0 +1,3 @@
+parameters {
+    string(name: 'A')
+}

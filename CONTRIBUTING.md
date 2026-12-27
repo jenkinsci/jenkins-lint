@@ -31,13 +31,17 @@ cargo test                         # unit tests, and tests/cli.rs end to end
 python3 scripts/corpus_check.py    # the official validator's test files
 ```
 
-`cargo test` also checks every case in `crates/jenkins-lint/tests/jenkins/` against what
-Jenkins's own validator said about it. The cases in `tests/steps/` are checked
-the same way with `--steps`, against `jenkins-steps.json`, which
-[docs/export-steps.groovy](docs/export-steps.groovy) exported from that
-Jenkins. `tests/` at the root holds the
-Python tests of the release scripts, and the Docker integration tests, which
-check `--remote` against a real Jenkins built from `tests/jenkins-server/`:
+Most tests are cases: a small pipeline in `crates/jenkins-lint/tests/`, and what
+should be reported for it in `expected.txt`.
+[tests/README.md](crates/jenkins-lint/tests/README.md) explains the directories,
+the names and how to add one. The cases in `tests/steps/` are checked with
+`jenkins-steps.json`, which [docs/export-steps.groovy](docs/export-steps.groovy)
+exported from a Jenkins.
+
+`tests/` at the root holds the Python tests of the release scripts, and the
+Docker integration tests, which use a real Jenkins built from
+`tests/jenkins-server/`. They check `--remote`, and that this Jenkins still says
+about each case in `tests/jenkins/` what `expected.txt` records:
 
 ```bash
 pytest tests/ -m "not docker"
@@ -70,7 +74,8 @@ removing anything more makes the problem go away.
 
 The fix starts with that file as a test case: in `tests/jenkins/`, with what
 Jenkins said about it in `expected.txt`, for a validation error; in
-`tests/rules/<rule>/`, as a `tp` or `tn` case, for a finding.
+`tests/rules/<rule>/`, as a `tp` or `tn` case, for a finding. A wrong result
+that is not fixed yet can be added too, as an `fn` or `fp` case.
 
 ## Adding a rule
 
@@ -83,7 +88,7 @@ rule's pull request has all of this, and `cargo test` checks most of it:
 - **Cases**: `crates/jenkins-lint/tests/rules/<rule-id>/`, with at least
   three `tp` cases (true positives, which it reports) and three `tn` cases
   (true negatives, which it does not), one of them an `ignore` comment.
-  `expected.txt` lists each finding.
+  `expected.txt` lists each finding, and `messages/` shows each message.
 - **Fixes**, if it has any: `tests/rules/<rule-id>/fix/`, `x.groovy` and the
   `x.fixed.groovy` that `--fix` makes of it.
 - **Docs**: `docs/rules/<rule-id>.md`, with the sections of the other rule

@@ -1,0 +1,30 @@
+# What is found in each case: one line per warning, as
+# line:column message, or none.
+# tests/README.md explains the format.
+
+[tn01_double_quotes]
+none
+
+[tn02_other_variables]
+none
+
+[tn03_other_steps]
+none
+
+[tn04_ignore_comment]
+none
+
+[tp01_steps]
+2:8 Groovy does not fill in ${env.NAME} in a single-quoted string, so the shell gets ${env.NAME} as it is and fails with "Bad substitution". Use the environment variable $NAME, which Jenkins sets.
+3:16 Groovy does not fill in ${params.ENV} in a single-quoted string, so the shell gets ${params.ENV} as it is and fails with "Bad substitution". Use the environment variable $ENV, which Jenkins sets.
+6:10 Groovy does not fill in ${env.BUILD_URL} in a single-quoted string, so echo prints ${env.BUILD_URL} as it is. Use a double-quoted string: "...${env.BUILD_URL}...".
+7:9 Groovy does not fill in ${params.TARGET} in a single-quoted string, so bat gets ${params.TARGET} as it is, not the value. Use the environment variable %TARGET%, which Jenkins sets.
+
+[tp02_current_build]
+3:8 Groovy does not fill in ${currentBuild.result} in a single-quoted string, so the shell gets ${currentBuild.result} as it is and fails with "Bad substitution". Use withEnv(["NAME=${currentBuild.result}"]) { ... } around the step, and $NAME in the script.
+4:9 Groovy does not fill in ${currentBuild.result} in a single-quoted string, so bat gets ${currentBuild.result} as it is, not the value. Use withEnv(["NAME=${currentBuild.result}"]) { ... } around the step, and %NAME% in the script.
+5:10 Groovy does not fill in ${currentBuild.result} in a single-quoted string, so pwsh gets ${currentBuild.result} as it is, not the value. Use withEnv(["NAME=${currentBuild.result}"]) { ... } around the step, and $env:NAME in the script.
+6:16 Groovy does not fill in ${params.P} in a single-quoted string, so powershell gets ${params.P} as it is, not the value. Use the environment variable $env:P, which Jenkins sets.
+
+[tp03_declarative]
+6:20 Groovy does not fill in ${env.A}, ${params.B} in a single-quoted string, so the shell gets ${env.A}, ${params.B} as it is and fails with "Bad substitution". Use the environment variable $A, which Jenkins sets.
