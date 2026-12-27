@@ -70,10 +70,16 @@ is. Dependabot and Renovate can open pull requests that update both.
 
 - **Images that Groovy computes**: `docker.image(params.IMAGE)`,
   `image "${env.REGISTRY}/maven"`.
-- **Images a pipeline builds**: `docker.build('app')` and `dockerfile`
-  agents. The `FROM` lines of the Dockerfile are where those are pinned; a
-  Dockerfile linter such as [Hadolint](https://github.com/hadolint/hadolint)
-  reports them (DL3006, DL3007).
+- **Images a pipeline builds**: `docker.build('app')`, `dockerfile`
+  agents, and an image that the same file built earlier with that name and
+  tag, by `docker.build` or `docker build -t`. It is still reported on a node
+  with another label, and with `.pull()` or `alwaysPull true`, which fetch it
+  from the registry. The `FROM` lines of the Dockerfile are where built images
+  are pinned; a Dockerfile linter such as
+  [Hadolint](https://github.com/hadolint/hadolint) reports them (DL3006,
+  DL3007).
+- **Images a pipeline only pushes or tags**: `docker.image('app').push()`
+  pulls nothing.
 - **Images in shell steps** (`sh 'docker run maven'`) and in pod YAML.
 
 ## When to ignore it
@@ -88,12 +94,13 @@ agent { docker { image 'node:latest' } }
 
 ## How precise it is
 
-On 17,367 public Jenkinsfiles and shared library steps from GitHub, it
-reports 1,177 findings in 625 files with the regular persona. In a random
-sample of 50, 49 used an image with no tag or with `latest`. The other one,
-`image '$BUILDER_IMAGE'`, a variable in single quotes, is no longer
-reported. A few of the 49 name images that the pipeline may build itself
-earlier, such as `ubuntu_ci:latest`, which Docker then does not pull.
+On 17,457 public Jenkinsfiles and shared library steps from GitHub, it
+reports 1,145 findings in 606 files with the regular persona. In a random
+sample of 50 from an earlier version, 49 used an image with no tag or with
+`latest`. The other one, `image '$BUILDER_IMAGE'`, a variable in single
+quotes, is no longer reported. A few of the 49 named images that the pipeline
+may build itself; those built earlier in the same file are no longer reported
+either.
 
 ## References
 

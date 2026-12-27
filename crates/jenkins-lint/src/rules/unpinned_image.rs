@@ -5,6 +5,8 @@
 //! is better, but its publisher can still move it. Only a digest,
 //! `maven:3.9.9@sha256:...`, names one image.
 
+use std::collections::HashMap;
+
 use super::{Confidence, Finding, Persona, Rule, Severity};
 use crate::ast::{visit, Arg, Expr, Node, Stmt};
 use crate::diag::{Pos, Span};
@@ -80,12 +82,14 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                     if let Some(Arg::Pos(image)) = docker.args.first().filter(|a| !built.has_arg(a)) {
                         report(image, docker.pos.line, "a docker agent", &mut findings);
                     }
-                    for s in docker.body.unwrap_or_default() {
+                    let settings = docker.body.unwrap_or_default();
+                    let always = settings.iter().any(always_pull);
+                    for s in settings {
                         if let Some(Arg::Pos(image)) = s
                             .section()
                             .filter(|s| s.name == "image")
                             .and_then(|s| s.args.first().copied())
-                            .filter(|a| !built.has_arg(a))
+                            .filter(|a| always || !built.has_arg(a))
                         {
                             report(image, s.pos().line, "a docker agent", &mut findings);
                         }
@@ -113,9 +117,8 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
 struct Built {
     /// Name, tag, and where. The tag is None when a variable holds it.
     images: Vec<(String, Option<String>, Pos)>,
-    /// The strings on each labeled node, `node('linux') { }` or a stage with
-    /// such an agent, outer ones first.
-    nodes: Vec<(String, Vec<Pos>)>,
+    /// The label of the node that each string is on. None when not known.
+    nodes: HashMap<Pos, Option<String>>,
 }
 
 impl Built {
@@ -130,7 +133,10 @@ impl Built {
         };
         let Some((name, tag)) = name_and_tag(value) else { return false };
         self.images.iter().any(|(n, t, at)| {
-            *n == name && (t.is_none() || *t == tag) && (at.line, at.col) < (pos.line, pos.col) && self.same_node(at, pos)
+            *n == name
+                && (*t == tag || (t.is_none() && tag.as_deref() != Some("latest")))
+                && (at.line, at.col) < (pos.line, pos.col)
+                && self.same_node(at, pos)
         })
     }
 
@@ -139,11 +145,15 @@ impl Built {
     }
 
     fn same_node(&self, a: &Pos, b: &Pos) -> bool {
-        let label = |pos| self.nodes.iter().rev().find(|(_, n)| n.contains(pos)).map(|(label, _)| label);
-        match (label(a), label(b)) {
-            (Some(a), Some(b)) => a == b,
+        match (self.nodes.get(a), self.nodes.get(b)) {
+            (Some(Some(a)), Some(Some(b))) => a == b,
             _ => true,
         }
+    }
+
+    /// Outer nodes come first, so an inner one replaces their label.
+    fn add_node(&mut self, label: Option<String>, body: &[Stmt]) {
+        self.nodes.extend(strings(body).into_iter().map(|pos| (pos, label.clone())));
     }
 
     fn add(&mut self, image: &str, pos: Pos) {
@@ -195,14 +205,15 @@ fn built(stmts: &[Stmt]) -> Built {
                 }
             }
             ("node", Some(body)) => {
-                if let Some(Arg::Pos(Expr::Str { value, .. })) = section.args.first() {
-                    out.nodes.push((value.clone(), strings(body)));
-                }
+                let label = match section.args.first() {
+                    Some(Arg::Pos(Expr::Str { value, .. })) => Some(value.clone()),
+                    _ => None,
+                };
+                out.add_node(label, body);
             }
-            ("stage", Some(body)) => {
-                let agent = body.iter().filter(|s| s.section().is_some_and(|s| s.name == "agent"));
-                if let Some(label) = agent.filter_map(label).next() {
-                    out.nodes.push((label, strings(body)));
+            ("pipeline" | "stage", Some(body)) => {
+                if let Some(agent) = body.iter().find(|s| s.section().is_some_and(|s| s.name == "agent")) {
+                    out.add_node(label(agent), body);
                 }
             }
             _ => {}
@@ -223,6 +234,13 @@ fn label(agent: &Stmt) -> Option<String> {
         }
     });
     out
+}
+
+/// `alwaysPull true` in a docker agent, which pulls a built image too.
+fn always_pull(setting: &Stmt) -> bool {
+    setting
+        .section()
+        .is_some_and(|s| s.name == "alwaysPull" && matches!(s.args.first(), Some(Arg::Pos(Expr::Ident { name, .. })) if name == "true"))
 }
 
 fn strings(body: &[Stmt]) -> Vec<Pos> {

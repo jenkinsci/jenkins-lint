@@ -20,6 +20,9 @@ none
 [tn06_built_in_a_stage]
 none
 
+[tn07_built_on_the_same_node]
+none
+
 [tp01_docker_agent]
 4:19 medium high regular maven
 
@@ -45,3 +48,8 @@ none
 12:34 medium high regular python
 14:34 medium high regular golang
 22:34 medium high regular golang
+
+[tp07_built_but_pulled]
+10:34 medium high regular node
+17:27 medium high regular maven
+26:27 medium high regular golang
