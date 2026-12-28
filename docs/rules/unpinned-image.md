@@ -74,8 +74,10 @@ is. Dependabot and Renovate can open pull requests that update both.
   `image "${env.REGISTRY}/maven"`.
 - **Images a pipeline builds**: `docker.build('app')`, `dockerfile`
   agents, and an image that the same file built earlier with that name and
-  tag, by `docker.build` or `docker build -t`. It is still reported on a node
-  with another label, and with `.pull()` or `alwaysPull true`, which fetch it
+  tag, by `docker.build` or `docker build -t`. In a shared library class, a
+  build in another method or in the script also counts, wherever it is in the
+  file. An image is still reported on a node with another label, when both
+  labels are known, and with `.pull()` or `alwaysPull true`, which fetch it
   from the registry. The `FROM` lines of the Dockerfile are where built images
   are pinned; a Dockerfile linter such as
   [Hadolint](https://github.com/hadolint/hadolint) reports them (DL3006,

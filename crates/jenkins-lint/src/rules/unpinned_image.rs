@@ -5,7 +5,7 @@
 //! is better, but its publisher can still move it. Only a digest,
 //! `maven:3.9.9@sha256:...`, names one image.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use super::taint::is_docker;
 use super::{Confidence, Finding, Persona, Rule, Severity};
@@ -141,8 +141,8 @@ struct Built {
     images: Vec<(String, Option<String>, Pos)>,
     /// The label of the node that each string is on. None when not known.
     nodes: HashMap<Pos, Option<String>>,
-    /// The strings in classes, whose methods can run in any order.
-    in_class: HashSet<Pos>,
+    /// The class method that each string is in. Methods can run in any order.
+    methods: HashMap<Pos, Pos>,
 }
 
 impl Built {
@@ -159,9 +159,14 @@ impl Built {
         self.images.iter().any(|(n, t, at)| {
             *n == name
                 && (*t == tag || (t.is_none() && tag.as_deref() != Some("latest")))
-                && (self.in_class.contains(pos) || (at.line, at.col) < (pos.line, pos.col))
+                && (self.other_method(at, pos) || (at.line, at.col) < (pos.line, pos.col))
                 && self.same_node(at, pos)
         })
+    }
+
+    /// Whether `used` is in a class, and `built` is not in the same method.
+    fn other_method(&self, built: &Pos, used: &Pos) -> bool {
+        self.methods.get(used).is_some_and(|m| self.methods.get(built) != Some(m))
     }
 
     fn has_arg(&self, arg: &Arg) -> bool {
@@ -207,7 +212,10 @@ fn name_and_tag(image: &str) -> Option<(String, Option<String>)> {
 fn find_built(stmts: &[Stmt], out: &mut Built) {
     visit(stmts, &mut |node| {
         if let Node::Stmt(Stmt::Class { body, .. }) = node {
-            out.in_class.extend(strings(body));
+            for s in body {
+                out.methods
+                    .extend(strings(std::slice::from_ref(s)).into_iter().map(|pos| (pos, s.pos())));
+            }
             find_built(body, out);
         }
         let Node::Expr(e @ Expr::Call { callee, args, .. }) = node else {
