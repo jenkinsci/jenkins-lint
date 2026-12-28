@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::taint::is_docker;
 use super::{Confidence, Finding, Persona, Rule, Severity};
 use crate::ast::{visit, Arg, Expr, Node, Stmt};
 use crate::diag::{Pos, Span};
@@ -49,7 +50,14 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     // `docker.image('app').push()` pulls nothing, and `.pull()` always does.
     let (mut pushed, mut pulled) = (Vec::new(), Vec::new());
     visit(stmts, &mut |node| {
-        let Node::Expr(e) = node else { return };
+        let e = match node {
+            Node::Expr(e) => e,
+            Node::Stmt(Stmt::Class { body, .. }) => {
+                findings.extend(check(body));
+                return;
+            }
+            _ => return,
+        };
         if let Expr::Prop { obj, name, .. } = e {
             match name.as_str() {
                 "push" | "tag" => pushed.push(obj.pos()),
@@ -60,7 +68,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
         // `docker.image('maven').inside { }`
         if let Expr::Call { callee, args, pos, .. } = e {
             if matches!(callee.as_ref(), Expr::Prop { obj, name, .. }
-                if name == "image" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker"))
+                if name == "image" && is_docker(obj))
             {
                 if let Some(Arg::Pos(image)) = args.first().filter(|_| !pushed.contains(pos)) {
                     if pulled.contains(pos) || !built.has(image) {
@@ -70,7 +78,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                 return;
             }
         }
-        let Some(section) = e.section() else { return };
+        let Some(section) = e.step_section() else { return };
         match section.name {
             // Declarative: `agent { docker 'maven' }` and
             // `agent { docker { image 'maven' } }`.
@@ -94,6 +102,15 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                             report(image, s.pos().line, "a docker agent", &mut findings);
                         }
                     }
+                }
+            }
+            "withDockerContainer" => {
+                let image = section.args.iter().find_map(|arg| match arg {
+                    Arg::Pos(value) => Some(value),
+                    Arg::Named { key, value, .. } => (key == "image").then_some(value),
+                });
+                if let Some(image) = image.filter(|image| !built.has(image)) {
+                    report(image, section.pos.line, "withDockerContainer", &mut findings);
                 }
             }
             // Kubernetes plugin: `containerTemplate(name: 'maven', image: 'maven')`.
@@ -187,11 +204,11 @@ fn built(stmts: &[Stmt]) -> Built {
             return;
         };
         if let (Expr::Prop { obj, name, .. }, Some(Arg::Pos(Expr::Str { value, pos, .. }))) = (callee.as_ref(), args.first()) {
-            if name == "build" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker") {
+            if name == "build" && is_docker(obj) {
                 out.add(value, *pos);
             }
         }
-        let Some(section) = e.section() else { return };
+        let Some(section) = e.step_section() else { return };
         match (section.name, section.body) {
             ("sh" | "bat" | "powershell" | "pwsh", None) => {
                 let script = section.args.iter().find_map(|a| match a {

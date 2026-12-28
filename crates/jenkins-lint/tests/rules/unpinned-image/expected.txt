@@ -6,15 +6,6 @@
 # fp false positive: no problem, but reported (known bug)
 # fn false negative: a problem, but not reported (known gap)
 
-[fn01_library_class]
-# should: 6:29 medium high regular maven
-none
-
-[fn02_with_docker_container]
-# should: 2:25 medium high regular maven
-# should: 5:32 medium high regular node:latest
-none
-
 [tn01_digests]
 none
 
@@ -34,6 +25,12 @@ none
 none
 
 [tn07_built_on_the_same_node]
+none
+
+[tn08_library_images]
+none
+
+[tn09_with_docker_container]
 none
 
 [tp01_docker_agent]
@@ -70,3 +67,12 @@ none
 [tp08_other_calls]
 2:18 medium high regular node
 4:22 medium high regular python
+
+[tp09_library_class]
+6:29 medium high regular maven
+17:28 medium high regular org/deploy
+18:59 low high pedantic node:22
+
+[tp10_with_docker_container]
+2:25 medium high regular maven
+5:32 medium high regular node:latest

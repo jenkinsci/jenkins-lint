@@ -279,6 +279,15 @@ impl Expr {
     }
 
     pub fn section(&self) -> Option<Section<'_>> {
+        self.section_with(Expr::method_name)
+    }
+
+    /// Like `section`, also for steps called through a shared library's Pipeline script.
+    pub fn step_section(&self) -> Option<Section<'_>> {
+        self.section_with(Expr::step_name)
+    }
+
+    fn section_with(&self, name_of: fn(&Expr) -> Option<&str>) -> Option<Section<'_>> {
         match self {
             Expr::Ident { name, pos } => Some(Section {
                 name,
@@ -288,7 +297,7 @@ impl Expr {
                 parens: false,
             }),
             Expr::Call { callee, args, parens, pos } => {
-                let name = callee.method_name()?;
+                let name = name_of(callee)?;
                 let mut rest: Vec<&Arg> = args.iter().collect();
                 let mut body = None;
                 if let Some(Arg::Pos(Expr::Closure { body: b, .. })) = rest.last() {
@@ -342,7 +351,7 @@ pub fn visit<'a>(stmts: &'a [Stmt], f: &mut impl FnMut(Node<'a>)) {
                 }
             }
             Stmt::MethodDef { body, .. } => visit(body, f),
-            // Only the dataflow walk reads classes so far.
+            // Walkers that read classes visit their bodies separately.
             Stmt::Class { .. } => {}
             Stmt::Control { cond, bodies, .. } => {
                 if let Some(c) = cond {

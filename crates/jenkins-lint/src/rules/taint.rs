@@ -1702,7 +1702,7 @@ fn arg_value(a: &Arg) -> &Expr {
 }
 
 /// `docker`, or `script.docker` in library code.
-fn is_docker(e: &Expr) -> bool {
+pub(super) fn is_docker(e: &Expr) -> bool {
     is_ident(e, "docker") || matches!(e, Expr::Prop { obj, name, .. } if name == "docker" && obj.is_pipeline())
 }
 

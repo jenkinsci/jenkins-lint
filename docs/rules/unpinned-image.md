@@ -29,7 +29,9 @@ It reads the image wherever a pipeline names one to pull:
 - Declarative Docker agents: `agent { docker 'maven' }` and
   `agent { docker { image 'maven' } }`, for the pipeline or one stage
 - Docker Pipeline: `docker.image('maven')`, with `.inside`, `.run`,
-  `.withRun` or `.pull`
+  `.withRun` or `.pull`, and `withDockerContainer('maven')` or
+  `withDockerContainer(image: 'maven')`. In shared library classes it also
+  checks calls such as `script.docker.image('maven').inside { }`
 - the Kubernetes plugin: `containerTemplate(name: 'maven', image: 'maven')`
 
 An image with a digest, `maven:3.9.9@sha256:...`, is pinned and not
