@@ -5,7 +5,7 @@
 //! is better, but its publisher can still move it. Only a digest,
 //! `maven:3.9.9@sha256:...`, names one image.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::taint::is_docker;
 use super::{Confidence, Finding, Persona, Rule, Severity};
@@ -45,15 +45,20 @@ fn version(image: &str) -> Version<'_> {
 }
 
 pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
+    let mut built = Built::default();
+    find_built(stmts, &mut built);
+    check_with(stmts, &built)
+}
+
+fn check_with(stmts: &[Stmt], built: &Built) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let built = built(stmts);
     // `docker.image('app').push()` pulls nothing, and `.pull()` always does.
     let (mut pushed, mut pulled) = (Vec::new(), Vec::new());
     visit(stmts, &mut |node| {
         let e = match node {
             Node::Expr(e) => e,
             Node::Stmt(Stmt::Class { body, .. }) => {
-                findings.extend(check(body));
+                findings.extend(check_with(body, built));
                 return;
             }
             _ => return,
@@ -136,6 +141,8 @@ struct Built {
     images: Vec<(String, Option<String>, Pos)>,
     /// The label of the node that each string is on. None when not known.
     nodes: HashMap<Pos, Option<String>>,
+    /// The strings in classes, whose methods can run in any order.
+    in_class: HashSet<Pos>,
 }
 
 impl Built {
@@ -152,7 +159,7 @@ impl Built {
         self.images.iter().any(|(n, t, at)| {
             *n == name
                 && (*t == tag || (t.is_none() && tag.as_deref() != Some("latest")))
-                && (at.line, at.col) < (pos.line, pos.col)
+                && (self.in_class.contains(pos) || (at.line, at.col) < (pos.line, pos.col))
                 && self.same_node(at, pos)
         })
     }
@@ -197,9 +204,12 @@ fn name_and_tag(image: &str) -> Option<(String, Option<String>)> {
 }
 
 /// `app` in `docker.build('app:1')` and in `sh 'docker build -t app .'`.
-fn built(stmts: &[Stmt]) -> Built {
-    let mut out = Built::default();
+fn find_built(stmts: &[Stmt], out: &mut Built) {
     visit(stmts, &mut |node| {
+        if let Node::Stmt(Stmt::Class { body, .. }) = node {
+            out.in_class.extend(strings(body));
+            find_built(body, out);
+        }
         let Node::Expr(e @ Expr::Call { callee, args, .. }) = node else {
             return;
         };
@@ -236,7 +246,6 @@ fn built(stmts: &[Stmt]) -> Built {
             _ => {}
         }
     });
-    out
 }
 
 /// `x` in `agent { label 'x' }` and `agent { docker { label 'x' } }`.

@@ -33,6 +33,9 @@ none
 [tn09_with_docker_container]
 none
 
+[tn10_built_in_another_method]
+none
+
 [tp01_docker_agent]
 4:19 medium high regular maven
 
