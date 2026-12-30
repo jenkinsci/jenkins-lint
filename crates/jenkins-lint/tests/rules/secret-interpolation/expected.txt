@@ -6,8 +6,8 @@
 # fp false positive: no problem, but reported (known bug)
 # fn false negative: a problem, but not reported (known gap)
 
-[fn01_set_in_another_stage]
-# should: 5:30 high high regular TOKEN
+[fn01_read_by_a_method_above]
+# should: 3:17 high high regular TOKEN
 none
 
 [fn02_two_variables_in_one_def]
@@ -33,8 +33,15 @@ none
 # should: 3:24 high high regular TOKEN
 none
 
+[fn07_set_by_a_method_below]
+# should: 4:16 high high regular TOKEN
+none
+
 [fp01_default_before_the_secret]
 3:14 high high regular TOKEN
+
+[fp02_set_after_the_call]
+12:9 high high regular TOKEN
 
 [tn01_single_quotes]
 none
@@ -127,6 +134,12 @@ none
 none
 
 [tn31_with_env_other_shapes]
+none
+
+[tn32_def_in_a_block]
+none
+
+[tn33_class_after_the_script]
 none
 
 [tp01_username_password]
@@ -280,6 +293,11 @@ none
 11:31 high high regular TOKEN
 13:19 high high regular TOKEN
 
+[tp30_library_class]
+5:21 high high regular TOKEN
+6:31 high high regular TOKEN
+7:17 high high regular TOKEN
+
 [tp31_escaped_is_still_secret]
 4:20 high high regular PIN
 5:20 high high regular PIN
@@ -349,3 +367,14 @@ none
 
 [tp47_map_changed_in_the_else_branch]
 9:21 high high regular TOKEN
+
+[tp48_set_in_another_stage]
+5:30 high high regular TOKEN
+
+[tp49_set_without_def_in_a_block]
+9:20 high high regular TOKEN
+11:18 high high regular TOKEN
+
+[tp50_set_in_a_script_block]
+16:28 high high regular TOKEN
+26:17 high high regular TOKEN

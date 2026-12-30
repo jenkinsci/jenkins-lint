@@ -1,0 +1,4 @@
+// The constructor keeps the value in a field, and a method runs it.
+node {
+    new org.example.Release(this, params.TAG).publish()
+}

@@ -45,7 +45,8 @@ It finds the value however it gets there:
 - a method or closure of the same file that the value is passed to, as in
   `notify(env.CHANGE_TITLE)` with `def notify(String t) { sh "echo ${t}" }`
 - a [shared library step](../usage.md#shared-library-steps) of the same
-  project; the call is reported, with the line in `vars/`
+  project, or a method of a class in its `src/`; the call is reported, with
+  the line in `vars/` or `src/`
 
 The values it knows, and who chooses them:
 
@@ -97,6 +98,9 @@ withEnv(["SLUG=${slug}"]) {
     sh 'kubectl create namespace "$SLUG"'
 }
 ```
+
+Give it a name that nothing else uses: `withEnv(["PATH=${path}"])` would
+replace the `PATH` of every command in the block.
 
 | Step | Read the value as |
 |---|---|

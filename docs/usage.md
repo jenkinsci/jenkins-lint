@@ -103,6 +103,20 @@ passes into the step. The library is the nearest `vars/` directory at or above
 the file, up to the Git root. It is read even when only the Jenkinsfile is
 checked, as in a pre-commit hook.
 
+The same goes for a method of a class in the `src/` beside that `vars/`, or in
+the nearest `src/` when there is no `vars/`:
+
+```groovy
+def git = new org.example.Git(this)
+git.checkout(params.BRANCH)                  // a variable set to a new object
+new org.example.Git(this).checkout(params.BRANCH)
+org.example.Git.tag(this, params.TAG)        // a static method
+```
+
+A class named without its package, as in `new Git(this)` or `Git.tag(...)`, is
+found when one file under `src/` has that name. What a constructor keeps in a
+field is not followed.
+
 A library from another repository, loaded with `@Library`, is not followed.
 
 ## Exit codes

@@ -1,0 +1,10 @@
+// A build parameter passed to a method of a class in src/: reported at the call.
+node {
+    def helper = new org.example.Helper()
+    helper.checkout(params.BRANCH)
+    new org.example.Git(this).push('origin', params.BRANCH)
+    def git = new Git(this)
+    git.push('origin', params.BRANCH)
+    Tools.tag(this, params.TAG)
+    org.example.Tools.tag(this, params.TAG)
+}
