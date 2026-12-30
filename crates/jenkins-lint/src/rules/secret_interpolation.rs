@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use super::fix::{Disposition, Fix};
+use super::fix::{Disposition, Fix, Script};
 use super::taint::{self, Flow, How, Label, Sink};
 use super::{Confidence, Finding, Persona, Related, Rule, Severity};
 use crate::ast::{Arg, Expr};
@@ -31,7 +31,7 @@ pub enum Kind {
     Username,
 }
 
-pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
+pub fn check(flows: &[Flow], scripts: &[Script], fixes: &[Option<Fix>]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for f in flows {
         let Label::Secret(kind) = f.value.label else { continue };
@@ -44,7 +44,7 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
                     Kind::Credential => (Severity::High, Confidence::Medium, Persona::Pedantic),
                     Kind::Username => (Severity::Low, Confidence::High, Persona::Pedantic),
                 };
-                (severity, confidence, persona, shell_message(f, kind))
+                (severity, confidence, persona, shell_message(f, kind, scripts))
             }
             // Jenkins warns about a secret interpolated into any step's
             // argument, but outside a script it does less harm.
@@ -180,7 +180,7 @@ fn what(name: &str, kind: Kind) -> String {
     }
 }
 
-fn shell_message(f: &Flow, kind: Kind) -> String {
+fn shell_message(f: &Flow, kind: Kind, scripts: &[Script]) -> String {
     let (n, step) = (&f.value.name, f.step.as_str());
     let example = match step {
         "bat" => format!("bat '... %{n}% ...'"),
@@ -197,9 +197,10 @@ fn shell_message(f: &Flow, kind: Kind) -> String {
     };
     format!(
         "{}, and {}: the process arguments show it, and shell metacharacters in it run. \
-         {fix} single quotes, as in {example}, so that the shell reads it from the environment.",
+         {fix} single quotes, as in {example}, so that the shell reads it from the environment.{}",
         what(n, kind),
-        taint::how_it_gets_there(f)
+        taint::how_it_gets_there(f),
+        taint::in_single_quotes(f, scripts, n)
     )
 }
 

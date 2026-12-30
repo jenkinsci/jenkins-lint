@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use super::fix::{Disposition, Fix};
+use super::fix::{Disposition, Fix, Script};
 use super::taint::{self, Flow, How, Label, Sink};
 use super::{Confidence, Finding, Persona, Related, Rule, Severity};
 use crate::ast::{visit, Arg, Expr, Node, Stmt};
@@ -472,7 +472,7 @@ fn arg_value(a: &Arg) -> &Expr {
     }
 }
 
-pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
+pub fn check(flows: &[Flow], scripts: &[Script], fixes: &[Option<Fix>]) -> Vec<Finding> {
     let mut findings = Vec::new();
     for f in flows {
         let Label::Input(input) = f.value.label else { continue };
@@ -494,7 +494,7 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
             severity,
             confidence,
             persona,
-            message: message(f, input),
+            message: message(f, input, scripts),
             span: f.value.span,
             stmt_line: f.stmt_line,
             fix: fix(f, fixes),
@@ -505,7 +505,7 @@ pub fn check(flows: &[Flow], fixes: &[Option<Fix>]) -> Vec<Finding> {
     findings
 }
 
-fn message(f: &Flow, input: &Input) -> String {
+fn message(f: &Flow, input: &Input, scripts: &[Script]) -> String {
     let (u, step) = (&f.value, f.step.as_str());
     let who = input.who;
     let risk = match input.tier {
@@ -524,22 +524,35 @@ fn message(f: &Flow, input: &Input) -> String {
         Tier::Workspace => format!("{who} can control it in a pull request build, and shell syntax in it runs on the agent"),
     };
     // Build parameters are environment variables too.
-    let fix = match &u.via {
+    let (fix, var) = match &u.via {
         Some(v) if !u.via_env => {
             let var = env_name(v);
-            format!(
+            let fix = format!(
                 "Pass {v} in the environment instead: withEnv([\"{var}=${{{v}}}\"]) {{ {} }}",
                 read(step, &var)
+            );
+            (fix, Some(var))
+        }
+        Some(v) => (format!("Read {v} from the environment instead: {}", read(step, v)), Some(v.clone())),
+        None if input.tier == Tier::Workspace => (
+            "Store it in a variable and pass it in the environment with withEnv instead".into(),
+            None,
+        ),
+        None => {
+            let var = u.name.strip_prefix("params.").unwrap_or(&u.name);
+            (
+                format!("Read it from the environment instead: {}", read(step, var)),
+                Some(var.to_string()),
             )
         }
-        Some(v) => format!("Read {v} from the environment instead: {}", read(step, v)),
-        None if input.tier == Tier::Workspace => "Store it in a variable and pass it in the environment with withEnv instead".into(),
-        None => format!(
-            "Read it from the environment instead: {}",
-            read(step, u.name.strip_prefix("params.").unwrap_or(&u.name))
-        ),
     };
-    format!("{} is {}, and {}: {risk}. {fix}.", u.name, input.what, taint::how_it_gets_there(f))
+    let quotes = var.map(|v| taint::in_single_quotes(f, scripts, &v)).unwrap_or_default();
+    format!(
+        "{} is {}, and {}: {risk}. {fix}.{quotes}",
+        u.name,
+        input.what,
+        taint::how_it_gets_there(f)
+    )
 }
 
 /// Variables that the shell, the system, Jenkins or common tools already use.

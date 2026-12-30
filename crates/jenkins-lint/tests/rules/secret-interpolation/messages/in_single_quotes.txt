@@ -1,0 +1,19 @@
+high[secret-interpolation]: TOKEN is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment. The script has it in single quotes, where the shell does not expand $TOKEN: use double quotes there.
+ --> in_single_quotes.groovy:3:44
+  |
+3 |         sh "curl -H 'Authorization: Bearer ${TOKEN}' https://example.com"
+  |                                            ^^^^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+ --> in_single_quotes.groovy:4:45
+  |
+4 |         sh "curl -H \"Authorization: Bearer ${TOKEN}\" https://example.com"
+  |                                             ^^^^^^^^
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+ --> in_single_quotes.groovy:5:43
+  |
+5 |         sh "ssh deploy@example.com 'TOKEN=${TOKEN} ./deploy.sh'"
+  |                                           ^^^^^^^^

@@ -29,7 +29,8 @@ The same comment turns off the
 errors, and the [`unknown-step`](errors.md#unknown-step),
 [`declarative-in-scripted`](errors.md#declarative-in-scripted),
 [`step-in-noncps`](errors.md#step-in-noncps),
-[`single-quoted-placeholder`](errors.md#single-quoted-placeholder) and
+[`single-quoted-placeholder`](errors.md#single-quoted-placeholder),
+[`single-quoted-variable`](errors.md#single-quoted-variable) and
 [`unknown-agent-type`](errors.md#unknown-agent-type) warnings:
 
 ```groovy

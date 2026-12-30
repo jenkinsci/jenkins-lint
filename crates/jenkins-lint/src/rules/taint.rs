@@ -14,6 +14,7 @@ use super::secret_interpolation::{self, Kind};
 use crate::ast::{visit, Arg, Expr, Node, Stmt, StrPart};
 use crate::diag::{Pos, Span};
 use crate::library::{File, Library};
+use crate::shell;
 
 /// Steps that run their argument as a script.
 pub const SHELL_STEPS: &[&str] = &["sh", "bat", "powershell", "pwsh"];
@@ -95,6 +96,19 @@ pub struct Flow {
     /// Where the step is, when a library step runs it: `vars/deploy.groovy:2`.
     /// The value's span is then the argument of the call into the library.
     pub library: Option<String>,
+}
+
+/// What to add to the advice to read `var` in the script, when the value
+/// it replaces is in the shell's single quotes.
+pub fn in_single_quotes(f: &Flow, scripts: &[Script], var: &str) -> String {
+    let at = f.value.span.start;
+    let quoted = f
+        .script
+        .is_some_and(|i| scripts[i].single_quoted.iter().any(|s| s.start <= at && at < s.end));
+    if !quoted {
+        return String::new();
+    }
+    format!(" The script has it in single quotes, where the shell does not expand ${var}: use double quotes there.")
 }
 
 /// What a step runs: its script, or the command line it runs in a shell.
@@ -1086,6 +1100,7 @@ impl<'a> Walker<'a> {
             step: step.to_string(),
             pos: *pos,
             placeholders,
+            single_quoted: if step == "sh" { single_quoted(parts) } else { Vec::new() },
         });
         Some(self.scripts.len() - 1)
     }
@@ -1509,6 +1524,25 @@ impl<'a> Walker<'a> {
         }
         true
     }
+}
+
+/// The placeholders of an `sh` script that are in the shell's single quotes,
+/// unless another shell reads the text again, as in `bash -c '...'`.
+fn single_quoted(parts: &[StrPart]) -> Vec<Span> {
+    let mut text = Vec::new();
+    let mut spans = Vec::new();
+    for p in parts {
+        match p {
+            StrPart::Text(t) => text.extend(t.chars()),
+            StrPart::Placeholder(ph) => {
+                spans.push((text.len(), ph.span));
+                text.push(shell::PLACEHOLDER);
+            }
+        }
+    }
+    let quoted = shell::single_quoted(&text);
+    let inside = |at: usize| quoted.iter().any(|q| q.from <= at && at < q.to && !shell::runs_scripts(&q.command));
+    spans.into_iter().filter(|(at, _)| inside(*at)).map(|(_, span)| span).collect()
 }
 
 /// Environment variables that Jenkins sets in every build, which Groovy

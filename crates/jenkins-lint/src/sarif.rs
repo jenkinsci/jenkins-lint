@@ -44,6 +44,11 @@ const DIAGNOSTIC_RULES: &[(&str, &str, &str)] = &[
         "warning",
     ),
     (
+        crate::quoted_variables::SINGLE_QUOTED_VARIABLE,
+        "A variable such as '$VERSION' in the single quotes of an sh script, which the shell does not expand",
+        "warning",
+    ),
+    (
         crate::validate::UNKNOWN_AGENT_TYPE,
         "An agent type that is not built in, which a plugin may add",
         "warning",

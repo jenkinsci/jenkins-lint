@@ -90,6 +90,9 @@ sh 'git checkout "$CHANGE_BRANCH"'
 ```
 
 Build parameters are environment variables too: `sh 'deploy --version "$VERSION"'`.
+Where the script had the value in single quotes, as in
+`sh "deploy --version '${params.VERSION}'"`, change those to double quotes as
+well: the shell does not expand `'$VERSION'`.
 A value you compute in Groovy goes into the environment with `withEnv`:
 
 ```groovy

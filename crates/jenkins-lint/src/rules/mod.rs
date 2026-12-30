@@ -17,6 +17,7 @@ mod sandbox_rejected;
 mod script_injection;
 mod secret_interpolation;
 mod taint;
+pub(crate) use taint::JENKINS_VARIABLES;
 mod unpinned_image;
 mod unpinned_library;
 mod unrestricted_input;
@@ -209,9 +210,9 @@ pub fn find(
     let (flows, scripts) = taint::flows(stmts, library);
     let source = fix::Source::new(src);
     let fixes: Vec<Option<fix::Fix>> = scripts.iter().map(|s| fix::plan(&source, s)).collect();
-    let mut findings: Vec<Finding> = script_injection::check(&flows, &fixes)
+    let mut findings: Vec<Finding> = script_injection::check(&flows, &scripts, &fixes)
         .into_iter()
-        .chain(secret_interpolation::check(&flows, &fixes))
+        .chain(secret_interpolation::check(&flows, &scripts, &fixes))
         .chain(controller_execution::check(stmts))
         .chain(unpinned_library::check(stmts, annotations))
         .chain(unpinned_image::check(stmts))

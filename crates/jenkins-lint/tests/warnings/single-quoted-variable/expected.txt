@@ -1,0 +1,59 @@
+# What is found in each case: one line per warning, as
+# line:column message, or none.
+#
+# tp true positive:  a problem, reported
+# tn true negative:  no problem, not reported
+# fp false positive: no problem, but reported (known bug)
+# fn false negative: a problem, but not reported (known gap)
+
+[fn01_part_of_a_text]
+# should: 10:37 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+# should: 11:42 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+none
+
+[fn02_in_a_command_substitution]
+# should: 9:44 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+none
+
+[tn01_expanded]
+none
+
+[tn02_other_names]
+none
+
+[tn03_part_of_a_text]
+none
+
+[tn04_read_by_another_program]
+none
+
+[tn05_here_document]
+none
+
+[tn06_other_steps]
+none
+
+[tn07_ignore_comment]
+none
+
+[tp01_parameter]
+9:45 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+10:45 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+11:53 The shell does not expand ${VERSION} in single quotes, so the command gets the name, not the value. Use double quotes: "${VERSION}".
+
+[tp02_environment]
+11:44 The shell does not expand ${MAIL}, $REGISTRY in single quotes, so the command gets the name, not the value. Use double quotes: "${MAIL}".
+14:38 The shell does not expand $REGISTRY, $BUILD_NUMBER in single quotes, so the command gets the name, not the value. Use double quotes: "$REGISTRY".
+
+[tp03_with_env_and_credentials]
+3:34 The shell does not expand $TARGET, $REGION in single quotes, so the command gets the name, not the value. Use double quotes: "$TARGET".
+8:36 The shell does not expand $DB_PASS, ${DB_USER}, $TOKEN in single quotes, so the command gets the name, not the value. Use double quotes: "$DB_PASS".
+
+[tp04_scripted_parameters]
+3:24 The shell does not expand $TAG in single quotes, so the command gets the name, not the value. Use double quotes: "$TAG".
+4:24 The shell does not expand $ENV in single quotes, so the command gets the name, not the value. Use double quotes: "$ENV".
+
+[tp05_other_shapes]
+4:53 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+6:23 The shell does not expand ${VERSION} in single quotes, so the command gets the name, not the value. Use double quotes: "${VERSION}".
+9:51 The shell does not expand $TARGET in single quotes, so the command gets the name, not the value. Use double quotes: "$TARGET".

@@ -6,7 +6,7 @@ use crate::library::Library;
 use crate::rules::fix::{Fix, Mode};
 use crate::rules::{self, Filter, Finding, Persona};
 use crate::steps::Catalog;
-use crate::{lexer, noncps, parser, placeholders, scripted, steps, validate};
+use crate::{lexer, noncps, parser, placeholders, quoted_variables, scripted, steps, validate};
 
 /// Stack for the thread that checks files. The parser stops at
 /// parser::MAX_DEPTH, which needs far less than this even in a debug build;
@@ -64,6 +64,7 @@ fn lint_tokens(src: &str, catalog: Option<&Catalog>, library: bool) -> Report {
             }
             report.diagnostics.extend(noncps::check(&stmts, &annotations));
             report.diagnostics.extend(placeholders::check(src, &stmts, &comments));
+            report.diagnostics.extend(quoted_variables::check(src, &stmts, &comments));
             report
                 .diagnostics
                 .retain(|d| d.code.is_none_or(|code| !rules::ignored(&comments, code, d.pos.line)));

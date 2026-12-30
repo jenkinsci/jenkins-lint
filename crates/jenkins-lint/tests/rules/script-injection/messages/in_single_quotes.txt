@@ -1,0 +1,33 @@
+medium[script-injection]: params.VERSION is a build parameter, and Groovy interpolates it into the sh script: anyone who can start the build chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$VERSION" ...'. The script has it in single quotes, where the shell does not expand $VERSION: use double quotes there.
+ --> in_single_quotes.groovy:9:44
+  |
+9 |                 sh "./deploy.sh --version '${params.VERSION}'"
+  |                                            ^^^^^^^^^^^^^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+
+medium[script-injection]: params.VERSION is a build parameter, and Groovy interpolates it into the sh script: anyone who can start the build chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$VERSION" ...'. The script has it in single quotes, where the shell does not expand $VERSION: use double quotes there.
+  --> in_single_quotes.groovy:10:42
+   |
+10 |                 sh "curl --data 'version=${params.VERSION}' https://example.com"
+   |                                          ^^^^^^^^^^^^^^^^^
+
+high[script-injection]: CHANGE_BRANCH is the name of the pull request's branch, and Groovy puts it into branch and interpolates that into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Pass branch in the environment instead: withEnv(["BRANCH=${branch}"]) { sh '... "$BRANCH" ...' }. The script has it in single quotes, where the shell does not expand $BRANCH: use double quotes there.
+  --> in_single_quotes.groovy:13:39
+   |
+12 |                     def branch = env.CHANGE_BRANCH
+   |                                  ----------------- CHANGE_BRANCH is read here, into branch
+13 |                     sh "git checkout '${branch}'"
+   |                                       ^^^^^^^^^
+
+medium[script-injection]: params.VERSION is a build parameter, and Groovy interpolates it into the sh script: anyone who can start the build chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$VERSION" ...'.
+  --> in_single_quotes.groovy:16:42
+   |
+16 |                 sh "bash -c './deploy.sh ${params.VERSION}'"
+   |                                          ^^^^^^^^^^^^^^^^^
+
+medium[script-injection]: params.VERSION is a build parameter, and Groovy interpolates it into the sh script: anyone who can start the build chooses it, and shell syntax in it runs on the agent. Read it from the environment instead: sh '... "$VERSION" ...'.
+  --> in_single_quotes.groovy:17:45
+   |
+17 |                 sh "./deploy.sh --version \"${params.VERSION}\""
+   |                                             ^^^^^^^^^^^^^^^^^

@@ -332,6 +332,7 @@ fn warning_cases() {
         crate::noncps::STEP_IN_NONCPS,
         crate::scripted::DECLARATIVE_IN_SCRIPTED,
         crate::placeholders::SINGLE_QUOTED_PLACEHOLDER,
+        crate::quoted_variables::SINGLE_QUOTED_VARIABLE,
         crate::validate::UNKNOWN_AGENT_TYPE,
     ];
     assert_eq!(names, ids.into_iter().collect(), "every warning needs tests/warnings/<id>/");

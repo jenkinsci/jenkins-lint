@@ -88,8 +88,6 @@ pub enum Expr {
 /// A piece of a GString: text, or a placeholder.
 #[derive(Debug, Clone)]
 pub enum StrPart {
-    // Not read yet: kept for checks of the text around a placeholder.
-    #[allow(dead_code)]
     Text(String),
     Placeholder(Placeholder),
 }

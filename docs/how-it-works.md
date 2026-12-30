@@ -25,6 +25,7 @@ any other Groovy file without a `pipeline { … }` block are checked too:
 | [Declarative directives](errors.md#declarative-in-scripted), such as `environment { }` | warning | — |
 | [Steps in `@NonCPS` methods](errors.md#step-in-noncps) | warning | warning |
 | [`${env.X}` in single quotes](errors.md#single-quoted-placeholder) | warning | warning |
+| [`'$X'` in an `sh` script](errors.md#single-quoted-variable) | warning | warning |
 
 Scripted code has no structure for Jenkins to validate: before a build, Jenkins
 only compiles its Groovy, and other mistakes show up when the build runs. So a

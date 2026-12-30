@@ -365,6 +365,25 @@ fn steps_in_noncps_methods() {
 }
 
 #[test]
+fn variables_in_shell_single_quotes() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = "node {\n    withEnv(['TARGET=prod']) {\n        sh \"make deploy TARGET='\\$TARGET'\"\n    }\n}\n";
+    write(dir.path(), "Jenkinsfile", file);
+    let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
+    assert_eq!(r.code, 0, "{}", r.out);
+    assert!(
+        r.err
+            .contains("Jenkinsfile:3:34: warning: single-quoted-variable: The shell does not expand $TARGET in single quotes"),
+        "{}",
+        r.err
+    );
+    let r = run(dir.path(), &["--fail-on-warning", "Jenkinsfile"]);
+    assert_eq!(r.code, 1, "{}", r.err);
+    let r = run(dir.path(), &["--ignore", "single-quoted-variable", "Jenkinsfile"]);
+    assert!(!r.err.contains("single-quoted-variable"), "{}", r.err);
+}
+
+#[test]
 fn placeholders_in_single_quotes() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", "node {\n    sh 'make ${params.TARGET}'\n}\n");

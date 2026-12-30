@@ -19,6 +19,9 @@ pub struct Script {
     /// Each placeholder, and the environment variable it reads, if it
     /// only reads one.
     pub placeholders: Vec<(Span, Option<String>)>,
+    /// The placeholders in the shell's single quotes, where the shell
+    /// would not expand a variable written in their place.
+    pub single_quoted: Vec<Span>,
 }
 
 /// Whether a fix keeps what the file does. A safe fix does; an unsafe one
@@ -102,12 +105,16 @@ impl Source {
         Source { chars, lines }
     }
 
-    fn index(&self, p: Pos) -> Option<usize> {
+    pub(crate) fn chars(&self) -> &[char] {
+        &self.chars
+    }
+
+    pub(crate) fn index(&self, p: Pos) -> Option<usize> {
         let i = self.lines.get(p.line.checked_sub(1)?)? + p.col.checked_sub(1)?;
         (i <= self.chars.len()).then_some(i)
     }
 
-    fn pos(&self, i: usize) -> Pos {
+    pub(crate) fn pos(&self, i: usize) -> Pos {
         let line = self.lines.partition_point(|&start| start <= i);
         Pos {
             line,
@@ -287,6 +294,7 @@ mod tests {
             step: step.to_string(),
             pos: Pos { line: 1, col: start + 1 },
             placeholders: placeholders.into_iter().zip(names.iter().map(|n| n.map(String::from))).collect(),
+            single_quoted: Vec::new(),
         };
         let fix = plan(&Source::new(src), &s)?;
         Some(apply(src, &[&fix]))

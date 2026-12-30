@@ -14,6 +14,7 @@ Warnings are printed and do not, unless you pass `--fail-on-warning`.
 | [declarative-in-scripted](#declarative-in-scripted) | warning | Always |
 | [step-in-noncps](#step-in-noncps) | warning | Always |
 | [single-quoted-placeholder](#single-quoted-placeholder) | warning | Always |
+| [single-quoted-variable](#single-quoted-variable) | warning | Always |
 | [unknown-agent-type](#unknown-agent-type) | warning | Always |
 
 ## invalid-pipeline
@@ -228,6 +229,41 @@ On 17,462 public Jenkinsfiles and shared library files from GitHub, it
 reports 137 warnings in 46 files from 45 repositories. One per repository, 20
 picked at random were all real: most are a `${env.X}` or `${params.X}` in an
 `sh '''...'''` script.
+
+## single-quoted-variable
+
+An environment variable alone in single quotes in an `sh` script, such as
+`'$VERSION'`. The shell expands nothing in single quotes, so the command gets
+the text `$VERSION`. The build usually still passes.
+
+<!-- example: single-quoted-variable -->
+```console
+$ jenkins-lint Jenkinsfile
+warning[single-quoted-variable]: The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+ --> Jenkinsfile:9:45
+  |
+9 |                 sh "./deploy.sh --version '\$VERSION'"
+  |                                             ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#single-quoted-variable
+
+1 warning.
+```
+
+Use double quotes, which keep the value one word too: `"$VERSION"`.
+
+It is reported when the quotes hold only the variable, and the name is a
+parameter that the file declares, a variable of an `environment` block,
+`withEnv` or a credentials binding, or one that Jenkins sets, such as
+`BUILD_NUMBER`. A longer text, such as `'version=$VERSION'`, is not reported:
+some tools read the name themselves, as npm does in
+`'//registry.npmjs.org/:_authToken=${NPM_TOKEN}'`. Nor are the arguments of
+commands that read the text again, such as `bash -c`, `ssh`, `envsubst`, `jq`,
+`sed`, `awk` and `grep`, or scripts with a here-document.
+
+On 66,778 public Jenkinsfiles and shared library files from GitHub, it
+reports 11 warnings in 9 files from 9 repositories, all of them real, such
+as `docker login -u '${NS}'` and `git config user.email '${EMAIL}'`.
 
 ## unknown-agent-type
 
