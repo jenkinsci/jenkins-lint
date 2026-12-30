@@ -807,12 +807,13 @@ impl<'a> Walker<'a> {
                             join(&mut old, held);
                             held = old;
                         }
-                        // Where the variable is declared, or here.
+                        // Where the variable is declared. Without `def`, it
+                        // is one of the whole script, or a field of the class.
                         let level = self
                             .scopes
                             .iter()
                             .rposition(|s| s.contains_key(name))
-                            .unwrap_or(self.scopes.len() - 1);
+                            .unwrap_or(self.shared.min(self.scopes.len()) - 1);
                         let env = matches!(self.scopes[level].get(name), Some(Binding::Holds(_, true)));
                         let binding = match self.binding(value) {
                             map @ Binding::Map(_) if *op == "=" => map,
