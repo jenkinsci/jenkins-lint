@@ -718,7 +718,7 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
             }
         }
     };
-    if is_plugins_file(path) {
+    if is_plugins_file(path, &src) {
         return check_plugins_file(src, filter);
     }
     let parsed = fix(&src, libraries.of(path).as_deref(), filter, mode);
@@ -844,6 +844,11 @@ fn split(baseline: Option<&mut Baseline>, path: &Path, c: &mut Checked, write: b
 /// How many fixed baseline entries the note lists.
 const FIXED_SHOWN: usize = 10;
 
+/// A baseline is a file anyone can edit: keep its text on one line.
+fn one_line(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
 fn fixed_note(baselines: &Baselines) -> Option<String> {
     let n: usize = baselines.values().map(Baseline::fixed).sum();
     let (findings, occur, them) = if n == 1 {
@@ -855,10 +860,22 @@ fn fixed_note(baselines: &Baselines) -> Option<String> {
         return None;
     }
     let mut note = format!("note: {n} {findings} in the baseline no longer {occur}: run with --prune-baseline to remove {them}");
-    let entries: Vec<_> = baselines.values().flat_map(Baseline::fixed_entries).collect();
-    for (file, rule, code, count) in entries.iter().take(FIXED_SHOWN) {
-        let times = if *count > 1 { format!(" ({count} times)") } else { String::new() };
-        note.push_str(&format!("\n  {file}: {rule}: {code}{times}"));
+    // With several baselines, say which one an entry is in.
+    let several = baselines.values().filter(|b| b.fixed() > 0).count() > 1;
+    let mut entries = Vec::new();
+    for b in baselines.values() {
+        for (file, rule, code, count) in b.fixed_entries() {
+            let times = if count > 1 { format!(" ({count} times)") } else { String::new() };
+            let of = if several {
+                format!(", in {}", b.path.display())
+            } else {
+                String::new()
+            };
+            entries.push(one_line(&format!("{file}: {rule}: {code}{times}{of}")));
+        }
+    }
+    for entry in entries.iter().take(FIXED_SHOWN) {
+        note.push_str(&format!("\n  {entry}"));
     }
     if entries.len() > FIXED_SHOWN {
         note.push_str(&format!("\n  and {} more", entries.len() - FIXED_SHOWN));
@@ -1005,7 +1022,7 @@ pub fn run(mut o: Options) -> ExitCode {
             // Shared library files are never pipelines.
             let library = in_library(path);
             if o.verbose {
-                let kind = if is_plugins_file(path) {
+                let kind = if is_plugins_file(path, &c.text) {
                     "plugins file"
                 } else if library {
                     "shared library"

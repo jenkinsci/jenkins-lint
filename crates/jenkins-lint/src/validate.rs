@@ -782,7 +782,18 @@ impl Validator<'_> {
     /// Jenkins reads neither `parallel()` nor `parallel([a: { ... }])`, with
     /// a map, as parallel branches.
     fn parallel_step(&mut self, pos: Pos, args: &[Arg]) {
-        if args.is_empty() || args.iter().any(|a| matches!(a, Arg::Pos(Expr::Map { .. }))) {
+        // `('a'): { ... }` names a branch too: the parser gives it as a map
+        // at the position of its key.
+        fn in_parentheses(a: &Arg) -> Option<&(Expr, Expr)> {
+            match a {
+                // Not `[*: map]`, whose `*` is at the position of the map.
+                Arg::Pos(Expr::Map { entries, pos }) => entries
+                    .first()
+                    .filter(|(k, _)| k.pos() == *pos && !matches!(k, Expr::Ident { name, .. } if name == "*")),
+                _ => None,
+            }
+        }
+        if args.is_empty() || args.iter().any(|a| matches!(a, Arg::Pos(_)) && in_parentheses(a).is_none()) {
             let stage = self.stage.clone();
             self.err(
                 pos,
@@ -791,18 +802,31 @@ impl Validator<'_> {
             return;
         }
         for a in args {
-            match a {
-                Arg::Named { key, value, pos } if key == "failFast" => {
+            let (key, value, pos) = match (a, in_parentheses(a)) {
+                (Arg::Named { key, value, pos }, _) => (key.as_str(), value, *pos),
+                (_, Some((key, value))) => match key {
+                    Expr::Ident { name, pos } if !matches!(name.as_str(), "true" | "false" | "null") => (name.as_str(), value, *pos),
+                    Expr::Str {
+                        value: text,
+                        interp: false,
+                        pos,
+                        ..
+                    } => (text.as_str(), value, *pos),
+                    _ => {
+                        self.err(start(key), "Expected string literal");
+                        continue;
+                    }
+                },
+                (Arg::Pos(_), None) => continue,
+            };
+            match value {
+                _ if key == "failFast" => {
                     if !is_boolean(value) {
-                        self.err(*pos, "Expected a boolean with failFast");
+                        self.err(pos, "Expected a boolean with failFast");
                     }
                 }
-                Arg::Named {
-                    value: Expr::Closure { body, pos, .. },
-                    ..
-                } => self.steps(*pos, body),
-                Arg::Named { pos, .. } => self.err(*pos, "Expected closure or failFast"),
-                Arg::Pos(e) => self.err(e.pos(), "Expected closure or failFast"),
+                Expr::Closure { body, pos, .. } => self.steps(*pos, body),
+                _ => self.err(pos, "Expected closure or failFast"),
             }
         }
     }

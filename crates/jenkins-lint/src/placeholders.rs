@@ -2,7 +2,8 @@
 //! string, which Groovy does not fill in.
 
 use crate::ast::{visit, Arg, Expr, Node, Stmt};
-use crate::diag::Diagnostic;
+use crate::diag::{Diagnostic, Pos};
+use crate::lexer::Comment;
 
 /// A `${env.X}`, `${params.X}` or `${currentBuild.X}` in a single-quoted
 /// string passed to a step.
@@ -19,7 +20,7 @@ const STEPS: &[(&str, &str)] = &[
     ("error", "message"),
 ];
 
-pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Diagnostic> {
+pub fn check(src: &str, stmts: &[Stmt], comments: &[Comment]) -> Vec<Diagnostic> {
     let lines: Vec<&str> = src.lines().collect();
     let single = |e: &Expr| {
         let pos = e.pos();
@@ -41,7 +42,8 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Diagnostic> {
         let Some(text @ Expr::Str { value, interp: false, .. }) = text else {
             return;
         };
-        if !single(text) {
+        // An ignore comment above the string covers all its lines.
+        if !single(text) || crate::rules::ignored(comments, SINGLE_QUOTED_PLACEHOLDER, text.pos().line) {
             return;
         }
         let found = placeholders(value);
@@ -68,13 +70,46 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Diagnostic> {
         };
         out.push(
             Diagnostic::warning(
-                text.pos(),
+                in_later_line(&lines, text.pos()).unwrap_or(text.pos()),
                 format!("Groovy does not fill in {shown} in a single-quoted string, so {what}. Use {instead}."),
             )
             .code(SINGLE_QUOTED_PLACEHOLDER),
         );
     });
     out
+}
+
+/// Where the first placeholder of the `'''` string at `start` is, when it is
+/// on a later line than the string starts at.
+fn in_later_line(lines: &[&str], start: Pos) -> Option<Pos> {
+    for (n, line) in lines.iter().enumerate().skip(start.line - 1) {
+        let first = n == start.line - 1;
+        let chars: Vec<char> = line.chars().collect();
+        let mut i = if first { start.col - 1 } else { 0 };
+        if first {
+            if !chars.get(i..)?.starts_with(&['\''; 3]) {
+                return None;
+            }
+            i += 3;
+        }
+        while i < chars.len() {
+            let rest = &chars[i..];
+            match chars[i] {
+                // `\$` is a `$` in the string.
+                '\\' if rest.get(1) != Some(&'$') => i += 1,
+                '\'' if rest.starts_with(&['\''; 3]) => return None,
+                '$' if rest.get(1) == Some(&'{') => {
+                    let end = rest.iter().position(|c| *c == '}').map_or(rest.len(), |e| e + 1);
+                    if !placeholders(&rest[..end].iter().collect::<String>()).is_empty() {
+                        return (!first).then_some(Pos { line: n + 1, col: i + 1 });
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+    None
 }
 
 /// The `${env.X}`, `${params.X}` and `${currentBuild.X}` in a text.

@@ -18,9 +18,12 @@ none
 [tn04_ignore_comment]
 none
 
+[tn05_ignore_comment_above_a_later_line]
+none
+
 [tp01_steps]
 2:8 Groovy does not fill in ${env.NAME} in a single-quoted string, so the shell gets ${env.NAME} as it is and fails with "Bad substitution". Use the environment variable $NAME, which Jenkins sets.
-3:16 Groovy does not fill in ${params.ENV} in a single-quoted string, so the shell gets ${params.ENV} as it is and fails with "Bad substitution". Use the environment variable $ENV, which Jenkins sets.
+4:15 Groovy does not fill in ${params.ENV} in a single-quoted string, so the shell gets ${params.ENV} as it is and fails with "Bad substitution". Use the environment variable $ENV, which Jenkins sets.
 6:10 Groovy does not fill in ${env.BUILD_URL} in a single-quoted string, so echo prints ${env.BUILD_URL} as it is. Use a double-quoted string: "...${env.BUILD_URL}...".
 7:9 Groovy does not fill in ${params.TARGET} in a single-quoted string, so bat gets ${params.TARGET} as it is, not the value. Use the environment variable %TARGET%, which Jenkins sets.
 
@@ -32,3 +35,8 @@ none
 
 [tp03_declarative]
 6:20 Groovy does not fill in ${env.A}, ${params.B} in a single-quoted string, so the shell gets ${env.A}, ${params.B} as it is and fails with "Bad substitution". Use the environment variable $A, which Jenkins sets.
+
+[tp04_later_line]
+4:22 Groovy does not fill in ${params.VERSION}, ${env.TARGET} in a single-quoted string, so the shell gets ${params.VERSION}, ${env.TARGET} as it is and fails with "Bad substitution". Use the environment variable $VERSION, which Jenkins sets.
+6:8 Groovy does not fill in ${env.BUILD_ID}, ${env.BUILD_URL} in a single-quoted string, so the shell gets ${env.BUILD_ID}, ${env.BUILD_URL} as it is and fails with "Bad substitution". Use the environment variable $BUILD_ID, which Jenkins sets.
+10:26 Groovy does not fill in ${env.DEST} in a single-quoted string, so the shell gets ${env.DEST} as it is and fails with "Bad substitution". Use the environment variable $DEST, which Jenkins sets.
