@@ -51,7 +51,9 @@ It also finds the secret when it gets there another way:
   `deploy(PASS)` with `def deploy(String pw) { sh "... ${pw} ..." }`
 - a [shared library step](../usage.md#shared-library-steps) of the same
   project, as in `deploy(PASS)`, `deploy.toProd(PASS)` or
-  `publish(token: PASS)`; the call is reported, with the line in `vars/`
+  `publish(token: PASS)`, or a method of a class in its `src/`, as in
+  `new org.example.Api(this).publish(PASS)`; the call is reported, with the
+  line in `vars/` or `src/`
 
 The secrets it knows:
 

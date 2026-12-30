@@ -13,7 +13,7 @@ use super::script_injection::{self, Input};
 use super::secret_interpolation::{self, Kind};
 use crate::ast::{visit, Arg, Expr, Node, Stmt, StrPart};
 use crate::diag::{Pos, Span};
-use crate::library::Library;
+use crate::library::{File, Library};
 
 /// Steps that run their argument as a script.
 pub const SHELL_STEPS: &[&str] = &["sh", "bat", "powershell", "pwsh"];
@@ -148,6 +148,7 @@ pub fn flows(stmts: &[Stmt], library: Option<&Library>) -> (Vec<Flow>, Vec<Scrip
         prefixes: sources.prefixes,
         images: docker_images(stmts),
         pipelines: pipelines(stmts),
+        objects: objects(stmts),
         checked_out: has_default_declarative_checkout(stmts),
         helpers: methods(stmts),
         assigned: assigned(stmts),
@@ -403,6 +404,8 @@ struct Walker<'a> {
     images: HashSet<String>,
     /// Names like `script` and `context` that the file uses as the pipeline.
     pipelines: HashSet<&'a str>,
+    /// Variables set to a new object, with its class: `def h = new Helper()`.
+    objects: HashMap<&'a str, &'a str>,
     /// Whether the workspace holds checked-out source (`checkout scm` or a
     /// declarative `pipeline` without `skipDefaultCheckout`).
     checked_out: bool,
@@ -423,7 +426,8 @@ struct Walker<'a> {
 
 #[derive(Clone, Copy)]
 struct Inside<'a> {
-    step: &'a str,
+    /// The library file: `vars/deploy.groovy`.
+    file: &'a str,
     /// Where the statement that calls into the library starts.
     line: usize,
 }
@@ -765,7 +769,9 @@ impl<'a> Walker<'a> {
                     },
                     (None, Expr::Prop { obj, name, .. }) => {
                         self.docker(obj, name, args, line);
-                        if let Expr::Ident { name: step, .. } = obj.as_ref() {
+                        if let Some(file) = self.class_of(obj) {
+                            self.library_call(file, name, args, line);
+                        } else if let Expr::Ident { name: step, .. } = obj.as_ref() {
                             self.library_step(step, name, args, line);
                         }
                     }
@@ -888,7 +894,7 @@ impl<'a> Walker<'a> {
     /// `deploy(TOKEN)`: walk the body of the helper `deploy` again, with
     /// its parameters holding what the arguments hold.
     fn call(&mut self, name: &str, helper: Helper<'a>, args: &'a [Arg]) {
-        let step = self.inside.map(|i| i.step);
+        let step = self.inside.map(|i| i.file);
         if !self.can_call(step, name) {
             return;
         }
@@ -904,13 +910,38 @@ impl<'a> Walker<'a> {
 
     /// `deploy(TOKEN)` or `deploy.toProd(TOKEN)` with vars/deploy.groovy:
     /// walk its method `call` or `toProd`, as `call` does for a helper.
-    fn library_step(&mut self, step: &'a str, method: &str, args: &'a [Arg], line: usize) {
-        if !self.in_library(step) || !self.can_call(Some(step), method) {
+    fn library_step(&mut self, step: &str, method: &str, args: &'a [Arg], line: usize) {
+        if !self.in_library(step) {
             return;
         }
-        let Some(code) = self.library.and_then(|l| l.step(step)) else {
+        if let Some(file) = self.library.and_then(|l| l.step(step)) {
+            self.library_call(file, method, args, line);
+        }
+    }
+
+    /// The file of the library class that `obj` is: `new org.example.Helper()`,
+    /// a variable set to one, or the class itself for a static method.
+    fn class_of(&self, obj: &Expr) -> Option<&'a File> {
+        let library = self.library?;
+        match obj {
+            Expr::New { ty, .. } => library.class(ty),
+            Expr::Ident { name, .. } => match self.objects.get(name.as_str()) {
+                Some(ty) => library.class(ty),
+                None if name.starts_with(char::is_uppercase) && !self.known(name) => library.class(name),
+                None => None,
+            },
+            Expr::Prop { .. } => library.class(&dotted(obj)?),
+            _ => None,
+        }
+    }
+
+    /// Walk a method of a library file with what the call passes it.
+    fn library_call(&mut self, file: &'a File, method: &str, args: &'a [Arg], line: usize) {
+        let name = file.name.as_str();
+        if !self.can_call(Some(name), method) {
             return;
-        };
+        }
+        let Some(code) = file.code() else { return };
         let Some(mut held) = self.arguments(args) else { return };
         let helpers = methods(code);
         // Overloads differ by type, which the walk does not know.
@@ -920,21 +951,23 @@ impl<'a> Walker<'a> {
         if self.inside.is_none() {
             held.iter_mut().for_each(enter_library);
         }
-        // The step's file has its own names, and what it sets stays in it.
+        // The file has its own names, and what it sets stays in it.
         let line = self.inside.map_or(line, |i| i.line);
-        let inside = self.inside.replace(Inside { step, line });
+        let inside = self.inside.replace(Inside { file: name, line });
         let scopes = std::mem::replace(&mut self.scopes, vec![HashMap::new()]);
         let images = std::mem::replace(&mut self.images, docker_images(code));
         let pipelines = std::mem::replace(&mut self.pipelines, pipelines(code));
+        let objects = std::mem::replace(&mut self.objects, objects(code));
         let shared = std::mem::replace(&mut self.shared, 1);
         let assigned = std::mem::replace(&mut self.assigned, assigned(code));
         let helpers = std::mem::replace(&mut self.helpers, helpers);
         let checked_out = self.checked_out;
-        self.enter(Some(step), method, helper, held);
+        self.enter(Some(name), method, helper, held);
         self.inside = inside;
         self.scopes = scopes;
         self.images = images;
         self.pipelines = pipelines;
+        self.objects = objects;
         self.shared = shared;
         self.assigned = assigned;
         self.helpers = helpers;
@@ -943,8 +976,12 @@ impl<'a> Walker<'a> {
 
     /// Whether a name is a step of the library, not something of this file.
     fn in_library(&self, name: &str) -> bool {
-        let known = self.helpers.contains_key(name) || self.assigned.contains(name) || self.scopes.iter().any(|s| s.contains_key(name));
-        !known && self.library.is_some_and(|l| l.step(name).is_some())
+        !self.known(name) && self.library.is_some_and(|l| l.step(name).is_some())
+    }
+
+    /// Whether the file itself gives the name a meaning.
+    fn known(&self, name: &str) -> bool {
+        self.helpers.contains_key(name) || self.assigned.contains(name) || self.scopes.iter().any(|s| s.contains_key(name))
     }
 
     fn can_call(&self, step: Option<&str>, method: &str) -> bool {
@@ -1017,7 +1054,7 @@ impl<'a> Walker<'a> {
                 // What the caller did not pass is a finding of the step's file.
                 let Some(entry) = &flow.value.entry else { continue };
                 let at = flow.value.span.start.line;
-                flow.library = Some(format!("vars/{}.groovy:{at}", inside.step));
+                flow.library = Some(format!("{}:{at}", inside.file));
                 flow.value.span = entry.span;
                 flow.stmt_line = inside.line;
             }
@@ -1802,6 +1839,39 @@ fn env_entry_name(e: &Expr) -> Option<String> {
 fn is_image_call(e: &Expr) -> bool {
     let Expr::Call { callee, .. } = e else { return false };
     matches!(callee.as_ref(), Expr::Prop { obj, name, .. } if is_docker(obj) && (name == "image" || name == "build"))
+}
+
+/// Variables that are only ever set to new objects of one class.
+fn objects(stmts: &[Stmt]) -> HashMap<&str, &str> {
+    fn set<'a>(out: &mut HashMap<&'a str, Option<&'a str>>, name: &'a str, value: &'a Expr) {
+        let ty = match value {
+            Expr::New { ty, .. } => Some(ty.as_str()),
+            _ => None,
+        };
+        out.entry(name)
+            .and_modify(|known| *known = known.filter(|k| Some(*k) == ty))
+            .or_insert(ty);
+    }
+    let mut out = HashMap::new();
+    visit(stmts, &mut |node| match node {
+        Node::Stmt(Stmt::Decl { names, value: Some(v), .. }) => names.iter().for_each(|n| set(&mut out, n, v)),
+        Node::Expr(Expr::Assign { target, value, .. }) => {
+            if let Expr::Ident { name, .. } = target.as_ref() {
+                set(&mut out, name, value);
+            }
+        }
+        _ => {}
+    });
+    out.into_iter().filter_map(|(name, ty)| Some((name, ty?))).collect()
+}
+
+/// `org.example.Helper` for that chain of names.
+fn dotted(e: &Expr) -> Option<String> {
+    match e {
+        Expr::Ident { name, .. } => Some(name.clone()),
+        Expr::Prop { obj, name, .. } => Some(format!("{}.{name}", dotted(obj)?)),
+        _ => None,
+    }
 }
 
 /// Variables that are ever given a Docker image.

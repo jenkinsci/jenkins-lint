@@ -1,0 +1,9 @@
+// A secret passed to a method of a class in src/, also through a step in vars/.
+node {
+    withCredentials([string(credentialsId: 'token', variable: 'TOKEN')]) {
+        def api = new org.example.Api(this)
+        api.publish(TOKEN)
+        api.publishAll(token: TOKEN, dryRun: true)
+        release(TOKEN)
+    }
+}
