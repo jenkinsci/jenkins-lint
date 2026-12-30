@@ -28,7 +28,7 @@ No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option
   `${env.CHANGE_BRANCH}`, so it still matches when code moves. A new finding
   in a file of the baseline fails, unless it is the same code again.
 - Errors are never in the baseline: a file Jenkins would reject always fails.
-- When findings are fixed, jenkins-lint says so. `--prune-baseline` removes
+- When findings are fixed, jenkins-lint lists them. `--prune-baseline` removes
   them and adds nothing, so new findings still fail: use it from then on, and
   `--write-baseline` only to start. Both keep the entries of the files they
   did not check, and remove those of files that no longer exist.

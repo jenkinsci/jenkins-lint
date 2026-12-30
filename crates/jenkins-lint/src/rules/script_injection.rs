@@ -526,7 +526,7 @@ fn message(f: &Flow, input: &Input) -> String {
     // Build parameters are environment variables too.
     let fix = match &u.via {
         Some(v) if !u.via_env => {
-            let var = v.to_uppercase();
+            let var = env_name(v);
             format!(
                 "Pass {v} in the environment instead: withEnv([\"{var}=${{{v}}}\"]) {{ {} }}",
                 read(step, &var)
@@ -542,6 +542,87 @@ fn message(f: &Flow, input: &Input) -> String {
     format!("{} is {}, and {}: {risk}. {fix}.", u.name, input.what, taint::how_it_gets_there(f))
 }
 
+/// Variables that the shell, the system, Jenkins or common tools already use.
+const TAKEN: &[&str] = &[
+    "PATH",
+    "HOME",
+    "USER",
+    "USERNAME",
+    "LOGNAME",
+    "SHELL",
+    "PWD",
+    "OLDPWD",
+    "IFS",
+    "TERM",
+    "LANG",
+    "LANGUAGE",
+    "TZ",
+    "TMPDIR",
+    "TMP",
+    "TEMP",
+    "HOSTNAME",
+    "DISPLAY",
+    "EDITOR",
+    "MAIL",
+    "CDPATH",
+    "ENV",
+    "BASH_ENV",
+    "UID",
+    "RANDOM",
+    "SECONDS",
+    "LINENO",
+    "OPTARG",
+    "OPTIND",
+    "LD_LIBRARY_PATH",
+    "LD_PRELOAD",
+    "DYLD_LIBRARY_PATH",
+    "PATHEXT",
+    "COMSPEC",
+    "OS",
+    "WINDIR",
+    "SYSTEMROOT",
+    "APPDATA",
+    "USERPROFILE",
+    "CI",
+    "JAVA_HOME",
+    "CLASSPATH",
+    "PYTHONPATH",
+    "BRANCH_NAME",
+    "TAG_NAME",
+    "GIT_COMMIT",
+    "GIT_BRANCH",
+    "GIT_URL",
+    "CHANGE_ID",
+    "CHANGE_URL",
+    "CHANGE_TITLE",
+    "CHANGE_AUTHOR",
+    "CHANGE_BRANCH",
+    "CHANGE_TARGET",
+    "CHANGE_FORK",
+];
+
+/// A name for the environment variable that passes Groovy variable `v`:
+/// `zipName` is `ZIP_NAME`, and `path` is `PATH_VALUE`, not `PATH`.
+fn env_name(v: &str) -> String {
+    let mut name = String::new();
+    // Letters since the last break: `eNB` stays one word.
+    let (mut prev, mut word) = ('_', 0);
+    for c in v.chars() {
+        if c.is_uppercase() && (prev.is_lowercase() || prev.is_ascii_digit()) && word > 1 {
+            name.push('_');
+            word = 0;
+        }
+        word = if c == '_' { 0 } else { word + 1 };
+        name.extend(c.to_uppercase());
+        prev = c;
+    }
+    let taken = TAKEN.contains(&name.as_str()) || taint::JENKINS_VARIABLES.contains(&name.as_str()) || name.starts_with("LC_");
+    if taken {
+        name.push_str("_VALUE");
+    }
+    name
+}
+
 /// How a step reads environment variable `var` safely.
 fn read(step: &str, var: &str) -> String {
     match step {
@@ -555,7 +636,27 @@ fn read(step: &str, var: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::is_safe_filter;
+    use super::{env_name, is_safe_filter};
+
+    #[test]
+    fn environment_names() {
+        for (v, name) in [
+            ("slug", "SLUG"),
+            ("zipName", "ZIP_NAME"),
+            ("zip2Name", "ZIP2_NAME"),
+            ("repo_url", "REPO_URL"),
+            ("eNB_CommitID", "ENB_COMMIT_ID"),
+            ("URLName", "URLNAME"),
+            ("path", "PATH_VALUE"),
+            ("Path", "PATH_VALUE"),
+            ("ld_library_path", "LD_LIBRARY_PATH_VALUE"),
+            ("workspace", "WORKSPACE_VALUE"),
+            ("branchName", "BRANCH_NAME_VALUE"),
+            ("lcAll", "LC_ALL_VALUE"),
+        ] {
+            assert_eq!(env_name(v), name);
+        }
+    }
 
     #[test]
     fn safe_filters() {

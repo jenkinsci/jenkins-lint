@@ -170,13 +170,17 @@ impl Baseline {
         !self.checked.contains(file) && !self.root.join(file).exists()
     }
 
-    /// How many findings of the baseline, in the files checked, are gone.
-    pub fn fixed(&self) -> usize {
+    /// The findings of the baseline that are gone, in the files checked: file, rule, code and how many.
+    pub fn fixed_entries(&self) -> impl Iterator<Item = (&str, &str, &str, usize)> {
         self.left
             .iter()
-            .filter(|((file, _, _), _)| self.checked.contains(file))
-            .map(|(_, n)| n)
-            .sum()
+            .filter(|((file, _, _), n)| **n > 0 && self.checked.contains(file))
+            .map(|((file, rule, code), n)| (file.as_str(), rule.as_str(), code.as_str(), *n))
+    }
+
+    /// How many findings of the baseline, in the files checked, are gone.
+    pub fn fixed(&self) -> usize {
+        self.fixed_entries().map(|e| e.3).sum()
     }
 
     /// Write what this run found, keeping files it did not check that still exist.
