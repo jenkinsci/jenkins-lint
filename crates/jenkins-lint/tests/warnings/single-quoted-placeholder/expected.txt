@@ -39,3 +39,4 @@ none
 [tp04_later_line]
 4:22 Groovy does not fill in ${params.VERSION}, ${env.TARGET} in a single-quoted string, so the shell gets ${params.VERSION}, ${env.TARGET} as it is and fails with "Bad substitution". Use the environment variable $VERSION, which Jenkins sets.
 6:8 Groovy does not fill in ${env.BUILD_ID}, ${env.BUILD_URL} in a single-quoted string, so the shell gets ${env.BUILD_ID}, ${env.BUILD_URL} as it is and fails with "Bad substitution". Use the environment variable $BUILD_ID, which Jenkins sets.
+10:26 Groovy does not fill in ${env.DEST} in a single-quoted string, so the shell gets ${env.DEST} as it is and fails with "Bad substitution". Use the environment variable $DEST, which Jenkins sets.

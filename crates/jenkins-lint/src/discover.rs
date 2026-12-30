@@ -223,7 +223,13 @@ pub fn is_library_dir(dir: &Path) -> bool {
 /// that way, or another .txt file given by name that holds no pipeline.
 pub fn is_plugins_file(path: &Path, text: &str) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    name == "plugins.txt" || name.ends_with(".txt") && !pipeline_as_text(&name) && !looks_like_pipeline(text)
+    if name == "plugins.txt" {
+        return true;
+    }
+    // Jenkinsfile-plugins.txt can still be a list of plugins.
+    name.ends_with(".txt")
+        && !looks_like_pipeline(text)
+        && (!pipeline_as_text(&name) || crate::rules::plugin_health::check_plugins(text).is_ok())
 }
 
 /// Jenkinsfile.txt or deploy.jenkinsfile.txt: a Jenkinsfile saved as text.

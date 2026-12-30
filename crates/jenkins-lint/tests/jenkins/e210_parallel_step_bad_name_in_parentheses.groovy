@@ -21,5 +21,15 @@ pipeline {
                 parallel(('a'): { echo 'a' }, { echo 'b' })
             }
         }
+        stage('E') {
+            steps {
+                parallel((true): { echo 'a' }, (null): { echo 'b' })
+            }
+        }
+        stage('F') {
+            steps {
+                parallel([*: branches, a: { echo 'a' }])
+            }
+        }
     }
 }

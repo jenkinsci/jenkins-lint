@@ -95,9 +95,10 @@ fn in_later_line(lines: &[&str], start: Pos) -> Option<Pos> {
         while i < chars.len() {
             let rest = &chars[i..];
             match chars[i] {
-                '\\' => i += 1,
+                // `\$` is a `$` in the string.
+                '\\' if rest.get(1) != Some(&'$') => i += 1,
                 '\'' if rest.starts_with(&['\''; 3]) => return None,
-                '$' => {
+                '$' if rest.get(1) == Some(&'{') => {
                     let end = rest.iter().position(|c| *c == '}').map_or(rest.len(), |e| e + 1);
                     if !placeholders(&rest[..end].iter().collect::<String>()).is_empty() {
                         return (!first).then_some(Pos { line: n + 1, col: i + 1 });

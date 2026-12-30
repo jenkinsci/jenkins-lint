@@ -1267,6 +1267,15 @@ fn a_pipeline_in_a_text_file() {
     assert_eq!(r.code, 0, "{}{}", r.out, r.err);
     assert!(r.out.contains("old/release.txt: Valid (Scripted)"), "{}", r.out);
     assert!(r.out.contains("docker/jenkins-plugins.txt: Valid (plugins file)"), "{}", r.out);
+    // A list of plugins named after a Jenkinsfile is still one.
+    write(dir.path(), "docker/Jenkinsfile-plugins.txt", "git\n");
+    let r = run(dir.path(), &["-v", "docker/Jenkinsfile-plugins.txt"]);
+    assert!(
+        r.out.contains("Jenkinsfile-plugins.txt: Valid (plugins file)"),
+        "{}{}",
+        r.out,
+        r.err
+    );
     // A search finds only the one named after a Jenkinsfile.
     let r = run(dir.path(), &["--output-format", "concise", "."]);
     assert_eq!(r.code, 1, "{}{}", r.out, r.err);

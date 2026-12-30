@@ -786,7 +786,10 @@ impl Validator<'_> {
         // at the position of its key.
         fn in_parentheses(a: &Arg) -> Option<&(Expr, Expr)> {
             match a {
-                Arg::Pos(Expr::Map { entries, pos }) => entries.first().filter(|(k, _)| k.pos() == *pos),
+                // Not `[*: map]`, whose `*` is at the position of the map.
+                Arg::Pos(Expr::Map { entries, pos }) => entries
+                    .first()
+                    .filter(|(k, _)| k.pos() == *pos && !matches!(k, Expr::Ident { name, .. } if name == "*")),
                 _ => None,
             }
         }
@@ -802,7 +805,7 @@ impl Validator<'_> {
             let (key, value, pos) = match (a, in_parentheses(a)) {
                 (Arg::Named { key, value, pos }, _) => (key.as_str(), value, *pos),
                 (_, Some((key, value))) => match key {
-                    Expr::Ident { name, pos } => (name.as_str(), value, *pos),
+                    Expr::Ident { name, pos } if !matches!(name.as_str(), "true" | "false" | "null") => (name.as_str(), value, *pos),
                     Expr::Str {
                         value: text,
                         interp: false,

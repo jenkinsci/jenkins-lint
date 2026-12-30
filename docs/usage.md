@@ -103,7 +103,8 @@ Groovy helpers are left out. So are notes and copies such as
 A pipeline with any other name, like `ci/deploy.pipeline`, is not found. Pass
 its path as well: `jenkins-lint . ci/deploy.pipeline`. A `.txt` file given by
 name, like `docker/jenkins-plugins.txt`, is read as a plugins.txt, unless it
-contains a pipeline or is named after a Jenkinsfile.
+contains a pipeline, or is named after a Jenkinsfile and is not a list of
+plugins.
 
 Directories of tools are left out: `.git`, `.venv`, `venv`, `.tox`,
 `node_modules`, `target`, `site`, `__pycache__` and the like, and `build` next

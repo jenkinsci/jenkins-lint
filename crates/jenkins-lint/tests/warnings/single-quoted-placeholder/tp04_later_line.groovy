@@ -6,4 +6,7 @@ node {
     sh '''echo ${env.BUILD_ID}
         echo ${env.BUILD_URL}
     '''
+    sh '''
+        cp $SRC/app.jar \${env.DEST}
+    '''
 }
