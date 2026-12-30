@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
-use std::io::{IsTerminal, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -83,7 +83,7 @@ enum PersonaArg {
     after_help = "Documentation: https://jenkinsci.github.io/jenkins-lint/"
 )]
 struct Args {
-    /// Files or directories to check
+    /// Files or directories to check, or `-` for standard input
     #[arg(required = true, value_name = "PATH")]
     paths: Vec<PathBuf>,
 
@@ -144,6 +144,9 @@ struct Args {
     /// Check only files that match this glob
     #[arg(long, value_name = "PATTERN", help_heading = "Files")]
     include: Vec<String>,
+    /// Check standard input as the file with this name
+    #[arg(long, value_name = "PATH", help_heading = "Files")]
+    stdin_filename: Option<PathBuf>,
 
     /// Findings in this file do not fail the run [default: .jenkins-lint-baseline.json]
     #[arg(long, value_name = "FILE", help_heading = "Baseline")]
@@ -165,6 +168,9 @@ struct Args {
     #[arg(long, help_heading = "Settings")]
     no_config: bool,
 
+    /// Exit with 1 on warnings too, or when no files are found
+    #[arg(long, conflicts_with = "diff")]
+    fail_on_warning: bool,
     /// Output format
     #[arg(long, value_enum, value_name = "FORMAT", default_value_t = Format::Full)]
     output_format: Format,
@@ -201,9 +207,22 @@ fn level(l: Level) -> (rules::Severity, Confidence) {
     }
 }
 
+/// Standard input, checked as a file.
+#[derive(Debug)]
+pub struct Stdin {
+    /// --stdin-filename, or `<stdin>`.
+    pub path: PathBuf,
+    /// --stdin-filename was given: --skip and --include apply to a name.
+    pub named: bool,
+    /// Read when the run starts.
+    text: Result<String, String>,
+}
+
 #[derive(Debug)]
 pub struct Options {
     pub paths: Vec<PathBuf>,
+    /// `-`: check standard input instead of `paths`.
+    pub stdin: Option<Stdin>,
     /// The Jenkins to validate with, or None to check offline only.
     pub remote: Option<String>,
     pub username: Option<String>,
@@ -228,6 +247,8 @@ pub struct Options {
     /// --diff: print what the fixes would change instead.
     pub diff: bool,
     pub format: Format,
+    /// --fail-on-warning: warnings fail the run, as errors do.
+    pub fail_on_warning: bool,
     pub skip: Vec<String>,
     pub include: Vec<String>,
     pub verbose: bool,
@@ -298,6 +319,12 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
             "--diff cannot be used with --output-format json, sarif or github",
         ));
     }
+    if a.fail_on_warning && matches!(a.output_format, Format::Sarif) {
+        return Err(error(
+            ErrorKind::ArgumentConflict,
+            "--fail-on-warning cannot be used with --output-format sarif",
+        ));
+    }
     let remote = match a.remote {
         None => None,
         Some(url) => {
@@ -340,6 +367,24 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
             "--write-baseline and --prune-baseline cannot be used with --output-format json, sarif or github",
         ));
     }
+    let stdin = a.paths.iter().any(|p| p.as_os_str() == "-");
+    let conflict = match () {
+        _ if stdin && a.paths.len() > 1 => Some("`-` reads standard input and cannot be used with other paths"),
+        _ if !stdin && a.stdin_filename.is_some() => Some("--stdin-filename needs `-` as the path"),
+        _ if stdin && a.fix => Some("--fix cannot be used with standard input: --diff shows the fixes"),
+        _ if stdin && (a.write_baseline || a.prune_baseline) => {
+            Some("--write-baseline and --prune-baseline cannot be used with standard input")
+        }
+        _ => None,
+    };
+    if let Some(message) = conflict {
+        return Err(error(ErrorKind::ArgumentConflict, message));
+    }
+    let stdin = stdin.then(|| Stdin {
+        named: a.stdin_filename.is_some(),
+        path: a.stdin_filename.unwrap_or_else(|| PathBuf::from("<stdin>")),
+        text: Ok(String::new()),
+    });
     let cwd = std::env::current_dir().unwrap_or_default();
     let baseline = match a.baseline {
         _ if a.no_baseline => None,
@@ -364,6 +409,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
     ignore.dedup();
     Ok(Options {
         paths: a.paths,
+        stdin,
         remote,
         username,
         token,
@@ -383,6 +429,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         show_fixes: a.show_fixes,
         diff: a.diff,
         format: a.output_format,
+        fail_on_warning: a.fail_on_warning,
         skip: a.skip,
         include: a.include,
         verbose: a.verbose,
@@ -400,6 +447,14 @@ impl Options {
             Mode::All
         } else {
             Mode::Safe
+        }
+    }
+
+    /// A file's text, or why it cannot be read.
+    fn read(&self, path: &Path) -> Result<String, String> {
+        match &self.stdin {
+            Some(stdin) => stdin.text.clone(),
+            None => std::fs::read_to_string(path).map_err(read_error),
         }
     }
 }
@@ -587,6 +642,9 @@ fn plan(files: &[PathBuf], o: &Options) -> Result<Plan, String> {
 /// Why a file is not checked: --include, --skip and the config file's.
 /// `rel` is its path from the config file's directory, or as given.
 fn skip_reason(path: &Path, rel: Option<&str>, o: &Options, s: &Settings) -> Option<&'static str> {
+    if o.stdin.as_ref().is_some_and(|stdin| !stdin.named) {
+        return None;
+    }
     let p = path.to_string_lossy();
     let (include, skip) = match &s.config {
         Some(c) => (c.include.as_slice(), c.skip.as_slice()),
@@ -628,21 +686,25 @@ impl Checked {
     fn valid(&self) -> bool {
         self.unreadable.is_none() && !self.report.diagnostics.iter().any(|d| d.severity == Severity::Error)
     }
+
+    /// Whether it fails the run.
+    fn fails(&self, o: &Options) -> bool {
+        !self.valid() || !self.findings.is_empty() || (o.fail_on_warning && !self.report.diagnostics.is_empty())
+    }
 }
 
-/// A file's text, or why it cannot be read.
-fn read(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+fn read_error(e: std::io::Error) -> String {
+    match e.kind() {
         // Jenkins reads a Jenkinsfile as UTF-8: other bytes become U+FFFD.
         std::io::ErrorKind::InvalidData => "not UTF-8; Jenkins reads Jenkinsfiles as UTF-8, so save it as UTF-8".to_string(),
         _ => e.to_string(),
-    })
+    }
 }
 
 /// Check one file, and with --fix rewrite it with the fixes made.
 fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>, libraries: &mut Libraries) -> Checked {
     let mode = o.mode();
-    let src = match read(path) {
+    let src = match o.read(path) {
         Ok(s) => s,
         Err(e) => {
             return Checked {
@@ -656,7 +718,7 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
             }
         }
     };
-    if is_plugins_file(path) {
+    if is_plugins_file(path, &src) {
         return check_plugins_file(src, filter);
     }
     let parsed = fix(&src, libraries.of(path).as_deref(), filter, mode);
@@ -676,10 +738,15 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
     } else {
         findings
     };
+    let mut report = report(&text, path, filter, steps);
+    if o.remote.is_some() {
+        // Jenkins knows the agent types it has.
+        report.diagnostics.retain(|d| d.code != Some(crate::validate::UNKNOWN_AGENT_TYPE));
+    }
     Checked {
         analyzed: analyzed && unreadable.is_none(),
         unreadable,
-        report: report(&text, path, filter, steps),
+        report,
         text,
         findings,
         fixed,
@@ -816,8 +883,15 @@ fn fixed_note(baselines: &Baselines) -> Option<String> {
     Some(note)
 }
 
-pub fn run(o: Options) -> ExitCode {
-    let (files, empty) = expand_paths(&o.paths);
+pub fn run(mut o: Options) -> ExitCode {
+    if let Some(stdin) = &mut o.stdin {
+        let mut text = String::new();
+        stdin.text = std::io::stdin().read_to_string(&mut text).map(|_| text).map_err(read_error);
+    }
+    let (files, empty) = match &o.stdin {
+        Some(stdin) => (vec![stdin.path.clone()], Vec::new()),
+        None => expand_paths(&o.paths),
+    };
     let report = !o.format.is_text();
     if files.is_empty() {
         let dirs: Vec<String> = empty.iter().map(|d| d.display().to_string()).collect();
@@ -835,7 +909,7 @@ pub fn run(o: Options) -> ExitCode {
     // Nothing to check: don't call Jenkins. A report is still written, so
     // that a tool reading it gets an empty one.
     if files.is_empty() && !report {
-        return ExitCode::SUCCESS;
+        return if o.fail_on_warning { ExitCode::FAILURE } else { ExitCode::SUCCESS };
     }
     let plan = match plan(&files, &o) {
         Ok(p) => p,
@@ -844,6 +918,17 @@ pub fn run(o: Options) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // A directory whose files are all skipped has nothing to check either.
+    // Not for files named one by one, which a pre-commit hook passes.
+    let dirs: Vec<String> = o.paths.iter().filter(|p| p.is_dir()).map(|d| d.display().to_string()).collect();
+    let skipped = !files.is_empty() && !dirs.is_empty() && plan.jobs.iter().all(|j| j.skip.is_some());
+    if skipped {
+        eprintln!(
+            "warning: no files to check found in {}: --include, --skip or the config file skips every file found",
+            dirs.join(", ")
+        );
+    }
+    let nothing = o.fail_on_warning && (files.is_empty() || skipped);
     let offline = plan.settings.iter().all(|s| s.steps.is_none());
     if o.verbose && o.remote.is_none() && offline && !report && !o.diff {
         println!("{OFFLINE_NOTE}");
@@ -853,7 +938,7 @@ pub fn run(o: Options) -> ExitCode {
         Err(code) => return code,
     };
     if report || o.diff {
-        return write_report(&plan, &o, &mut baselines);
+        return write_report(&plan, &o, &mut baselines, nothing);
     }
 
     let mode = o.mode();
@@ -861,7 +946,7 @@ pub fn run(o: Options) -> ExitCode {
     let mut counts = [0usize; 3]; // high, medium, low
     let mut fixed = 0;
     let mut fixable = [0usize; 2]; // safe, unsafe
-    let mut passed = true;
+    let mut passed = !nothing;
     let mut known = 0;
     let mut errors = 0;
     let mut warnings = 0;
@@ -922,7 +1007,7 @@ pub fn run(o: Options) -> ExitCode {
                 Severity::Warning => warnings += 1,
             }
         }
-        passed &= c.valid() && c.findings.is_empty();
+        passed &= !c.fails(&o);
         if !c.valid() {
             continue;
         }
@@ -937,7 +1022,7 @@ pub fn run(o: Options) -> ExitCode {
             // Shared library files are never pipelines.
             let library = in_library(path);
             if o.verbose {
-                let kind = if is_plugins_file(path) {
+                let kind = if is_plugins_file(path, &c.text) {
                     "plugins file"
                 } else if library {
                     "shared library"
@@ -1062,7 +1147,7 @@ fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &O
             scope.spawn(move || loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(path) = queue.get(i) else { break };
-                let verdict = match std::fs::read_to_string(path) {
+                let verdict = match o.read(path) {
                     Ok(src) => jenkins.validate(&src),
                     Err(e) => Verdict::Invalid(format!("Error reading file: {e}")),
                 };
@@ -1133,11 +1218,11 @@ fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &O
 }
 
 /// --output-format json, sarif or github, or --diff: the report of every
-/// file.
-fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode {
+/// file. `nothing`: --fail-on-warning with no file to check.
+fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines, nothing: bool) -> ExitCode {
     let mode = o.mode();
     let mut unreadable = false;
-    let mut flagged = false;
+    let mut flagged = nothing;
     let mut changed = false;
     let mut items = Vec::new();
     let mut checked = Vec::new();
@@ -1146,7 +1231,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
         let path = &job.path;
         let name = path.to_string_lossy().into_owned();
         if o.diff {
-            let src = match read(path) {
+            let src = match o.read(path) {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("{name}: {e}");
@@ -1183,7 +1268,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
             }
             continue;
         }
-        flagged |= !c.valid() || !c.findings.is_empty();
+        flagged |= c.fails(o);
         match o.format {
             Format::Json => items.push(serde_json::to_value(file_json(&name, &c.report, &c.findings, &c.fixed)).unwrap_or_default()),
             Format::Github => print!("{}", github_annotations(&name, &c.report, &c.findings)),
@@ -1211,8 +1296,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
     }
 }
 
-/// "1 error, 3 warnings. ", to lead the summary: they are not findings, and
-/// warnings do not fail the run.
+/// "1 error, 3 warnings. ", to lead the summary: they are not findings.
 fn tally(errors: usize, warnings: usize) -> String {
     let parts: Vec<String> = [(errors, "error"), (warnings, "warning")]
         .iter()

@@ -3,7 +3,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
 const VALID: &str = "pipeline {\n  agent any\n  stages { stage('a') { steps { echo 'a' } } }\n}\n";
@@ -41,6 +41,16 @@ fn done(o: Output) -> Run {
 
 fn run(dir: &Path, args: &[&str]) -> Run {
     done(command(dir).args(args).output().unwrap())
+}
+
+/// Run with `input` on standard input.
+fn pipe(dir: &Path, args: &[&str], input: &[u8]) -> Run {
+    let mut c = command(dir);
+    c.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    // A usage error exits without reading it.
+    let _ = child.stdin.take().unwrap().write_all(input);
+    done(child.wait_with_output().unwrap())
 }
 
 fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
@@ -555,6 +565,10 @@ fn usage_errors() {
         (
             &["--diff", "--output-format", "json", "J"],
             "--diff cannot be used with --output-format json, sarif or github",
+        ),
+        (
+            &["--diff", "--fail-on-warning", "J"],
+            "'--diff' cannot be used with '--fail-on-warning'",
         ),
         (&["--fix=all", "J"], "unexpected value 'all' for '--fix' found"),
         (
@@ -1205,6 +1219,121 @@ fn steps_file() {
     );
 }
 
+/// Warnings, and finding nothing to check, fail the run when asked.
+#[test]
+fn fail_on_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Warn.jenkinsfile", &step_pipeline("junit testResultz: 'a.xml'"));
+    write(dir.path(), "Jenkinsfile", VALID);
+    for format in ["full", "concise", "json", "github"] {
+        let args = ["--output-format", format, "Warn.jenkinsfile"];
+        let plain = run(dir.path(), &args);
+        let strict = run(dir.path(), &[&["--fail-on-warning"], &args[..]].concat());
+        assert_eq!((plain.code, strict.code), (0, 1), "{format}");
+        assert_eq!((plain.out, plain.err), (strict.out, strict.err), "{format}");
+        let r = run(dir.path(), &["--fail-on-warning", "--output-format", format, "Jenkinsfile"]);
+        assert_eq!(r.code, 0, "{format}");
+    }
+    // SARIF exits with 0 so that the report can be uploaded: the two do not go together.
+    let r = run(dir.path(), &["--fail-on-warning", "--output-format", "sarif", "Warn.jenkinsfile"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.err
+            .starts_with("error: --fail-on-warning cannot be used with --output-format sarif\n"),
+        "{}",
+        r.err
+    );
+    // A warning that is turned off does not count.
+    let r = run(
+        dir.path(),
+        &["--fail-on-warning", "--ignore", "invalid-step-parameter", "Warn.jenkinsfile"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+
+    // With --remote, Jenkins decides about an agent type from a plugin.
+    let jenkins = fake_jenkins(200);
+    write(
+        dir.path(),
+        "Ecs.jenkinsfile",
+        &VALID.replace("agent any", "agent { ecs { inheritFrom 'a' } }"),
+    );
+    let r = run(dir.path(), &["--fail-on-warning", "Ecs.jenkinsfile"]);
+    assert_eq!(r.code, 1);
+    let r = run(dir.path(), &["--fail-on-warning", "--remote", &jenkins.url, "Ecs.jenkinsfile"]);
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
+
+    let empty = tempfile::tempdir().unwrap();
+    for args in [
+        &["--fail-on-warning", "."][..],
+        &["--fail-on-warning", "--output-format", "json", "."],
+    ] {
+        let r = run(empty.path(), args);
+        assert_eq!((r.code, r.err.as_str()), (1, "warning: no files to check found in .\n"), "{args:?}");
+    }
+}
+
+#[test]
+fn every_file_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", VALID);
+    write(dir.path(), "ci/Jenkinsfile", VALID);
+    let warning = "warning: no files to check found in .: --include, --skip or the config file skips every file found\n";
+    // A pattern that leaves nothing, such as a typo.
+    for args in [
+        &["--include", "*.jenkinsfle", "."][..],
+        &["--skip", "Jenkinsfile", "."],
+        &["--output-format", "json", "--include", "*.jenkinsfle", "."],
+    ] {
+        let r = run(dir.path(), args);
+        assert_eq!((r.code, r.err.as_str()), (0, warning), "{args:?}");
+        let r = run(dir.path(), &[&["--fail-on-warning"], args].concat());
+        assert_eq!((r.code, r.err.as_str()), (1, warning), "{args:?}");
+    }
+    write(dir.path(), ".jenkins-lint.yml", "skip: [\"**\"]\n");
+    let r = run(dir.path(), &["--fail-on-warning", "."]);
+    assert_eq!((r.code, r.err.as_str()), (1, warning));
+    // Not when some file is checked.
+    let r = run(dir.path(), &["--no-config", "--fail-on-warning", "--skip", "ci/*", "."]);
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
+    // Not for files named one by one, which a pre-commit hook passes.
+    let r = run(dir.path(), &["--fail-on-warning", "Jenkinsfile", "ci/Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "", ""));
+}
+
+#[test]
+fn a_pipeline_in_a_text_file() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile.txt", INJECTION);
+    write(dir.path(), "old/release.txt", SCRIPTED);
+    write(dir.path(), "docker/jenkins-plugins.txt", "git\n");
+    let r = run(dir.path(), &["Jenkinsfile.txt"]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert!(
+        r.out.contains("high[script-injection]") && r.out.contains(" --> Jenkinsfile.txt:4:14"),
+        "{}",
+        r.out
+    );
+    // By name, a .txt file is a plugins.txt unless it holds a pipeline.
+    let r = run(dir.path(), &["-v", "old/release.txt", "docker/jenkins-plugins.txt"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(r.out.contains("old/release.txt: Valid (Scripted)"), "{}", r.out);
+    assert!(r.out.contains("docker/jenkins-plugins.txt: Valid (plugins file)"), "{}", r.out);
+    // A list of plugins named after a Jenkinsfile is still one.
+    write(dir.path(), "docker/Jenkinsfile-plugins.txt", "git\n");
+    let r = run(dir.path(), &["-v", "docker/Jenkinsfile-plugins.txt"]);
+    assert!(
+        r.out.contains("Jenkinsfile-plugins.txt: Valid (plugins file)"),
+        "{}{}",
+        r.out,
+        r.err
+    );
+    // A search finds only the one named after a Jenkinsfile.
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert!(r.out.starts_with("Jenkinsfile.txt:4:14: high: script-injection"), "{}", r.out);
+    assert!(!r.out.contains("release.txt") && !r.out.contains("plugins.txt"), "{}", r.out);
+}
+
 #[test]
 fn plugins_file() {
     let dir = tempfile::tempdir().unwrap();
@@ -1528,6 +1657,42 @@ fn input_is_followed_into_library_steps() {
 }
 
 #[test]
+fn values_are_followed_into_library_classes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    write(
+        dir.path(),
+        "src/org/example/Git.groovy",
+        "package org.example\nclass Git {\n  def steps\n  void checkout(String branch) {\n    steps.sh \"git checkout ${branch}\"\n  }\n}\n",
+    );
+    write(
+        dir.path(),
+        "ci/Jenkinsfile",
+        "node {\n  def git = new org.example.Git(steps: this)\n  git.checkout(env.CHANGE_BRANCH)\n}\n",
+    );
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1);
+    // Without `ci/`, which is `ci\` on Windows.
+    let line = "Jenkinsfile:3:16: high: script-injection: CHANGE_BRANCH is the name of the pull request's branch, \
+                and in src/org/example/Git.groovy:5, Groovy puts it into branch ";
+    assert!(r.out.contains(line), "{}", r.out);
+    assert!(r.out.contains("1 finding (1 high)"), "{}", r.out);
+    // Alone, the file has the same finding, and the class has none of its own.
+    let alone = run(&dir.path().join("ci"), &["--output-format", "concise", "Jenkinsfile"]);
+    assert!(alone.out.contains("in src/org/example/Git.groovy:5, "), "{}", alone.out);
+    let class = run(dir.path(), &["src"]);
+    assert_eq!((class.code, class.out.as_str()), (0, "No problems found in 1 file.\n"));
+    // A class that does not parse is not followed.
+    write(
+        dir.path(),
+        "src/org/example/Git.groovy",
+        "class Git {\n  void checkout(String branch) {\n",
+    );
+    let r = run(dir.path(), &["ci/Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str()), (0, "No problems found in 1 file.\n"));
+}
+
+#[test]
 fn a_library_step_s_own_problems_stay_in_its_file() {
     let dir = library();
     write(
@@ -1619,4 +1784,108 @@ fn a_fix_leaves_calls_into_the_library() {
     assert!(r.out.contains("Found 2 findings (1 fixed, 1 remaining)."), "{}", r.out);
     let text = std::fs::read_to_string(dir.path().join("Jenkinsfile")).unwrap();
     assert!(text.contains("deploy(TOKEN)\nsh 'x \"$TOKEN\"'"), "{text}");
+}
+
+#[test]
+fn a_dash_checks_standard_input() {
+    let dir = tempfile::tempdir().unwrap();
+    for command in [&[][..], &["check"]] {
+        let r = pipe(dir.path(), &[command, &["-"]].concat(), VALID.as_bytes());
+        assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "No problems found in 1 file.\n", ""));
+    }
+    let broken = INJECTION.replace("agent any", "agent");
+    let r = pipe(dir.path(), &["--output-format", "concise", "-"], broken.as_bytes());
+    assert_eq!(r.code, 1);
+    assert!(r.err.starts_with("<stdin>:2:3: error: Not a valid section definition"), "{}", r.err);
+    assert!(r.out.starts_with("<stdin>:4:14: high: script-injection: CHANGE_TITLE"), "{}", r.out);
+    let r = pipe(dir.path(), &["-"], broken.as_bytes());
+    assert!(r.err.contains("\n --> <stdin>:2:3\n"), "{}", r.err);
+    let r = pipe(dir.path(), &["--output-format", "json", "-"], INJECTION.as_bytes());
+    assert_eq!(r.code, 1);
+    assert!(r.out.starts_with("[{\"file\":\"<stdin>\",\"declarative\":true,"), "{}", r.out);
+    let r = pipe(dir.path(), &["--diff", "--unsafe-fixes", "-"], LEAK.as_bytes());
+    assert_eq!(r.code, 1);
+    assert!(r.out.starts_with("--- <stdin>\n+++ <stdin>\n"), "{}", r.out);
+    assert!(r.out.contains("+    sh 'deploy --token \"$TOKEN\"'\n"), "{}", r.out);
+    let r = pipe(dir.path(), &["-"], b"pipeline { agent \xff }");
+    assert_eq!(r.code, 1);
+    assert!(r.err.starts_with("Error reading file <stdin>: not UTF-8"), "{}", r.err);
+}
+
+#[test]
+fn standard_input_can_have_a_file_name() {
+    // The findings of Jenkinsfile are in the baseline.
+    let dir = baselined();
+    let r = pipe(dir.path(), &["-"], TWO.as_bytes());
+    assert_eq!(r.code, 1, "{}", r.out);
+    let r = pipe(dir.path(), &["--stdin-filename", "Jenkinsfile", "-"], TWO.as_bytes());
+    assert_eq!((r.code, r.out.as_str()), (0, "No new findings, 2 in the baseline\n"));
+    // The file itself is not read, and need not exist.
+    let r = pipe(
+        dir.path(),
+        &["--output-format", "concise", "--stdin-filename", "ci/Jenkinsfile", "-"],
+        LEAK.as_bytes(),
+    );
+    assert_eq!(r.code, 1);
+    assert!(r.out.starts_with("ci/Jenkinsfile:2:24: high: secret-interpolation"), "{}", r.out);
+    // The name says what kind of file it is.
+    std::fs::create_dir(dir.path().join("vars")).unwrap();
+    let r = pipe(dir.path(), &["-v", "--stdin-filename", "vars/greet.groovy", "-"], HELPER.as_bytes());
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.out.contains("Valid (shared library)"), "{}", r.out);
+}
+
+#[test]
+fn the_config_applies_to_standard_input() {
+    let dir = configured(
+        "skip: [\"/test/**\"]\ninclude: [\"Jenkinsfile\"]\nmin-severity: high\nrules:\n  script-injection:\n    disable: true\n",
+    );
+    let r = pipe(dir.path(), &["-"], IMAGE.as_bytes());
+    assert_eq!((r.code, r.out.as_str()), (0, "No problems found in 1 file.\n"), "{}", r.err);
+    let r = pipe(dir.path(), &["--no-config", "-"], IMAGE.as_bytes());
+    assert_eq!(r.code, 1, "{}", r.out);
+    // Without a name, no pattern leaves it out. With one, they apply.
+    let r = pipe(dir.path(), &["-v", "--stdin-filename", "test/Jenkinsfile", "-"], IMAGE.as_bytes());
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.out.contains("Skipped (matches skip pattern)"), "{}", r.out);
+}
+
+#[test]
+fn standard_input_is_sent_to_jenkins() {
+    let jenkins = fake_jenkins(200);
+    let dir = tempfile::tempdir().unwrap();
+    let r = pipe(dir.path(), &["--remote", &jenkins.url, "-v", "-"], VALID.as_bytes());
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.out.contains("✓ <stdin>: Valid\n  Jenkinsfile successfully validated.\n"),
+        "{}",
+        r.out
+    );
+    assert_eq!(*jenkins.requests.lock().unwrap(), [(None, VALID.to_string())]);
+}
+
+#[test]
+fn standard_input_usage_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", VALID);
+    for (args, message) in [
+        (
+            &["-", "Jenkinsfile"][..],
+            "`-` reads standard input and cannot be used with other paths",
+        ),
+        (&["--stdin-filename", "J", "Jenkinsfile"], "--stdin-filename needs `-` as the path"),
+        (&["--fix", "-"], "--fix cannot be used with standard input: --diff shows the fixes"),
+        (
+            &["--write-baseline", "-"],
+            "--write-baseline and --prune-baseline cannot be used with standard input",
+        ),
+        (
+            &["--prune-baseline", "-"],
+            "--write-baseline and --prune-baseline cannot be used with standard input",
+        ),
+    ] {
+        let r = pipe(dir.path(), args, VALID.as_bytes());
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(r.err.contains(message), "{args:?}: {}", r.err);
+    }
 }

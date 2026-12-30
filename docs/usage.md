@@ -53,6 +53,27 @@ With `--verbose`, an offline run also starts by saying what it does not check:
 note: checking offline: step parameters are checked against the latest version of each plugin, and step names and other plugin-dependent checks are skipped. Pass --plugins, --steps or --remote to check them against your plugins.
 ```
 
+## Standard input
+
+`-` as the path checks what is piped in, such as a pipeline that is not in a
+file yet:
+
+```bash
+cat Jenkinsfile | jenkins-lint -
+```
+
+It is reported as `<stdin>`. `--stdin-filename` gives it the name of the file
+it is for. The [baseline](baseline.md) and the patterns of the
+[config file](configuration.md) then apply as they do to that file, and a name
+in `vars/` or a `plugins.txt` is checked as what it is:
+
+```bash
+jenkins-lint --stdin-filename vars/deploy.groovy - < draft.groovy
+```
+
+The file itself is not read, and need not exist. `--fix` has no file to
+write here: `--diff` prints the fixes instead.
+
 ## Checking a directory
 
 A directory is searched recursively, in every mode:
@@ -66,6 +87,7 @@ jenkins-lint pipelines/ Jenkinsfile
 |---|---|
 | `Jenkinsfile` and `*.jenkinsfile`, in any case | Always |
 | Other `Jenkinsfile*`, like `Jenkinsfile_k8s` | If it contains a pipeline or runs code |
+| `Jenkinsfile*.txt` and `*.jenkinsfile.txt` | If it contains a pipeline |
 | Files without an extension under a `Jenkinsfile.d/` directory | If it contains a pipeline or runs code |
 | `*.groovy` | If it contains a pipeline |
 | `*.groovy` under any `vars/` or `src/` directory | Always, but not under Maven or Gradle's `src/main/`, `src/test/` or `src/it/` |
@@ -80,7 +102,9 @@ Groovy helpers are left out. So are notes and copies such as
 
 A pipeline with any other name, like `ci/deploy.pipeline`, is not found. Pass
 its path as well: `jenkins-lint . ci/deploy.pipeline`. A `.txt` file given by
-name, like `docker/jenkins-plugins.txt`, is read as a plugins.txt.
+name, like `docker/jenkins-plugins.txt`, is read as a plugins.txt, unless it
+contains a pipeline, or is named after a Jenkinsfile and is not a list of
+plugins.
 
 Directories of tools are left out: `.git`, `.venv`, `venv`, `.tox`,
 `node_modules`, `target`, `site`, `__pycache__` and the like, and `build` next
@@ -90,8 +114,11 @@ are not followed. Files are checked in sorted order, and a file found twice is
 checked once. [`--include` and `--skip`](#filtering-files) apply to the files
 found.
 
-A run that finds no files to check prints a warning and exits with `0`. When
-only some of the directories have none, `--verbose` names them.
+A run that finds no files to check prints a warning and exits with `0`, or
+`1` with `--fail-on-warning`. So does a run on a directory where `--include`,
+`--skip` or the config file leaves out every file found, as a typo in a
+pattern does. Files named one by one and skipped are not reported. When only
+some of the directories have none, `--verbose` names them.
 
 ## Shared library steps
 
@@ -103,13 +130,28 @@ passes into the step. The library is the nearest `vars/` directory at or above
 the file, up to the Git root. It is read even when only the Jenkinsfile is
 checked, as in a pre-commit hook.
 
+The same goes for a method of a class in the `src/` beside that `vars/`, or in
+the nearest `src/` when there is no `vars/`:
+
+```groovy
+def git = new org.example.Git(this)
+git.checkout(params.BRANCH)                  // a variable set to a new object
+new org.example.Git(this).checkout(params.BRANCH)
+org.example.Git.tag(this, params.TAG)        // a static method
+```
+
+A class named without its package, as in `new Git(this)` or `Git.tag(...)`, is
+found when one file under `src/` has that name. What a constructor keeps in a
+field is not followed.
+
 A library from another repository, loaded with `@Library`, is not followed.
 
 ## Exit codes
 
 The exit code is `0` when every file passes: Jenkins would accept it and it
 has no security finding. It is `1` when any file has an error, a finding, or
-could not be checked. See [Exit codes](cli.md#exit-codes) for `--fix`, `--diff` and
+could not be checked. Warnings do not change it, unless you pass
+`--fail-on-warning`. See [Exit codes](cli.md#exit-codes) for `--fix`, `--diff` and
 `--output-format sarif`.
 
 ## Security checks
