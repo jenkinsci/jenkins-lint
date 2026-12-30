@@ -1566,12 +1566,7 @@ fn standard_input_can_have_a_file_name() {
         LEAK.as_bytes(),
     );
     assert_eq!(r.code, 1);
-    let name = Path::new("ci").join("Jenkinsfile");
-    assert!(
-        r.out.starts_with(&format!("{}:2:24: high: secret-interpolation", name.display())),
-        "{}",
-        r.out
-    );
+    assert!(r.out.starts_with("ci/Jenkinsfile:2:24: high: secret-interpolation"), "{}", r.out);
     // The name says what kind of file it is.
     std::fs::create_dir(dir.path().join("vars")).unwrap();
     let r = pipe(dir.path(), &["-v", "--stdin-filename", "vars/greet.groovy", "-"], HELPER.as_bytes());
