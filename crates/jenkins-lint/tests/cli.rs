@@ -1492,7 +1492,8 @@ fn values_are_followed_into_library_classes() {
     );
     let r = run(dir.path(), &["--output-format", "concise", "."]);
     assert_eq!(r.code, 1);
-    let line = "ci/Jenkinsfile:3:16: high: script-injection: CHANGE_BRANCH is the name of the pull request's branch, \
+    // Without `ci/`, which is `ci\` on Windows.
+    let line = "Jenkinsfile:3:16: high: script-injection: CHANGE_BRANCH is the name of the pull request's branch, \
                 and in src/org/example/Git.groovy:5, Groovy puts it into branch ";
     assert!(r.out.contains(line), "{}", r.out);
     assert!(r.out.contains("1 finding (1 high)"), "{}", r.out);

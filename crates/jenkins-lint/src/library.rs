@@ -32,8 +32,8 @@ pub struct File {
     code: OnceCell<Option<Vec<Stmt>>>,
 }
 
-/// How many files under src/ are looked at.
-const MAX_CLASSES: usize = 5000;
+/// How many files and directories under src/ are looked at.
+const MAX_ENTRIES: usize = 20_000;
 
 impl File {
     fn new(path: PathBuf, name: String, class: bool) -> File {
@@ -124,16 +124,16 @@ fn classes(src: &Path) -> HashMap<String, Vec<File>> {
             let Some(file) = path.file_name().and_then(|n| n.to_str()) else {
                 continue;
             };
+            seen += 1;
+            if seen > MAX_ENTRIES {
+                return out;
+            }
             let name = format!("{name}/{file}");
             // A link is not followed: it can lead out of the project.
             let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
             if meta.is_dir() {
                 dirs.push((path, name));
             } else if meta.is_file() && path.extension().is_some_and(|e| e == "groovy") {
-                seen += 1;
-                if seen > MAX_CLASSES {
-                    return out;
-                }
                 let stem = file.trim_end_matches(".groovy").to_string();
                 out.entry(stem).or_default().push(File::new(path, name, true));
             }
