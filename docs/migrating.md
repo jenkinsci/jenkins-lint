@@ -1,9 +1,9 @@
 # Migrating to 2.0
 
-jenkins-lint 2.0 is the project that was called `jenkinsfilelint` until
-1.7.2, rebuilt around the offline check and rewritten in Rust. 2.0 keeps no
+jenkins-lint 2.0 is the project that was called `jenkinsfilelint` in 1.x,
+rebuilt around the offline check and rewritten in Rust. 2.0 keeps no
 aliases for the old names and options: change them once, with the table
-below. `jenkinsfilelint` 1.7.2 stays on PyPI as its last release, and is not
+below. `jenkinsfilelint` 1.7.3 stays on PyPI as its last release, and is not
 updated.
 
 ## Old and new

@@ -11,11 +11,22 @@ files with your Jenkins, which knows its plugins.
 
 ```console
 $ jenkins-lint Jenkinsfile
-Jenkinsfile:2:5: error: Not a valid section definition: "agent". Some extra configuration is required.
-Jenkinsfile:9:9: error: Expected one of "steps", "stages", or "parallel" for stage "Test"
-Jenkinsfile:14:36: high: script-injection: CHANGE_BRANCH is the name of the pull request's branch, and Groovy interpolates it into the sh script: ...
-  docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
-1 finding (1 high)
+error: Invalid condition "alway" - valid conditions are [always, changed, fixed, regression, aborted, success, unsuccessful, unstable, failure, notBuilt, cleanup]
+  --> Jenkinsfile:19:9
+   |
+19 |         alway {
+   |         ^
+
+high[secret-interpolation]: TOKEN is a secret, and Groovy interpolates it into the sh script: the process arguments show it, and shell metacharacters in it run. Use single quotes, as in sh '... "$TOKEN" ...', so that the shell reads it from the environment.
+  --> Jenkinsfile:13:45
+   |
+13 |                     sh "npm publish --token ${TOKEN}"
+   |                                             ^^^^^^^^
+   |
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
+
+1 error. 1 finding (1 high)
+No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
 ```
 
 ## Install
@@ -34,7 +45,7 @@ As a [pre-commit](https://pre-commit.com/) hook:
 ```yaml
 repos:
   - repo: https://github.com/jenkinsci/jenkins-lint
-    rev: # the latest version
+    rev: vX.Y.Z  # the latest release
     hooks:
       - id: jenkins-lint
 ```
@@ -58,15 +69,17 @@ and `2` for usage errors. Warnings do not fail the run.
 
 ```json
 [{"file": "Jenkinsfile", "declarative": true, "diagnostics": [
-  {"line": 2, "column": 5, "severity": "error", "message": "Not a valid section definition: ..."}],
+  {"line": 2, "column": 5, "severity": "error", "code": "invalid-pipeline", "message": "Not a valid section definition: ..."}],
   "findings": [], "fixed": []},
  {"file": "vars/notify.groovy", "declarative": false, "diagnostics": [], "findings": [], "fixed": []},
  {"file": "missing", "error": "No such file or directory (os error 2)"}]
 ```
 
 `declarative` is `false` when the file has no `pipeline` block (a Scripted
-Pipeline, a shared-library step, plain Groovy): its Groovy syntax was checked,
-but there was no Declarative structure to check.
+Pipeline, a shared-library step, plain Groovy): its Groovy syntax and the
+security rules were checked, but there was no Declarative structure to check.
+[Coding agents](https://jenkinsci.github.io/jenkins-lint/agents/#json-output)
+lists every field.
 
 ## What it checks
 
@@ -82,6 +95,10 @@ but there was no Declarative structure to check.
   and their nesting; `post` conditions; `matrix` axes and excludes; steps that
   are blocked in Declarative (`stage`, `properties`, mixed `parallel`);
   `pipeline {}` inside the block of another step (`node { pipeline { } }`).
+- **Security**, in Declarative and Scripted Pipelines and shared libraries:
+  secrets and pull request input interpolated into shell steps, unpinned
+  libraries and images, steps of vulnerable or deprecated plugins, and more.
+  See the [rules](https://jenkinsci.github.io/jenkins-lint/rules/).
 
 ## Steps and plugins
 
@@ -101,8 +118,7 @@ See [Checking steps offline](https://jenkinsci.github.io/jenkins-lint/steps/).
 Anything else that depends on the controller:
 
 - agent types added by plugins (reported as a warning, not an error),
-- tool installations configured on the controller,
-- script-security sandbox rules.
+- tool installations configured on the controller.
 
 Use `jenkins-lint --remote` with your Jenkins for those.
 
