@@ -2003,6 +2003,7 @@ impl Parser {
             let brace = |p: &'static str, line, col| Token {
                 kind: TokKind::Punct(p),
                 pos: Pos { line, col },
+                end: Pos { line, col: col + 1 },
                 nl_before: false,
             };
             let (start, end) = (raw.span.start, raw.span.end);

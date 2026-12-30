@@ -6,6 +6,13 @@ pub struct Pos {
     pub col: usize,
 }
 
+impl Pos {
+    /// One character on, in the same line.
+    pub fn next(self) -> Pos {
+        Pos { col: self.col + 1, ..self }
+    }
+}
+
 /// A range of source text, from `start` up to but not including `end`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Span {
@@ -22,6 +29,8 @@ pub enum Severity {
 #[derive(Debug, Clone)]
 pub struct Diagnostic {
     pub pos: Pos,
+    /// Where it ends: after the token at `pos`, or one character on.
+    pub end: Pos,
     pub severity: Severity,
     pub message: String,
     /// What it is about, for SARIF, JSON and ignore comments: a code of
@@ -42,6 +51,7 @@ impl Diagnostic {
     pub fn error(pos: Pos, message: impl Into<String>) -> Self {
         Diagnostic {
             pos,
+            end: pos.next(),
             severity: Severity::Error,
             message: message.into(),
             code: None,
@@ -50,6 +60,7 @@ impl Diagnostic {
     pub fn warning(pos: Pos, message: impl Into<String>) -> Self {
         Diagnostic {
             pos,
+            end: pos.next(),
             severity: Severity::Warning,
             message: message.into(),
             code: None,

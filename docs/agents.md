@@ -22,6 +22,9 @@ Fix every error and finding until it exits 0. Don't silence findings with
 
 Claude Code reads `CLAUDE.md` instead: put the same lines there.
 
+An agent can also check a pipeline before it writes the file, by piping it
+in: `jenkins-lint check -`. See [Standard input](usage.md#standard-input).
+
 ## JSON output
 
 For scripts and tools, `--output-format json` prints one array with an object
@@ -36,9 +39,12 @@ for each file checked:
       {
         "line": 12,
         "column": 20,
+        "end_line": 12,
+        "end_column": 51,
         "severity": "warning",
         "code": "single-quoted-placeholder",
-        "message": "Groovy does not fill in ${env.BUILD_ID} in a single-quoted string, ..."
+        "message": "Groovy does not fill in ${env.BUILD_ID} in a single-quoted string, ...",
+        "help": "https://jenkinsci.github.io/jenkins-lint/errors/#single-quoted-placeholder"
       }
     ],
     "findings": [
@@ -71,9 +77,19 @@ for each file checked:
 |---|---|
 | `file` | The path, as it was given or found |
 | `declarative` | The file has a `pipeline { }` block that was checked |
-| `diagnostics` | [Errors and warnings](errors.md): `line`, `column`, `severity` (`error` or `warning`), `code` and `message` |
+| `diagnostics` | [Errors and warnings](errors.md), below |
 | `findings` | Results of the [security rules](rules/README.md), below |
 | `fixed` | Findings that `--fix` fixed, in the same shape |
+
+Each error or warning has:
+
+| Field | Means |
+|---|---|
+| `line`, `column`, `end_line`, `end_column` | Where it is: the word or string it starts at |
+| `severity` | `error` or `warning` |
+| `code` | Its name, as `--ignore` and ignore comments name it. `invalid-pipeline` for what Jenkins would reject |
+| `message` | What is wrong, as Jenkins words it where Jenkins reports it too |
+| `help` | Its section of [Errors and warnings](errors.md) |
 
 Each finding has:
 
@@ -89,7 +105,8 @@ Each finding has:
 | `fix` | The edits that `--fix` makes, or `null`. `disposition` is `safe`, or `unsafe` for edits that need `--unsafe-fixes` |
 | `related` | Other places that explain it, such as the line where a value was read, each with a `message` |
 
-Lines and columns start at 1 and count characters. A file that can't be read
+Lines and columns start at 1 and count characters. An end is the first
+character after it. A file that can't be read
 is an object with only `file` and `error`. Findings in the
 [baseline](baseline.md) are left out. The exit code is the same as with other
 formats: see [Exit codes](cli.md#exit-codes).

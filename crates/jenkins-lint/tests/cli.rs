@@ -3,7 +3,7 @@
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
 
 const VALID: &str = "pipeline {\n  agent any\n  stages { stage('a') { steps { echo 'a' } } }\n}\n";
@@ -41,6 +41,16 @@ fn done(o: Output) -> Run {
 
 fn run(dir: &Path, args: &[&str]) -> Run {
     done(command(dir).args(args).output().unwrap())
+}
+
+/// Run with `input` on standard input.
+fn pipe(dir: &Path, args: &[&str], input: &[u8]) -> Run {
+    let mut c = command(dir);
+    c.args(args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = c.spawn().unwrap();
+    // A usage error exits without reading it.
+    let _ = child.stdin.take().unwrap().write_all(input);
+    done(child.wait_with_output().unwrap())
 }
 
 fn write(dir: &Path, name: &str, text: &str) -> PathBuf {
@@ -1513,4 +1523,113 @@ fn a_fix_leaves_calls_into_the_library() {
     assert!(r.out.contains("Found 2 findings (1 fixed, 1 remaining)."), "{}", r.out);
     let text = std::fs::read_to_string(dir.path().join("Jenkinsfile")).unwrap();
     assert!(text.contains("deploy(TOKEN)\nsh 'x \"$TOKEN\"'"), "{text}");
+}
+
+#[test]
+fn a_dash_checks_standard_input() {
+    let dir = tempfile::tempdir().unwrap();
+    for command in [&[][..], &["check"]] {
+        let r = pipe(dir.path(), &[command, &["-"]].concat(), VALID.as_bytes());
+        assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "No problems found in 1 file.\n", ""));
+    }
+    let broken = INJECTION.replace("agent any", "agent");
+    let r = pipe(dir.path(), &["--output-format", "concise", "-"], broken.as_bytes());
+    assert_eq!(r.code, 1);
+    assert!(r.err.starts_with("<stdin>:2:3: error: Not a valid section definition"), "{}", r.err);
+    assert!(r.out.starts_with("<stdin>:4:14: high: script-injection: CHANGE_TITLE"), "{}", r.out);
+    let r = pipe(dir.path(), &["-"], broken.as_bytes());
+    assert!(r.err.contains("\n --> <stdin>:2:3\n"), "{}", r.err);
+    let r = pipe(dir.path(), &["--output-format", "json", "-"], INJECTION.as_bytes());
+    assert_eq!(r.code, 1);
+    assert!(r.out.starts_with("[{\"file\":\"<stdin>\",\"declarative\":true,"), "{}", r.out);
+    let r = pipe(dir.path(), &["--diff", "--unsafe-fixes", "-"], LEAK.as_bytes());
+    assert_eq!(r.code, 1);
+    assert!(r.out.starts_with("--- <stdin>\n+++ <stdin>\n"), "{}", r.out);
+    assert!(r.out.contains("+    sh 'deploy --token \"$TOKEN\"'\n"), "{}", r.out);
+    let r = pipe(dir.path(), &["-"], b"pipeline { agent \xff }");
+    assert_eq!(r.code, 1);
+    assert!(r.err.starts_with("Error reading file <stdin>: not UTF-8"), "{}", r.err);
+}
+
+#[test]
+fn standard_input_can_have_a_file_name() {
+    // The findings of Jenkinsfile are in the baseline.
+    let dir = baselined();
+    let r = pipe(dir.path(), &["-"], TWO.as_bytes());
+    assert_eq!(r.code, 1, "{}", r.out);
+    let r = pipe(dir.path(), &["--stdin-filename", "Jenkinsfile", "-"], TWO.as_bytes());
+    assert_eq!((r.code, r.out.as_str()), (0, "No new findings, 2 in the baseline\n"));
+    // The file itself is not read, and need not exist.
+    let r = pipe(
+        dir.path(),
+        &["--output-format", "concise", "--stdin-filename", "ci/Jenkinsfile", "-"],
+        LEAK.as_bytes(),
+    );
+    assert_eq!(r.code, 1);
+    let name = Path::new("ci").join("Jenkinsfile");
+    assert!(
+        r.out.starts_with(&format!("{}:2:24: high: secret-interpolation", name.display())),
+        "{}",
+        r.out
+    );
+    // The name says what kind of file it is.
+    std::fs::create_dir(dir.path().join("vars")).unwrap();
+    let r = pipe(dir.path(), &["-v", "--stdin-filename", "vars/greet.groovy", "-"], HELPER.as_bytes());
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.out.contains("Valid (shared library)"), "{}", r.out);
+}
+
+#[test]
+fn the_config_applies_to_standard_input() {
+    let dir = configured(
+        "skip: [\"/test/**\"]\ninclude: [\"Jenkinsfile\"]\nmin-severity: high\nrules:\n  script-injection:\n    disable: true\n",
+    );
+    let r = pipe(dir.path(), &["-"], IMAGE.as_bytes());
+    assert_eq!((r.code, r.out.as_str()), (0, "No problems found in 1 file.\n"), "{}", r.err);
+    let r = pipe(dir.path(), &["--no-config", "-"], IMAGE.as_bytes());
+    assert_eq!(r.code, 1, "{}", r.out);
+    // Without a name, no pattern leaves it out. With one, they apply.
+    let r = pipe(dir.path(), &["-v", "--stdin-filename", "test/Jenkinsfile", "-"], IMAGE.as_bytes());
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(r.out.contains("Skipped (matches skip pattern)"), "{}", r.out);
+}
+
+#[test]
+fn standard_input_is_sent_to_jenkins() {
+    let jenkins = fake_jenkins(200);
+    let dir = tempfile::tempdir().unwrap();
+    let r = pipe(dir.path(), &["--remote", &jenkins.url, "-v", "-"], VALID.as_bytes());
+    assert_eq!(r.code, 0, "{}", r.err);
+    assert!(
+        r.out.contains("✓ <stdin>: Valid\n  Jenkinsfile successfully validated.\n"),
+        "{}",
+        r.out
+    );
+    assert_eq!(*jenkins.requests.lock().unwrap(), [(None, VALID.to_string())]);
+}
+
+#[test]
+fn standard_input_usage_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", VALID);
+    for (args, message) in [
+        (
+            &["-", "Jenkinsfile"][..],
+            "`-` reads standard input and cannot be used with other paths",
+        ),
+        (&["--stdin-filename", "J", "Jenkinsfile"], "--stdin-filename needs `-` as the path"),
+        (&["--fix", "-"], "--fix cannot be used with standard input: --diff shows the fixes"),
+        (
+            &["--write-baseline", "-"],
+            "--write-baseline and --prune-baseline cannot be used with standard input",
+        ),
+        (
+            &["--prune-baseline", "-"],
+            "--write-baseline and --prune-baseline cannot be used with standard input",
+        ),
+    ] {
+        let r = pipe(dir.path(), args, VALID.as_bytes());
+        assert_eq!(r.code, 2, "{args:?}");
+        assert!(r.err.contains(message), "{args:?}: {}", r.err);
+    }
 }

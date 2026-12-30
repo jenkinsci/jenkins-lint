@@ -11,7 +11,7 @@ Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure and se
 Usage: jenkins-lint [check] [OPTIONS] <PATH>...
 
 Arguments:
-  <PATH>...  Files or directories to check
+  <PATH>...  Files or directories to check, or `-` for standard input
 
 Options:
       --output-format <FORMAT>  Output format [default: full] [possible values: full, concise, json,
@@ -44,8 +44,9 @@ Rules:
       --ignore <RULE>           Rules to turn off, such as unknown-step
 
 Files:
-      --skip <PATTERN>     Skip files that match this glob
-      --include <PATTERN>  Check only files that match this glob
+      --skip <PATTERN>         Skip files that match this glob
+      --include <PATTERN>      Check only files that match this glob
+      --stdin-filename <PATH>  Check standard input as the file with this name
 
 Baseline:
       --baseline <FILE>  Findings in this file do not fail the run [default:

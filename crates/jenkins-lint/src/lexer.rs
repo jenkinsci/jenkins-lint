@@ -78,6 +78,8 @@ impl Parts {
 pub struct Token {
     pub kind: TokKind,
     pub pos: Pos,
+    /// Just after its last character.
+    pub end: Pos,
     /// True when a newline separates this token from the previous one.
     pub nl_before: bool,
 }
@@ -332,6 +334,7 @@ impl<'a> Lexer<'a> {
                 self.out.push(Token {
                     kind: TokKind::Eof,
                     pos,
+                    end: pos,
                     nl_before: true,
                 });
                 return Ok(());
@@ -379,7 +382,13 @@ impl<'a> Lexer<'a> {
                 }
                 TokKind::Punct(p)
             };
-            self.out.push(Token { kind, pos, nl_before: nl });
+            let end = self.pos();
+            self.out.push(Token {
+                kind,
+                pos,
+                end,
+                nl_before: nl,
+            });
             nl = false;
         }
     }

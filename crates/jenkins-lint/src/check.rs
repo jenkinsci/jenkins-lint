@@ -21,6 +21,25 @@ pub fn lint(src: &str) -> Report {
 /// Lint one file's source text, and check its steps against a steps
 /// file. `library`: the file is in a shared library.
 pub fn lint_with(src: &str, catalog: Option<&Catalog>, library: bool) -> Report {
+    let mut report = lint_tokens(src, catalog, library);
+    set_ends(src, &mut report.diagnostics);
+    report
+}
+
+/// Each error and warning ends after the token it starts at.
+fn set_ends(src: &str, diagnostics: &mut [Diagnostic]) {
+    if diagnostics.is_empty() {
+        return;
+    }
+    let Ok(tokens) = lexer::tokenize(src) else { return };
+    for d in diagnostics {
+        if let Ok(i) = tokens.binary_search_by_key(&d.pos, |t| t.pos) {
+            d.end = tokens[i].end.max(d.pos.next());
+        }
+    }
+}
+
+fn lint_tokens(src: &str, catalog: Option<&Catalog>, library: bool) -> Report {
     let (tokens, comments) = match lexer::tokenize_with_comments(src) {
         Ok(t) => t,
         Err(d) => {

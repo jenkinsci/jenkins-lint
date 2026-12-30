@@ -69,7 +69,8 @@ and `2` for usage errors. Warnings do not fail the run.
 
 ```json
 [{"file": "Jenkinsfile", "declarative": true, "diagnostics": [
-  {"line": 2, "column": 5, "severity": "error", "code": "invalid-pipeline", "message": "Not a valid section definition: ..."}],
+  {"line": 2, "column": 5, "end_line": 2, "end_column": 10, "severity": "error", "code": "invalid-pipeline",
+   "message": "Not a valid section definition: ...", "help": "https://jenkinsci.github.io/jenkins-lint/errors/#invalid-pipeline"}],
   "findings": [], "fixed": []},
  {"file": "vars/notify.groovy", "declarative": false, "diagnostics": [], "findings": [], "fixed": []},
  {"file": "missing", "error": "No such file or directory (os error 2)"}]

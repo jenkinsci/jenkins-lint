@@ -139,17 +139,13 @@ pub fn sarif(files: &[Checked]) -> String {
     for file in files {
         let path = &file.path;
         for d in &file.diagnostics {
-            let end = Pos {
-                col: d.pos.col + 1,
-                ..d.pos
-            };
             let level = match d.severity {
                 DiagSeverity::Error => "error",
                 DiagSeverity::Warning => "warning",
             };
             let rule = diagnostic_rule(d);
             let index = RULES.len() + DIAGNOSTIC_RULES.iter().position(|r| r.0 == rule).unwrap_or(0);
-            results.push(result(rule, index, level, &d.message, path, region(d.pos, end)));
+            results.push(result(rule, index, level, &d.message, path, region(d.pos, d.end)));
         }
         let suppressed = file.baselined.iter().map(|f| (f, true));
         for (f, baselined) in file.findings.iter().map(|f| (f, false)).chain(suppressed) {

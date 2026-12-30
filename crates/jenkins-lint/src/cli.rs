@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsString;
-use std::io::{IsTerminal, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -83,7 +83,7 @@ enum PersonaArg {
     after_help = "Documentation: https://jenkinsci.github.io/jenkins-lint/"
 )]
 struct Args {
-    /// Files or directories to check
+    /// Files or directories to check, or `-` for standard input
     #[arg(required = true, value_name = "PATH")]
     paths: Vec<PathBuf>,
 
@@ -144,6 +144,9 @@ struct Args {
     /// Check only files that match this glob
     #[arg(long, value_name = "PATTERN", help_heading = "Files")]
     include: Vec<String>,
+    /// Check standard input as the file with this name
+    #[arg(long, value_name = "PATH", help_heading = "Files")]
+    stdin_filename: Option<PathBuf>,
 
     /// Findings in this file do not fail the run [default: .jenkins-lint-baseline.json]
     #[arg(long, value_name = "FILE", help_heading = "Baseline")]
@@ -201,9 +204,22 @@ fn level(l: Level) -> (rules::Severity, Confidence) {
     }
 }
 
+/// Standard input, checked as a file.
+#[derive(Debug)]
+pub struct Stdin {
+    /// --stdin-filename, or `<stdin>`.
+    pub path: PathBuf,
+    /// --stdin-filename was given: --skip and --include apply to a name.
+    pub named: bool,
+    /// Read when the run starts.
+    text: Result<String, String>,
+}
+
 #[derive(Debug)]
 pub struct Options {
     pub paths: Vec<PathBuf>,
+    /// `-`: check standard input instead of `paths`.
+    pub stdin: Option<Stdin>,
     /// The Jenkins to validate with, or None to check offline only.
     pub remote: Option<String>,
     pub username: Option<String>,
@@ -340,6 +356,24 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
             "--write-baseline and --prune-baseline cannot be used with --output-format json, sarif or github",
         ));
     }
+    let stdin = a.paths.iter().any(|p| p.as_os_str() == "-");
+    let conflict = match () {
+        _ if stdin && a.paths.len() > 1 => Some("`-` reads standard input and cannot be used with other paths"),
+        _ if !stdin && a.stdin_filename.is_some() => Some("--stdin-filename needs `-` as the path"),
+        _ if stdin && a.fix => Some("--fix cannot be used with standard input: --diff shows the fixes"),
+        _ if stdin && (a.write_baseline || a.prune_baseline) => {
+            Some("--write-baseline and --prune-baseline cannot be used with standard input")
+        }
+        _ => None,
+    };
+    if let Some(message) = conflict {
+        return Err(error(ErrorKind::ArgumentConflict, message));
+    }
+    let stdin = stdin.then(|| Stdin {
+        named: a.stdin_filename.is_some(),
+        path: a.stdin_filename.unwrap_or_else(|| PathBuf::from("<stdin>")),
+        text: Ok(String::new()),
+    });
     let cwd = std::env::current_dir().unwrap_or_default();
     let baseline = match a.baseline {
         _ if a.no_baseline => None,
@@ -364,6 +398,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
     ignore.dedup();
     Ok(Options {
         paths: a.paths,
+        stdin,
         remote,
         username,
         token,
@@ -400,6 +435,14 @@ impl Options {
             Mode::All
         } else {
             Mode::Safe
+        }
+    }
+
+    /// A file's text, or why it cannot be read.
+    fn read(&self, path: &Path) -> Result<String, String> {
+        match &self.stdin {
+            Some(stdin) => stdin.text.clone(),
+            None => std::fs::read_to_string(path).map_err(read_error),
         }
     }
 }
@@ -587,6 +630,9 @@ fn plan(files: &[PathBuf], o: &Options) -> Result<Plan, String> {
 /// Why a file is not checked: --include, --skip and the config file's.
 /// `rel` is its path from the config file's directory, or as given.
 fn skip_reason(path: &Path, rel: Option<&str>, o: &Options, s: &Settings) -> Option<&'static str> {
+    if o.stdin.as_ref().is_some_and(|stdin| !stdin.named) {
+        return None;
+    }
     let p = path.to_string_lossy();
     let (include, skip) = match &s.config {
         Some(c) => (c.include.as_slice(), c.skip.as_slice()),
@@ -630,19 +676,18 @@ impl Checked {
     }
 }
 
-/// A file's text, or why it cannot be read.
-fn read(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| match e.kind() {
+fn read_error(e: std::io::Error) -> String {
+    match e.kind() {
         // Jenkins reads a Jenkinsfile as UTF-8: other bytes become U+FFFD.
         std::io::ErrorKind::InvalidData => "not UTF-8; Jenkins reads Jenkinsfiles as UTF-8, so save it as UTF-8".to_string(),
         _ => e.to_string(),
-    })
+    }
 }
 
 /// Check one file, and with --fix rewrite it with the fixes made.
 fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>, libraries: &mut Libraries) -> Checked {
     let mode = o.mode();
-    let src = match read(path) {
+    let src = match o.read(path) {
         Ok(s) => s,
         Err(e) => {
             return Checked {
@@ -784,8 +829,15 @@ fn fixed_note(baselines: &Baselines) -> Option<String> {
     (n > 0).then(|| format!("note: {n} {findings} in the baseline no longer {occur}: run with --prune-baseline to remove {them}"))
 }
 
-pub fn run(o: Options) -> ExitCode {
-    let (files, empty) = expand_paths(&o.paths);
+pub fn run(mut o: Options) -> ExitCode {
+    if let Some(stdin) = &mut o.stdin {
+        let mut text = String::new();
+        stdin.text = std::io::stdin().read_to_string(&mut text).map(|_| text).map_err(read_error);
+    }
+    let (files, empty) = match &o.stdin {
+        Some(stdin) => (vec![stdin.path.clone()], Vec::new()),
+        None => expand_paths(&o.paths),
+    };
     let report = !o.format.is_text();
     if files.is_empty() {
         let dirs: Vec<String> = empty.iter().map(|d| d.display().to_string()).collect();
@@ -1030,7 +1082,7 @@ fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &O
             scope.spawn(move || loop {
                 let i = next.fetch_add(1, Ordering::SeqCst);
                 let Some(path) = queue.get(i) else { break };
-                let verdict = match std::fs::read_to_string(path) {
+                let verdict = match o.read(path) {
                     Ok(src) => jenkins.validate(&src),
                     Err(e) => Verdict::Invalid(format!("Error reading file: {e}")),
                 };
@@ -1114,7 +1166,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
         let path = &job.path;
         let name = path.to_string_lossy().into_owned();
         if o.diff {
-            let src = match read(path) {
+            let src = match o.read(path) {
                 Ok(s) => s,
                 Err(e) => {
                     eprintln!("{name}: {e}");
