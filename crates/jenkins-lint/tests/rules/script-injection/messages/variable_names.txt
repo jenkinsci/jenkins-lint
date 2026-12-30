@@ -1,0 +1,33 @@
+medium[script-injection]: params.NAME is a build parameter, and Groovy puts it into zipName and interpolates that into the sh script: unless it is a choice or boolean parameter, anyone who can start the build chooses it, and shell syntax in it runs on the agent. Pass zipName in the environment instead: withEnv(["ZIP_NAME=${zipName}"]) { sh '... "$ZIP_NAME" ...' }.
+ --> variable_names.groovy:3:15
+  |
+2 |     def zipName = params.NAME
+  |                   ----------- params.NAME is read here, into zipName
+3 |     sh "unzip ${zipName}"
+  |               ^^^^^^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+
+medium[script-injection]: params.DIR is a build parameter, and Groovy puts it into path and interpolates that into the sh script: unless it is a choice or boolean parameter, anyone who can start the build chooses it, and shell syntax in it runs on the agent. Pass path in the environment instead: withEnv(["PATH_VALUE=${path}"]) { sh '... "$PATH_VALUE" ...' }.
+ --> variable_names.groovy:5:12
+  |
+4 |     def path = params.DIR
+  |                ---------- params.DIR is read here, into path
+5 |     sh "ls ${path}"
+  |            ^^^^^^^
+
+medium[script-injection]: params.DIR is a build parameter, and Groovy puts it into workspace and interpolates that into the sh script: unless it is a choice or boolean parameter, anyone who can start the build chooses it, and shell syntax in it runs on the agent. Pass workspace in the environment instead: withEnv(["WORKSPACE_VALUE=${workspace}"]) { sh '... "$WORKSPACE_VALUE" ...' }.
+ --> variable_names.groovy:7:12
+  |
+6 |     def workspace = params.DIR
+  |                     ---------- params.DIR is read here, into workspace
+7 |     sh "ls ${workspace}"
+  |            ^^^^^^^^^^^^
+
+medium[script-injection]: params.BRANCH is a build parameter, and Groovy puts it into branchName and interpolates that into the sh script: unless it is a choice or boolean parameter, anyone who can start the build chooses it, and shell syntax in it runs on the agent. Pass branchName in the environment instead: withEnv(["BRANCH_NAME_VALUE=${branchName}"]) { sh '... "$BRANCH_NAME_VALUE" ...' }.
+ --> variable_names.groovy:9:22
+  |
+8 |     def branchName = params.BRANCH
+  |                      ------------- params.BRANCH is read here, into branchName
+9 |     sh "git checkout ${branchName}"
+  |                      ^^^^^^^^^^^^^

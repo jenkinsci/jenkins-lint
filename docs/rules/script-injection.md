@@ -99,6 +99,9 @@ withEnv(["SLUG=${slug}"]) {
 }
 ```
 
+Give it a name that nothing else uses: `withEnv(["PATH=${path}"])` would
+replace the `PATH` of every command in the block.
+
 | Step | Read the value as |
 |---|---|
 | `sh` | `"$X"`, in double quotes inside the single-quoted Groovy string |

@@ -1499,7 +1499,7 @@ impl<'a> Walker<'a> {
 
 /// Environment variables that Jenkins sets in every build, which Groovy
 /// reads by name too.
-const JENKINS_VARIABLES: &[&str] = &[
+pub const JENKINS_VARIABLES: &[&str] = &[
     "BUILD_DISPLAY_NAME",
     "BUILD_ID",
     "BUILD_NUMBER",
