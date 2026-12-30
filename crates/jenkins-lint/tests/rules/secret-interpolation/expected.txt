@@ -6,6 +6,10 @@
 # fp false positive: no problem, but reported (known bug)
 # fn false negative: a problem, but not reported (known gap)
 
+[fn01_read_by_a_method_above]
+# should: 3:17 high high regular TOKEN
+none
+
 [fn02_two_variables_in_one_def]
 # should: 4:28 high high regular TOKEN
 # should: 6:28 high high regular TOKEN
@@ -29,8 +33,15 @@ none
 # should: 3:24 high high regular TOKEN
 none
 
+[fn07_set_by_a_method_below]
+# should: 4:16 high high regular TOKEN
+none
+
 [fp01_default_before_the_secret]
 3:14 high high regular TOKEN
+
+[fp02_set_after_the_call]
+12:9 high high regular TOKEN
 
 [tn01_single_quotes]
 none
@@ -126,6 +137,9 @@ none
 none
 
 [tn32_def_in_a_block]
+none
+
+[tn33_class_after_the_script]
 none
 
 [tp01_username_password]
