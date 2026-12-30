@@ -1422,6 +1422,41 @@ fn input_is_followed_into_library_steps() {
 }
 
 #[test]
+fn values_are_followed_into_library_classes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    write(
+        dir.path(),
+        "src/org/example/Git.groovy",
+        "package org.example\nclass Git {\n  def steps\n  void checkout(String branch) {\n    steps.sh \"git checkout ${branch}\"\n  }\n}\n",
+    );
+    write(
+        dir.path(),
+        "ci/Jenkinsfile",
+        "node {\n  def git = new org.example.Git(steps: this)\n  git.checkout(env.CHANGE_BRANCH)\n}\n",
+    );
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1);
+    let line = "ci/Jenkinsfile:3:16: high: script-injection: CHANGE_BRANCH is the name of the pull request's branch, \
+                and in src/org/example/Git.groovy:5, Groovy puts it into branch ";
+    assert!(r.out.contains(line), "{}", r.out);
+    assert!(r.out.contains("1 finding (1 high)"), "{}", r.out);
+    // Alone, the file has the same finding, and the class has none of its own.
+    let alone = run(&dir.path().join("ci"), &["--output-format", "concise", "Jenkinsfile"]);
+    assert!(alone.out.contains("in src/org/example/Git.groovy:5, "), "{}", alone.out);
+    let class = run(dir.path(), &["src"]);
+    assert_eq!((class.code, class.out.as_str()), (0, "No problems found in 1 file.\n"));
+    // A class that does not parse is not followed.
+    write(
+        dir.path(),
+        "src/org/example/Git.groovy",
+        "class Git {\n  void checkout(String branch) {\n",
+    );
+    let r = run(dir.path(), &["ci/Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str()), (0, "No problems found in 1 file.\n"));
+}
+
+#[test]
 fn a_library_step_s_own_problems_stay_in_its_file() {
     let dir = library();
     write(
