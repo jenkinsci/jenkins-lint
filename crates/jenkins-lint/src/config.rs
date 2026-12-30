@@ -211,21 +211,23 @@ fn message(path: &Path, error: &str) -> String {
     };
     let text = match text.strip_prefix("unknown field `").and_then(|r| r.split_once('`')) {
         Some((name, rest)) => {
-            let keys = if rest.contains("expected one of disable") {
-                RULE_KEYS
-            } else {
-                KEYS
-            };
+            let keys = if rest.contains("disable") { RULE_KEYS } else { KEYS };
             unknown("key", name, keys)
         }
-        None => text
-            .split(", set DuplicateKeyPolicy")
-            .next()
-            .unwrap_or_default()
-            .replace("unknown variant `", "unknown value `")
-            .replace("`, expected", "`; expected")
-            .replace("expected sequence start", "expected a list, such as [\"a\", \"b\"] or `- a` lines")
-            .replace("expected mapping start", "expected `key: value` lines"),
+        None => {
+            let text = text
+                .split(", set DuplicateKeyPolicy")
+                .next()
+                .unwrap_or_default()
+                .replace("unknown variant `", "unknown value `")
+                .replace("expected sequence start", "expected a list, such as [\"a\", \"b\"] or `- a` lines")
+                .replace("expected mapping start", "expected `key: value` lines");
+            // The parser quotes each value it expected; list them plain.
+            match text.split_once("`, expected ") {
+                Some((head, values)) => format!("{head}`; expected {}", values.replace('`', "")),
+                None => text,
+            }
+        }
     };
     if place.is_empty() {
         format!("{}: {text}", path.display())
@@ -305,7 +307,7 @@ mod tests {
         let e = read("rules:\n  unpinned-image:\n    disable: yes\n").unwrap_err();
         assert!(e.contains(".jenkins-lint.yml"), "{e}");
         let e = read("min-severity: 2\n").unwrap_err();
-        assert!(e.contains("low"), "{e}");
+        assert!(e.contains("unknown value `2`; expected one of low, medium, high"), "{e}");
         let e = read("persona: pedantic\npersona: auditor\n").unwrap_err();
         assert!(e.to_lowercase().contains("duplicate"), "{e}");
         let e = read("steps: [a.json]\nplugins: plugins.txt\n").unwrap_err();
