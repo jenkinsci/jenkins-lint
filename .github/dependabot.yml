@@ -16,7 +16,9 @@ updates:
         patterns:
           - "*"
   - package-ecosystem: pip
-    directory: /
+    directories:
+      - /
+      - /docs/
     schedule:
       interval: "monthly"
     cooldown:

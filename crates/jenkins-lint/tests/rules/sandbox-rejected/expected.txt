@@ -7,11 +7,6 @@
 # fp false positive: no problem, but reported (known bug)
 # fn false negative: a problem, but not reported (known gap)
 
-[fn01_other_ways_to_jenkins]
-# should: 2:13 medium high pedantic Jenkins.getInstanceOrNull()
-# should: 3:13 medium high pedantic Jenkins.instanceOrNull
-none
-
 [tn01_pipeline_api]
 none
 
@@ -91,3 +86,7 @@ none
 [tp11_file_beside_another_file_class]
 5:5 medium high pedantic java.io.File.createTempFile()
 6:5 medium high pedantic new
+
+[tp12_jenkins_instance_or_null]
+2:13 medium high pedantic Jenkins.getInstanceOrNull()
+3:13 medium high pedantic Jenkins.instanceOrNull

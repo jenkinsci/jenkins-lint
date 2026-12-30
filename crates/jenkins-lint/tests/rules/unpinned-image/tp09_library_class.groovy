@@ -8,3 +8,13 @@ class Build implements Serializable {
         }
     }
 }
+
+class Deploy {
+    def steps
+
+    def run() {
+        steps.docker.build('org/deploy')
+        steps.docker.image('org/deploy').pull()
+        steps.withDockerContainer(args: '-u root', image: 'node:22') { }
+    }
+}

@@ -785,6 +785,9 @@ fn split(baseline: Option<&mut Baseline>, path: &Path, c: &mut Checked, write: b
     }
 }
 
+/// How many fixed baseline entries the note lists.
+const FIXED_SHOWN: usize = 10;
+
 fn fixed_note(baselines: &Baselines) -> Option<String> {
     let n: usize = baselines.values().map(Baseline::fixed).sum();
     let (findings, occur, them) = if n == 1 {
@@ -792,7 +795,19 @@ fn fixed_note(baselines: &Baselines) -> Option<String> {
     } else {
         ("findings", "occur", "them")
     };
-    (n > 0).then(|| format!("note: {n} {findings} in the baseline no longer {occur}: run with --prune-baseline to remove {them}"))
+    if n == 0 {
+        return None;
+    }
+    let mut note = format!("note: {n} {findings} in the baseline no longer {occur}: run with --prune-baseline to remove {them}");
+    let entries: Vec<_> = baselines.values().flat_map(Baseline::fixed_entries).collect();
+    for (file, rule, code, count) in entries.iter().take(FIXED_SHOWN) {
+        let times = if *count > 1 { format!(" ({count} times)") } else { String::new() };
+        note.push_str(&format!("\n  {file}: {rule}: {code}{times}"));
+    }
+    if entries.len() > FIXED_SHOWN {
+        note.push_str(&format!("\n  and {} more", entries.len() - FIXED_SHOWN));
+    }
+    Some(note)
 }
 
 pub fn run(o: Options) -> ExitCode {

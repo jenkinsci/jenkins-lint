@@ -35,7 +35,8 @@ It finds the calls on the script-security
 and other ways to reach the Jenkins instance:
 
 - Jenkins itself: `Jenkins.instance`, `Jenkins.getInstance()`, `Jenkins.get()`,
-  `Hudson.instance`, and their full names such as `jenkins.model.Jenkins.instance`
+  `Jenkins.instanceOrNull`, `Jenkins.getInstanceOrNull()`, `Hudson.instance`, and
+  their full names such as `jenkins.model.Jenkins.instance`
 - the build behind `currentBuild` or a `build` step's result: `.rawBuild`,
   `.getRawBuild()`
 - the controller's files: `new File(...)`, `new FileReader(...)`,

@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+use super::taint::is_docker;
 use super::{Confidence, Finding, Persona, Rule, Severity};
 use crate::ast::{visit, Arg, Expr, Node, Stmt};
 use crate::diag::{Pos, Span};
@@ -44,12 +45,24 @@ fn version(image: &str) -> Version<'_> {
 }
 
 pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
+    let mut built = Built::default();
+    find_built(stmts, &mut built);
+    check_with(stmts, &built)
+}
+
+fn check_with(stmts: &[Stmt], built: &Built) -> Vec<Finding> {
     let mut findings = Vec::new();
-    let built = built(stmts);
     // `docker.image('app').push()` pulls nothing, and `.pull()` always does.
     let (mut pushed, mut pulled) = (Vec::new(), Vec::new());
     visit(stmts, &mut |node| {
-        let Node::Expr(e) = node else { return };
+        let e = match node {
+            Node::Expr(e) => e,
+            Node::Stmt(Stmt::Class { body, .. }) => {
+                findings.extend(check_with(body, built));
+                return;
+            }
+            _ => return,
+        };
         if let Expr::Prop { obj, name, .. } = e {
             match name.as_str() {
                 "push" | "tag" => pushed.push(obj.pos()),
@@ -60,7 +73,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
         // `docker.image('maven').inside { }`
         if let Expr::Call { callee, args, pos, .. } = e {
             if matches!(callee.as_ref(), Expr::Prop { obj, name, .. }
-                if name == "image" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker"))
+                if name == "image" && is_docker(obj))
             {
                 if let Some(Arg::Pos(image)) = args.first().filter(|_| !pushed.contains(pos)) {
                     if pulled.contains(pos) || !built.has(image) {
@@ -70,7 +83,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                 return;
             }
         }
-        let Some(section) = e.section() else { return };
+        let Some(section) = e.step_section() else { return };
         match section.name {
             // Declarative: `agent { docker 'maven' }` and
             // `agent { docker { image 'maven' } }`.
@@ -96,6 +109,15 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
                     }
                 }
             }
+            "withDockerContainer" => {
+                let image = section.args.iter().find_map(|arg| match arg {
+                    Arg::Pos(value) => Some(value),
+                    Arg::Named { key, value, .. } => (key == "image").then_some(value),
+                });
+                if let Some(image) = image.filter(|image| !built.has(image)) {
+                    report(image, section.pos.line, "withDockerContainer", &mut findings);
+                }
+            }
             // Kubernetes plugin: `containerTemplate(name: 'maven', image: 'maven')`.
             "containerTemplate" => {
                 for a in &section.args {
@@ -119,6 +141,8 @@ struct Built {
     images: Vec<(String, Option<String>, Pos)>,
     /// The label of the node that each string is on. None when not known.
     nodes: HashMap<Pos, Option<String>>,
+    /// The class method that each string is in. Methods can run in any order.
+    methods: HashMap<Pos, Pos>,
 }
 
 impl Built {
@@ -135,9 +159,14 @@ impl Built {
         self.images.iter().any(|(n, t, at)| {
             *n == name
                 && (*t == tag || (t.is_none() && tag.as_deref() != Some("latest")))
-                && (at.line, at.col) < (pos.line, pos.col)
+                && (self.other_method(at, pos) || (at.line, at.col) < (pos.line, pos.col))
                 && self.same_node(at, pos)
         })
+    }
+
+    /// Whether `used` is in a class, and `built` is not in the same method.
+    fn other_method(&self, built: &Pos, used: &Pos) -> bool {
+        self.methods.get(used).is_some_and(|m| self.methods.get(built) != Some(m))
     }
 
     fn has_arg(&self, arg: &Arg) -> bool {
@@ -180,18 +209,24 @@ fn name_and_tag(image: &str) -> Option<(String, Option<String>)> {
 }
 
 /// `app` in `docker.build('app:1')` and in `sh 'docker build -t app .'`.
-fn built(stmts: &[Stmt]) -> Built {
-    let mut out = Built::default();
+fn find_built(stmts: &[Stmt], out: &mut Built) {
     visit(stmts, &mut |node| {
+        if let Node::Stmt(Stmt::Class { body, .. }) = node {
+            for s in body {
+                out.methods
+                    .extend(strings(std::slice::from_ref(s)).into_iter().map(|pos| (pos, s.pos())));
+            }
+            find_built(body, out);
+        }
         let Node::Expr(e @ Expr::Call { callee, args, .. }) = node else {
             return;
         };
         if let (Expr::Prop { obj, name, .. }, Some(Arg::Pos(Expr::Str { value, pos, .. }))) = (callee.as_ref(), args.first()) {
-            if name == "build" && matches!(obj.as_ref(), Expr::Ident { name, .. } if name == "docker") {
+            if name == "build" && is_docker(obj) {
                 out.add(value, *pos);
             }
         }
-        let Some(section) = e.section() else { return };
+        let Some(section) = e.step_section() else { return };
         match (section.name, section.body) {
             ("sh" | "bat" | "powershell" | "pwsh", None) => {
                 let script = section.args.iter().find_map(|a| match a {
@@ -219,7 +254,6 @@ fn built(stmts: &[Stmt]) -> Built {
             _ => {}
         }
     });
-    out
 }
 
 /// `x` in `agent { label 'x' }` and `agent { docker { label 'x' } }`.

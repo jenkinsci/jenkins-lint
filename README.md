@@ -52,7 +52,8 @@ high[secret-interpolation]: TOKEN is a secret, and Groovy interpolates it into t
    |
    = docs: https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/
 
-1 finding (1 high)
+1 error. 1 finding (1 high)
+No fixes available (1 hidden fix can be enabled with the `--unsafe-fixes` option).
 ```
 
 No Python? Download a [static binary](https://jenkinsci.github.io/jenkins-lint/install/#binary)
@@ -69,10 +70,14 @@ Every run checks for these, in the same pass as the syntax:
 | [`script-injection`](https://jenkinsci.github.io/jenkins-lint/rules/script-injection/) | A pull request title, branch name, webhook payload or build parameter interpolated into a shell step |
 | [`secret-interpolation`](https://jenkinsci.github.io/jenkins-lint/rules/secret-interpolation/) | A secret interpolated into a shell step |
 | [`controller-execution`](https://jenkinsci.github.io/jenkins-lint/rules/controller-execution/) | Steps that run on the Jenkins controller |
+| [`vulnerable-plugin`](https://jenkinsci.github.io/jenkins-lint/rules/vulnerable-plugin/) | A step of a plugin with a security advisory that no release fixes, or a version in a `plugins.txt` with one |
 | [`unpinned-library`](https://jenkinsci.github.io/jenkins-lint/rules/unpinned-library/) | A shared library loaded from a branch, like `@Library('lib@main')` |
 | [`unpinned-image`](https://jenkinsci.github.io/jenkins-lint/rules/unpinned-image/) | A container image without a tag, with `latest`, or without a digest |
 | [`unrestricted-input`](https://jenkinsci.github.io/jenkins-lint/rules/unrestricted-input/) | An `input` that any user may approve (pedantic) |
 | [`sandbox-rejected`](https://jenkinsci.github.io/jenkins-lint/rules/sandbox-rejected/) | A call that the Groovy sandbox rejects, like `Jenkins.instance` or `new File(...)` (pedantic) |
+| [`deprecated-plugin`](https://jenkinsci.github.io/jenkins-lint/rules/deprecated-plugin/) | A step of a deprecated plugin |
+| [`constant-condition`](https://jenkinsci.github.io/jenkins-lint/rules/constant-condition/) | A condition that never changes, like `branch 'origin/main'` (pedantic) |
+| [`unhealthy-plugin`](https://jenkinsci.github.io/jenkins-lint/rules/unhealthy-plugin/) | A step of a plugin up for adoption or with a low health score (pedantic) |
 
 A value is followed the way Groovy evaluates it, so the finding points at
 where it came from:

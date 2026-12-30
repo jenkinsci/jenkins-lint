@@ -842,7 +842,62 @@ fn a_fixed_finding_gives_a_hint() {
     assert_eq!(
         r.out,
         "No new findings, 1 in the baseline\n\
-         note: 1 finding in the baseline no longer occurs: run with --prune-baseline to remove it\n"
+         note: 1 finding in the baseline no longer occurs: run with --prune-baseline to remove it\n  \
+         Jenkinsfile: script-injection: ${env.CHANGE_TITLE}\n"
+    );
+    // The JSON output has the note on stderr.
+    let r = run(dir.path(), &["--output-format", "json", "Jenkinsfile"]);
+    assert!(
+        r.err.ends_with("  Jenkinsfile: script-injection: ${env.CHANGE_TITLE}\n"),
+        "{}",
+        r.err
+    );
+}
+
+#[test]
+fn the_hint_lists_ten_fixed_findings() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    let twice = "node {\n  sh \"a ${env.CHANGE_BRANCH}\"\n  sh \"b ${env.CHANGE_BRANCH}\"\n}\n";
+    write(dir.path(), "Jenkinsfile", twice);
+    for i in 10..22 {
+        write(
+            dir.path(),
+            &format!("{i}.jenkinsfile"),
+            "node {\n  sh \"echo ${env.CHANGE_TITLE}\"\n}\n",
+        );
+    }
+    let r = run(dir.path(), &["--write-baseline", "--persona", "auditor", "."]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    write(dir.path(), "Jenkinsfile", "node {\n}\n");
+    for i in 10..22 {
+        write(dir.path(), &format!("{i}.jenkinsfile"), "node {\n}\n");
+    }
+    let r = run(dir.path(), &["--persona", "auditor", "."]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    let note: Vec<&str> = r.out.lines().take_while(|l| !l.starts_with("No problems")).collect();
+    assert_eq!(note.len(), 12, "{}", r.out);
+    assert!(
+        note[0].starts_with("note: 14 findings in the baseline no longer occur"),
+        "{}",
+        r.out
+    );
+    assert_eq!(note[1], "  10.jenkinsfile: script-injection: ${env.CHANGE_TITLE}");
+    assert_eq!(note[11], "  and 3 more");
+    write(dir.path(), "Jenkinsfile", "node {\n  sh \"a ${env.CHANGE_BRANCH}\"\n}\n");
+    let r = run(dir.path(), &["--persona", "auditor", "Jenkinsfile"]);
+    assert!(
+        r.out.ends_with("\n  Jenkinsfile: script-injection: ${env.CHANGE_BRANCH}\n"),
+        "{}",
+        r.out
+    );
+    write(dir.path(), "Jenkinsfile", "node {\n}\n");
+    let r = run(dir.path(), &["--persona", "auditor", "Jenkinsfile"]);
+    assert!(
+        r.out
+            .contains("\n  Jenkinsfile: script-injection: ${env.CHANGE_BRANCH} (2 times)\n"),
+        "{}",
+        r.out
     );
 }
 
@@ -1458,6 +1513,42 @@ fn input_is_followed_into_library_steps() {
         "{}",
         r.out
     );
+}
+
+#[test]
+fn values_are_followed_into_library_classes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    write(
+        dir.path(),
+        "src/org/example/Git.groovy",
+        "package org.example\nclass Git {\n  def steps\n  void checkout(String branch) {\n    steps.sh \"git checkout ${branch}\"\n  }\n}\n",
+    );
+    write(
+        dir.path(),
+        "ci/Jenkinsfile",
+        "node {\n  def git = new org.example.Git(steps: this)\n  git.checkout(env.CHANGE_BRANCH)\n}\n",
+    );
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1);
+    // Without `ci/`, which is `ci\` on Windows.
+    let line = "Jenkinsfile:3:16: high: script-injection: CHANGE_BRANCH is the name of the pull request's branch, \
+                and in src/org/example/Git.groovy:5, Groovy puts it into branch ";
+    assert!(r.out.contains(line), "{}", r.out);
+    assert!(r.out.contains("1 finding (1 high)"), "{}", r.out);
+    // Alone, the file has the same finding, and the class has none of its own.
+    let alone = run(&dir.path().join("ci"), &["--output-format", "concise", "Jenkinsfile"]);
+    assert!(alone.out.contains("in src/org/example/Git.groovy:5, "), "{}", alone.out);
+    let class = run(dir.path(), &["src"]);
+    assert_eq!((class.code, class.out.as_str()), (0, "No problems found in 1 file.\n"));
+    // A class that does not parse is not followed.
+    write(
+        dir.path(),
+        "src/org/example/Git.groovy",
+        "class Git {\n  void checkout(String branch) {\n",
+    );
+    let r = run(dir.path(), &["ci/Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str()), (0, "No problems found in 1 file.\n"));
 }
 
 #[test]

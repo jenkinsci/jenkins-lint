@@ -70,7 +70,9 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Finding> {
                     .then(|| (format!("new {ty}(...)"), *pos, after(*pos, "new ".len() + ty.len()), &FILE))
             }
             Expr::Prop { obj, name, pos } => match name.as_str() {
-                "instance" if is_jenkins(obj) => Some((format!("{}.instance", obj.render()), start(obj), past(src, *pos, name), &JENKINS)),
+                "instance" | "instanceOrNull" if is_jenkins(obj) => {
+                    Some((format!("{}.{name}", obj.render()), start(obj), past(src, *pos, name), &JENKINS))
+                }
                 "rawBuild" => Some((format!("{}.rawBuild", obj.render()), start(obj), past(src, *pos, name), &RAW_BUILD)),
                 "out" | "err" if is_system(obj) => Some((format!("{}.{name}", obj.render()), start(obj), past(src, *pos, name), &OUTPUT)),
                 _ => None,
@@ -117,7 +119,7 @@ fn called(obj: &Expr, name: &str, other_file: bool) -> Option<&'static Kind> {
     let class = obj.render();
     let class = class.strip_prefix("java.lang.").unwrap_or(&class);
     match name {
-        "getInstance" | "get" if is_jenkins(obj) => Some(&JENKINS),
+        "getInstance" | "getInstanceOrNull" | "get" if is_jenkins(obj) => Some(&JENKINS),
         "getRawBuild" => Some(&RAW_BUILD),
         "getenv" if class == "System" => Some(&ENV),
         "getProperty" if class == "System" => Some(&PROPERTY),

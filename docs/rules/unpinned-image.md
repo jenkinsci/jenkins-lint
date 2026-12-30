@@ -29,7 +29,9 @@ It reads the image wherever a pipeline names one to pull:
 - Declarative Docker agents: `agent { docker 'maven' }` and
   `agent { docker { image 'maven' } }`, for the pipeline or one stage
 - Docker Pipeline: `docker.image('maven')`, with `.inside`, `.run`,
-  `.withRun` or `.pull`
+  `.withRun` or `.pull`, and `withDockerContainer('maven')` or
+  `withDockerContainer(image: 'maven')`. In shared library classes it also
+  checks calls such as `script.docker.image('maven').inside { }`
 - the Kubernetes plugin: `containerTemplate(name: 'maven', image: 'maven')`
 
 An image with a digest, `maven:3.9.9@sha256:...`, is pinned and not
@@ -72,8 +74,10 @@ is. Dependabot and Renovate can open pull requests that update both.
   `image "${env.REGISTRY}/maven"`.
 - **Images a pipeline builds**: `docker.build('app')`, `dockerfile`
   agents, and an image that the same file built earlier with that name and
-  tag, by `docker.build` or `docker build -t`. It is still reported on a node
-  with another label, and with `.pull()` or `alwaysPull true`, which fetch it
+  tag, by `docker.build` or `docker build -t`. In a shared library class, a
+  build in another method or in the script also counts, wherever it is in the
+  file. An image is still reported on a node with another label, when both
+  labels are known, and with `.pull()` or `alwaysPull true`, which fetch it
   from the registry. The `FROM` lines of the Dockerfile are where built images
   are pinned; a Dockerfile linter such as
   [Hadolint](https://github.com/hadolint/hadolint) reports them (DL3006,

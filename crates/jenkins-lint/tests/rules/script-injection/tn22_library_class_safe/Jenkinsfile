@@ -1,0 +1,16 @@
+// Methods of classes in src/ that do not run the value, or that are not known.
+def Local = [run: { x -> echo x }]
+node {
+    def git = new org.example.Git(this)
+    git.checkout(params.BRANCH)
+    git.describe(params.BRANCH)
+    git.missing(params.BRANCH)
+    // Two classes are named Tools, and nothing says which one this is.
+    Tools.tag(this, params.TAG)
+    // Set to objects of two classes.
+    def tool = new org.example.Tools()
+    tool = new org.other.Tools()
+    tool.tag(this, params.TAG)
+    Local.run(params.TAG)
+    new Date().format(params.TAG)
+}

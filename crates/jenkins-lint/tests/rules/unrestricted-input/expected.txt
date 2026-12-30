@@ -11,14 +11,6 @@
 # should: 5:15 medium high pedantic input
 none
 
-[fn02_null_submitter]
-# should: 3:5 medium high pedantic input
-none
-
-[fp01_submitter_in_a_map]
-3:5 medium high pedantic input
-5:5 medium high pedantic input
-
 [tn01_submitter]
 none
 
@@ -29,6 +21,9 @@ none
 none
 
 [tn04_ignore_comment]
+none
+
+[tn05_submitter_in_a_map]
 none
 
 [tp01_step]
@@ -50,3 +45,24 @@ none
 [tp06_not_a_submitter]
 3:5 medium high pedantic input
 4:5 medium high pedantic input
+
+[tp07_null_submitter]
+3:5 medium high pedantic input
+
+[tp08_map_without_submitter]
+4:5 medium high pedantic input
+5:5 medium high pedantic input
+7:5 medium high pedantic input
+
+[tp09_map_changed_later]
+5:5 medium high pedantic input
+8:5 medium high pedantic input
+11:5 medium high pedantic input
+
+[tp10_map_used_otherwise]
+4:5 medium high pedantic input
+9:5 medium high pedantic input
+14:5 medium high pedantic input
+18:5 medium high pedantic input
+23:5 medium high pedantic input
+26:5 medium high pedantic input
