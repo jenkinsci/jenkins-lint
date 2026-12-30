@@ -220,9 +220,16 @@ pub fn is_library_dir(dir: &Path) -> bool {
 }
 
 /// A plugins.txt, which is checked for the plugins it names: one named
-/// that way, or any .txt file given by name.
-pub fn is_plugins_file(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"))
+/// that way, or another .txt file given by name that holds no pipeline.
+pub fn is_plugins_file(path: &Path, text: &str) -> bool {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    name == "plugins.txt" || name.ends_with(".txt") && !pipeline_as_text(&name) && !looks_like_pipeline(text)
+}
+
+/// Jenkinsfile.txt or deploy.jenkinsfile.txt: a Jenkinsfile saved as text.
+fn pipeline_as_text(name: &str) -> bool {
+    name.strip_suffix(".txt")
+        .is_some_and(|n| n.starts_with("jenkinsfile") || n.ends_with(".jenkinsfile"))
 }
 
 /// Whether a directory search picks this file: the name finds candidates,
@@ -232,6 +239,9 @@ fn is_pipeline_file(path: &Path, in_library: bool, in_jenkinsfile_d: bool) -> bo
     // Other tools name their lists plugins.txt too.
     if name == "plugins.txt" {
         return std::fs::read_to_string(path).is_ok_and(|t| crate::rules::plugin_health::check_plugins(&t).is_ok());
+    }
+    if pipeline_as_text(&name) {
+        return read_lossy(path).is_some_and(|t| looks_like_pipeline(&t));
     }
     if NOT_PIPELINE_SUFFIXES.iter().any(|s| name.ends_with(s)) || !path.is_file() {
         return false;
@@ -589,6 +599,10 @@ mod tests {
             ("build/Jenkinsfile", VALID, true),
             ("jenkins/build.pipeline", VALID, false),
             ("ci/deploy.jenkins", VALID, false),
+            ("Jenkinsfile.txt", VALID, true),
+            ("ci/deploy.jenkinsfile.txt", SCRIPTED, true),
+            ("Jenkinsfile.txt", "Remember to bump the image (see #12).\n", false),
+            ("notes.txt", VALID, false),
             ("Jenkinsfile.md", VALID, false),
             ("Jenkinsfile.bak", VALID, false),
             ("Jenkinsfile.dockerfile", "FROM alpine\n", false),

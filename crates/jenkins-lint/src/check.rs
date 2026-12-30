@@ -63,7 +63,7 @@ fn lint_tokens(src: &str, catalog: Option<&Catalog>, library: bool) -> Report {
                 report.diagnostics.extend(found);
             }
             report.diagnostics.extend(noncps::check(&stmts, &annotations));
-            report.diagnostics.extend(placeholders::check(src, &stmts));
+            report.diagnostics.extend(placeholders::check(src, &stmts, &comments));
             report
                 .diagnostics
                 .retain(|d| d.code.is_none_or(|code| !rules::ignored(&comments, code, d.pos.line)));

@@ -718,7 +718,7 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
             }
         }
     };
-    if is_plugins_file(path) {
+    if is_plugins_file(path, &src) {
         return check_plugins_file(src, filter);
     }
     let parsed = fix(&src, libraries.of(path).as_deref(), filter, mode);
@@ -1005,7 +1005,7 @@ pub fn run(mut o: Options) -> ExitCode {
             // Shared library files are never pipelines.
             let library = in_library(path);
             if o.verbose {
-                let kind = if is_plugins_file(path) {
+                let kind = if is_plugins_file(path, &c.text) {
                     "plugins file"
                 } else if library {
                     "shared library"

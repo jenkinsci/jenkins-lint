@@ -319,8 +319,7 @@ error
 error
 
 [e83_parallel_step_bad_argument]
-# Jenkins: Expected one of "steps", "stages", or "parallel" for stage "S"
-error
+error: Expected one of "steps", "stages", or "parallel" for stage "S"
 
 [e84_input_without_block]
 # Jenkins also reports: No message specified for input
@@ -835,6 +834,14 @@ error: Not a valid section definition: "['a'].each(...)". Some extra configurati
 error: Expected a symbol
 error: Expected a step
 error: Expected a step
+
+[e210_parallel_step_bad_name_in_parentheses]
+error: Expected string literal
+error: Expected string literal
+error: Expected closure or failFast
+error: No steps specified for branch
+error: Expected a boolean with failFast
+error: Expected one of "steps", "stages", or "parallel" for stage "D"
 
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
@@ -1639,6 +1646,9 @@ valid
 valid
 
 [v132_keyword_as_argument_name]
+valid
+
+[v133_parallel_step_names_in_parentheses]
 valid
 
 [x01_scripted_pipeline]

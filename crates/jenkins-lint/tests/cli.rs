@@ -1250,6 +1250,31 @@ fn every_file_skipped() {
 }
 
 #[test]
+fn a_pipeline_in_a_text_file() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile.txt", INJECTION);
+    write(dir.path(), "old/release.txt", SCRIPTED);
+    write(dir.path(), "docker/jenkins-plugins.txt", "git\n");
+    let r = run(dir.path(), &["Jenkinsfile.txt"]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert!(
+        r.out.contains("high[script-injection]") && r.out.contains(" --> Jenkinsfile.txt:4:14"),
+        "{}",
+        r.out
+    );
+    // By name, a .txt file is a plugins.txt unless it holds a pipeline.
+    let r = run(dir.path(), &["-v", "old/release.txt", "docker/jenkins-plugins.txt"]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    assert!(r.out.contains("old/release.txt: Valid (Scripted)"), "{}", r.out);
+    assert!(r.out.contains("docker/jenkins-plugins.txt: Valid (plugins file)"), "{}", r.out);
+    // A search finds only the one named after a Jenkinsfile.
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert!(r.out.starts_with("Jenkinsfile.txt:4:14: high: script-injection"), "{}", r.out);
+    assert!(!r.out.contains("release.txt") && !r.out.contains("plugins.txt"), "{}", r.out);
+}
+
+#[test]
 fn plugins_file() {
     let dir = tempfile::tempdir().unwrap();
     write(
