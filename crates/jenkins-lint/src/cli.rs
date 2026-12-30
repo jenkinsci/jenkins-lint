@@ -303,6 +303,12 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
             "--diff cannot be used with --output-format json, sarif or github",
         ));
     }
+    if a.fail_on_warning && matches!(a.output_format, Format::Sarif) {
+        return Err(error(
+            ErrorKind::ArgumentConflict,
+            "--fail-on-warning cannot be used with --output-format sarif",
+        ));
+    }
     let remote = match a.remote {
         None => None,
         Some(url) => {
@@ -687,10 +693,15 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
     } else {
         findings
     };
+    let mut report = report(&text, path, filter, steps);
+    if o.remote.is_some() {
+        // Jenkins knows the agent types it has.
+        report.diagnostics.retain(|d| d.code != Some(crate::validate::UNKNOWN_AGENT_TYPE));
+    }
     Checked {
         analyzed: analyzed && unreadable.is_none(),
         unreadable,
-        report: report(&text, path, filter, steps),
+        report,
         text,
         findings,
         fixed,
@@ -838,6 +849,17 @@ pub fn run(o: Options) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // A directory whose files are all skipped has nothing to check either.
+    // Not for files named one by one, which a pre-commit hook passes.
+    let dirs: Vec<String> = o.paths.iter().filter(|p| p.is_dir()).map(|d| d.display().to_string()).collect();
+    let skipped = !files.is_empty() && !dirs.is_empty() && plan.jobs.iter().all(|j| j.skip.is_some());
+    if skipped {
+        eprintln!(
+            "warning: no files to check found in {}: --include, --skip or the config file skips every file found",
+            dirs.join(", ")
+        );
+    }
+    let nothing = o.fail_on_warning && (files.is_empty() || skipped);
     let offline = plan.settings.iter().all(|s| s.steps.is_none());
     if o.verbose && o.remote.is_none() && offline && !report && !o.diff {
         println!("{OFFLINE_NOTE}");
@@ -847,7 +869,7 @@ pub fn run(o: Options) -> ExitCode {
         Err(code) => return code,
     };
     if report || o.diff {
-        return write_report(&plan, &o, &mut baselines);
+        return write_report(&plan, &o, &mut baselines, nothing);
     }
 
     let mode = o.mode();
@@ -855,7 +877,7 @@ pub fn run(o: Options) -> ExitCode {
     let mut counts = [0usize; 3]; // high, medium, low
     let mut fixed = 0;
     let mut fixable = [0usize; 2]; // safe, unsafe
-    let mut passed = true;
+    let mut passed = !nothing;
     let mut known = 0;
     let mut errors = 0;
     let mut warnings = 0;
@@ -1127,11 +1149,11 @@ fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &O
 }
 
 /// --output-format json, sarif or github, or --diff: the report of every
-/// file.
-fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode {
+/// file. `nothing`: --fail-on-warning with no file to check.
+fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines, nothing: bool) -> ExitCode {
     let mode = o.mode();
     let mut unreadable = false;
-    let mut flagged = o.fail_on_warning && plan.jobs.is_empty();
+    let mut flagged = nothing;
     let mut changed = false;
     let mut items = Vec::new();
     let mut checked = Vec::new();
@@ -1205,8 +1227,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
     }
 }
 
-/// "1 error, 3 warnings. ", to lead the summary: they are not findings, and
-/// warnings do not fail the run.
+/// "1 error, 3 warnings. ", to lead the summary: they are not findings.
 fn tally(errors: usize, warnings: usize) -> String {
     let parts: Vec<String> = [(errors, "error"), (warnings, "warning")]
         .iter()

@@ -250,5 +250,5 @@ warning[unknown-agent-type]: Agent type "dokcer" is not built in (built-in types
 
 When a plugin provides it, turn the warning off with
 `// jenkins-lint: ignore[unknown-agent-type]` on the line, or
-`--ignore unknown-agent-type`. [`--remote`](remote.md) asks your Jenkins, which
-knows the types it has.
+`--ignore unknown-agent-type`. With [`--remote`](remote.md) it is not
+reported: your Jenkins knows the types it has, and rejects the others.

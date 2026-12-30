@@ -94,8 +94,8 @@ Documentation: https://jenkinsci.github.io/jenkins-lint/
 | `2` | Wrong command-line options |
 
 With `--fail-on-warning`, a warning exits with `1` too, and so does a run that
-finds no files to check. It cannot be used with `--diff`, and
-`--output-format sarif` still exits with `0`.
+finds no files to check. It cannot be used with `--diff` or
+`--output-format sarif`.
 
 ## Environment variables
 

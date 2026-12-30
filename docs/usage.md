@@ -91,8 +91,10 @@ checked once. [`--include` and `--skip`](#filtering-files) apply to the files
 found.
 
 A run that finds no files to check prints a warning and exits with `0`, or
-`1` with `--fail-on-warning`. When only some of the directories have none,
-`--verbose` names them.
+`1` with `--fail-on-warning`. So does a run on a directory where `--include`,
+`--skip` or the config file leaves out every file found, as a typo in a
+pattern does. Files named one by one and skipped are not reported. When only
+some of the directories have none, `--verbose` names them.
 
 ## Shared library steps
 
