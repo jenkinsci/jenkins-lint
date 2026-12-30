@@ -11,10 +11,6 @@
 # should: 11:42 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
 none
 
-[fn02_in_a_command_substitution]
-# should: 9:44 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
-none
-
 [tn01_expanded]
 none
 
@@ -34,6 +30,9 @@ none
 none
 
 [tn07_ignore_comment]
+none
+
+[tn08_quotes_in_double_quotes]
 none
 
 [tp01_parameter]
@@ -57,3 +56,10 @@ none
 4:53 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
 6:23 The shell does not expand ${VERSION} in single quotes, so the command gets the name, not the value. Use double quotes: "${VERSION}".
 9:51 The shell does not expand $TARGET in single quotes, so the command gets the name, not the value. Use double quotes: "$TARGET".
+
+[tp06_in_a_command_substitution]
+9:44 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+
+[tp07_after_one_that_groovy_fills_in]
+9:39 The shell does not expand $VERSION in single quotes, so the command gets the name, not the value. Use double quotes: "$VERSION".
+12:35 The shell does not expand ${VERSION} in single quotes, so the command gets the name, not the value. Use double quotes: "${VERSION}".

@@ -259,11 +259,12 @@ parameter that the file declares, a variable of an `environment` block,
 some tools read the name themselves, as npm does in
 `'//registry.npmjs.org/:_authToken=${NPM_TOKEN}'`. Nor are the arguments of
 commands that read the text again, such as `bash -c`, `ssh`, `envsubst`, `jq`,
-`sed`, `awk` and `grep`, or scripts with a here-document.
+`sed`, `awk`, `grep`, `make` and `npm`, or scripts with a here-document.
 
-On 66,778 public Jenkinsfiles and shared library files from GitHub, it
-reports 11 warnings in 9 files from 9 repositories, all of them real, such
-as `docker login -u '${NS}'` and `git config user.email '${EMAIL}'`.
+On 17,457 public Jenkinsfiles and shared library files from GitHub, it
+reports 5 warnings in 4 files. On another 66,778, it reports 11 in 9 files,
+all of them real, such as `docker login -u '${NS}'` and
+`git config user.email '${EMAIL}'`.
 
 ## unknown-agent-type
 

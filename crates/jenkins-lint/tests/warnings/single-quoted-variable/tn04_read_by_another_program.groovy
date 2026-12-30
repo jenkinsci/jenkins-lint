@@ -3,6 +3,7 @@ pipeline {
     environment {
         IMAGE_TAG = "${env.BUILD_NUMBER}"
         CMD = 'make test'
+        NPM_TOKEN = credentials('npm')
     }
     stages {
         stage('Deploy') {
@@ -14,6 +15,8 @@ pipeline {
                     docker exec app sh -c '$CMD'
                     ssh deploy@example.com '$CMD'
                     trap '$CMD' EXIT
+                    npm config set //registry.npmjs.org/:_authToken '${NPM_TOKEN}'
+                    make push TAG='${IMAGE_TAG}'
                 '''
             }
         }

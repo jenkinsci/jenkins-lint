@@ -34,19 +34,20 @@ pub fn check(src: &str, stmts: &[Stmt], comments: &[Comment]) -> Vec<Diagnostic>
             return;
         };
         let text = text(value, parts);
-        let names = names.get_or_insert_with(|| variables(stmts));
-        let found: Vec<(usize, String)> = shell::single_quoted(&text)
+        let mut found: Vec<(usize, String)> = shell::single_quoted(&text)
             .iter()
+            .filter(|q| text.get(q.from) == Some(&'$'))
             .filter(|q| !shell::runs_scripts(&q.command) && !shell::reads_dollars(&q.command))
-            .filter_map(|q| {
-                let word: String = text[q.from..q.to].iter().collect();
-                let name = word
-                    .strip_prefix("${")
-                    .and_then(|w| w.strip_suffix('}'))
-                    .or(word.strip_prefix('$'))?;
-                names.contains(name).then_some((q.from, word))
-            })
+            .map(|q| (q.from, text[q.from..q.to].iter().collect()))
             .collect();
+        if found.is_empty() {
+            return;
+        }
+        let names = names.get_or_insert_with(|| variables(stmts));
+        found.retain(|(_, word)| {
+            let name = word.strip_prefix("${").and_then(|w| w.strip_suffix('}')).or(word.strip_prefix('$'));
+            name.is_some_and(|n| names.contains(n))
+        });
         let Some((first, word)) = found.first() else { return };
         // An ignore comment above the string covers all its lines.
         if crate::rules::ignored(comments, SINGLE_QUOTED_VARIABLE, pos.line) {
@@ -108,7 +109,9 @@ fn written(source: &Source, start: Pos, word: &str, nth: usize) -> Option<Pos> {
         if !escaped && c.get(i..i + len) == Some(&[quote; 3][..len]) {
             break;
         }
-        let opens = c[i - 1] == '\'' || (c[i - 1] == '\\' && c[i - 2] == '\'');
+        // In double quotes, Groovy fills in a `$` that is not escaped.
+        let after_backslash = c[i - 1] == '\\' && c[i - 2] == '\'';
+        let opens = after_backslash || (quote == '\'' && c[i - 1] == '\'');
         if opens && c[i..].starts_with(&word) && closes(i + word.len()) {
             if seen == nth {
                 return Some(source.pos(i));

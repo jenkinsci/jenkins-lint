@@ -1,6 +1,6 @@
 node {
     withEnv(['TARGET=prod', "REGION=${region}"]) {
-        sh "make deploy TARGET='\$TARGET' REGION='\$REGION'"
+        sh "./deploy.sh TARGET='\$TARGET' REGION='\$REGION'"
     }
     withCredentials([usernamePassword(credentialsId: 'db', usernameVariable: 'DB_USER', passwordVariable: 'DB_PASS'),
                      string(credentialsId: 'token', variable: 'TOKEN')]) {

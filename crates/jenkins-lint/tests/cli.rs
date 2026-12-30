@@ -367,7 +367,7 @@ fn steps_in_noncps_methods() {
 #[test]
 fn variables_in_shell_single_quotes() {
     let dir = tempfile::tempdir().unwrap();
-    let file = "node {\n    withEnv(['TARGET=prod']) {\n        sh \"make deploy TARGET='\\$TARGET'\"\n    }\n}\n";
+    let file = "node {\n    withEnv(['TARGET=prod']) {\n        sh \"./deploy.sh TARGET='\\$TARGET'\"\n    }\n}\n";
     write(dir.path(), "Jenkinsfile", file);
     let r = run(dir.path(), &["--output-format", "concise", "Jenkinsfile"]);
     assert_eq!(r.code, 0, "{}", r.out);

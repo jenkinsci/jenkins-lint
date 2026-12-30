@@ -20,14 +20,58 @@ pub fn single_quoted(script: &[char]) -> Vec<Quoted> {
         Single(usize),
         Double,
     }
+    /// What a `$(...)` or a pair of backticks is in, and what closes it.
+    struct Outer {
+        state: In,
+        command: usize,
+        close: char,
+        parens: usize,
+    }
     let mut out = Vec::new();
     if script.windows(2).any(|w| w == ['<', '<']) {
         return out;
     }
+    let mut outer: Vec<Outer> = Vec::new();
     let (mut state, mut command, mut i) = (In::Nothing, 0, 0);
     while i < script.len() {
-        match (&state, script[i]) {
-            (In::Nothing | In::Double, '\\') => i += 1,
+        let c = script[i];
+        let quoted = matches!(state, In::Single(_));
+        if !quoted && c == '\\' {
+            i += 2;
+            continue;
+        }
+        if let Some(o) = outer.last_mut() {
+            let bare = matches!(state, In::Nothing);
+            let closes = if o.close == '`' {
+                !quoted && c == '`'
+            } else {
+                bare && c == ')' && o.parens == 0
+            };
+            if closes {
+                (state, command) = outer.pop().map(|o| (o.state, o.command)).unwrap();
+                i += 1;
+                continue;
+            }
+            match c {
+                '(' if bare => o.parens += 1,
+                ')' if bare => o.parens = o.parens.saturating_sub(1),
+                _ => {}
+            }
+        }
+        // A command substitution has quotes of its own, in double quotes too.
+        let dollar = c == '$' && script.get(i + 1) == Some(&'(');
+        if !quoted && (dollar || c == '`') {
+            outer.push(Outer {
+                state: std::mem::replace(&mut state, In::Nothing),
+                command,
+                close: if dollar { ')' } else { '`' },
+                parens: 0,
+            });
+            i += if dollar { 2 } else { 1 };
+            command = i;
+            continue;
+        }
+        match (&state, c) {
             (In::Nothing, '\'') => state = In::Single(i + 1),
             (In::Nothing, '"') => state = In::Double,
             (In::Nothing, '#') if i == 0 || script[i - 1].is_whitespace() => {
@@ -60,15 +104,33 @@ fn has_word(command: &str, words: &[&str]) -> bool {
 /// Whether a command runs its arguments as a script again, as in
 /// `bash -c '...'` and `ssh host '...'`.
 pub fn runs_scripts(command: &str) -> bool {
-    has_word(command, &["sh", "bash", "dash", "zsh", "ksh", "ssh", "eval", "trap", "su", "watch"])
-}
-
-/// Whether a command gives `$` a meaning of its own in its arguments.
-pub fn reads_dollars(command: &str) -> bool {
     has_word(
         command,
-        &["envsubst", "jq", "yq", "sed", "awk", "gawk", "perl", "grep", "egrep", "fgrep", "rg"],
+        &[
+            "sh",
+            "bash",
+            "dash",
+            "zsh",
+            "ksh",
+            "ssh",
+            "eval",
+            "trap",
+            "su",
+            "watch",
+            "tmux",
+            "pwsh",
+            "powershell",
+        ],
     )
+}
+
+/// Whether a command gives `$` a meaning of its own in its arguments, as
+/// `sed` does, or fills in `${NAME}` itself, as `npm config set` does.
+pub fn reads_dollars(command: &str) -> bool {
+    const WORDS: &[&str] = &[
+        "envsubst", "jq", "yq", "sed", "awk", "gawk", "perl", "grep", "egrep", "fgrep", "rg", "make", "npm", "yarn", "pnpm",
+    ];
+    has_word(command, WORDS)
 }
 
 #[cfg(test)]
@@ -103,6 +165,25 @@ mod tests {
     }
 
     #[test]
+    fn command_substitutions_have_their_own_quotes() {
+        assert_eq!(
+            quoted(r#"echo "$(basename "'$X'")" 'y'"#),
+            pairs(&[(r#"echo "$(basename "'$X'")""#, "y")])
+        );
+        assert_eq!(quoted(r#"echo "$(lookup '$X')""#), pairs(&[("lookup", "$X")]));
+        assert_eq!(quoted("echo \"`lookup '$X'`\""), pairs(&[("lookup", "$X")]));
+        assert_eq!(
+            quoted(r#"echo "$((1 + 2)) '$X'" '$Y'"#),
+            pairs(&[(r#"echo "$((1 + 2)) '$X'""#, "$Y")])
+        );
+        assert_eq!(quoted(r#"echo "$(echo "a $(echo '$X') b")""#), pairs(&[("echo", "$X")]));
+        assert_eq!(
+            quoted("a=$(lookup 'x') deploy 'y'"),
+            pairs(&[("lookup", "x"), ("a=$(lookup 'x') deploy", "y")])
+        );
+    }
+
+    #[test]
     fn comments_and_here_documents_have_none() {
         assert_eq!(quoted("make # it's 'x'\necho 'y'"), pairs(&[("echo", "y")]));
         assert_eq!(quoted("echo a#'b'"), pairs(&[("echo a#", "b")]));
@@ -124,6 +205,8 @@ mod tests {
             assert!(!runs_scripts(c), "{c}");
         }
         assert!(reads_dollars("sed -i"));
+        assert!(reads_dollars("npm config set //registry.npmjs.org/:_authToken"));
+        assert!(reads_dollars("make push TAG="));
         assert!(reads_dollars("/usr/bin/envsubst"));
         assert!(!reads_dollars("git config user.email"));
     }
