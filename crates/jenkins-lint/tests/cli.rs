@@ -851,6 +851,57 @@ fn a_fixed_finding_gives_a_hint() {
 }
 
 #[test]
+fn the_hint_keeps_a_baseline_entry_on_one_line() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    write(dir.path(), "Jenkinsfile", "node {\n}\n");
+    write(
+        dir.path(),
+        ".jenkins-lint-baseline.json",
+        r#"{"version": 1, "findings": [{"file":"Jenkinsfile","rule":"script-injection","code":"x\n::error::y\u001b[31m","count":1}]}"#,
+    );
+    let r = run(dir.path(), &["--output-format", "github", "Jenkinsfile"]);
+    assert!(
+        r.err.ends_with("\n  Jenkinsfile: script-injection: x ::error::y [31m\n"),
+        "{}",
+        r.err
+    );
+}
+
+#[test]
+fn the_hint_names_the_baseline_when_there_are_several() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join(".git")).unwrap();
+    for d in ["a", "b"] {
+        write(
+            dir.path(),
+            &format!("{d}/.jenkins-lint.yml"),
+            "persona: auditor\nbaseline: base.json\n",
+        );
+        write(
+            dir.path(),
+            &format!("{d}/Jenkinsfile"),
+            "node {\n  sh \"echo ${env.CHANGE_TITLE}\"\n}\n",
+        );
+    }
+    let r = run(dir.path(), &["--write-baseline", "."]);
+    assert_eq!(r.code, 0, "{}{}", r.out, r.err);
+    for d in ["a", "b"] {
+        write(dir.path(), &format!("{d}/Jenkinsfile"), "node {\n}\n");
+    }
+    let r = run(dir.path(), &["."]);
+    let note: Vec<&str> = r.out.lines().collect();
+    for (line, d) in [(1, "a"), (2, "b")] {
+        assert!(
+            note[line].starts_with("  Jenkinsfile: script-injection: ${env.CHANGE_TITLE}, in ")
+                && note[line].replace('\\', "/").ends_with(&format!("/{d}/base.json")),
+            "{}",
+            r.out
+        );
+    }
+}
+
+#[test]
 fn the_hint_lists_ten_fixed_findings() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join(".git")).unwrap();

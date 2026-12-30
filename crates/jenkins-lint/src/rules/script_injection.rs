@@ -599,7 +599,36 @@ const TAKEN: &[&str] = &[
     "CHANGE_BRANCH",
     "CHANGE_TARGET",
     "CHANGE_FORK",
+    "STAGE_NAME",
+    "KUBECONFIG",
+    "DOCKER_HOST",
+    "PS1",
+    "PS4",
+    "PPID",
+    "PROMPT",
+    "ERRORLEVEL",
+    "DATE",
+    "TIME",
+    "CD",
+    "JAVA_TOOL_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "PYTHONSTARTUP",
+    "PYTHONHOME",
+    "PERL5OPT",
+    "RUBYOPT",
+    "GOPATH",
+    "GOFLAGS",
+    "MAKEFLAGS",
+    "CFLAGS",
+    "CXXFLAGS",
+    "LDFLAGS",
 ];
+
+/// Names that tools read: `GIT_SSH_COMMAND`, `MAVEN_OPTS`, `HTTPS_PROXY`.
+const TAKEN_STARTS: &[&str] = &["LC_", "GIT_"];
+const TAKEN_ENDS: &[&str] = &["_OPTS", "_PROXY"];
 
 /// A name for the environment variable that passes Groovy variable `v`:
 /// `zipName` is `ZIP_NAME`, and `path` is `PATH_VALUE`, not `PATH`.
@@ -616,7 +645,10 @@ fn env_name(v: &str) -> String {
         name.extend(c.to_uppercase());
         prev = c;
     }
-    let taken = TAKEN.contains(&name.as_str()) || taint::JENKINS_VARIABLES.contains(&name.as_str()) || name.starts_with("LC_");
+    let taken = TAKEN.contains(&name.as_str())
+        || taint::JENKINS_VARIABLES.contains(&name.as_str())
+        || TAKEN_STARTS.iter().any(|s| name.starts_with(s))
+        || TAKEN_ENDS.iter().any(|s| name.ends_with(s));
     if taken {
         name.push_str("_VALUE");
     }
@@ -653,6 +685,12 @@ mod tests {
             ("workspace", "WORKSPACE_VALUE"),
             ("branchName", "BRANCH_NAME_VALUE"),
             ("lcAll", "LC_ALL_VALUE"),
+            ("stageName", "STAGE_NAME_VALUE"),
+            ("gitSshCommand", "GIT_SSH_COMMAND_VALUE"),
+            ("mavenOpts", "MAVEN_OPTS_VALUE"),
+            ("httpsProxy", "HTTPS_PROXY_VALUE"),
+            ("nodeOptions", "NODE_OPTIONS_VALUE"),
+            ("buildOptions", "BUILD_OPTIONS"),
         ] {
             assert_eq!(env_name(v), name);
         }
