@@ -256,10 +256,13 @@ fn docs_url(rule: &str) -> String {
 struct DiagnosticJson<'a> {
     line: usize,
     column: usize,
+    end_line: usize,
+    end_column: usize,
     severity: String,
     /// As SARIF's ruleId.
     code: &'static str,
     message: &'a str,
+    help: String,
 }
 
 #[derive(Serialize)]
@@ -322,12 +325,16 @@ pub struct UnreadableJson<'a> {
 }
 
 fn diagnostic_json(d: &Diagnostic) -> DiagnosticJson<'_> {
+    let code = crate::sarif::diagnostic_rule(d);
     DiagnosticJson {
         line: d.pos.line,
         column: d.pos.col,
+        end_line: d.end.line,
+        end_column: d.end.col,
         severity: d.severity.to_string(),
-        code: crate::sarif::diagnostic_rule(d),
+        code,
         message: &d.message,
+        help: docs_url(code),
     }
 }
 
@@ -463,10 +470,45 @@ mod tests {
     #[test]
     fn every_code_has_a_docs_section() {
         let page = include_str!("../../../docs/errors.md");
-        for code in crate::steps::CODES {
+        for code in crate::steps::CODES.iter().chain(&["invalid-pipeline"]) {
             assert!(page.lines().any(|l| l == format!("## {code}")), "{code}");
             assert!(docs_url(code).ends_with(&format!("/errors/#{code}")));
         }
+    }
+
+    #[test]
+    fn json_diagnostics_have_an_end_and_a_docs_link() {
+        // An error ends after the word it starts at.
+        let invalid = "pipeline {\n    agent\n    stages { stage('A') { steps { echo 'x' } } }\n}\n";
+        let out = json("J", &lint(invalid), &[], &[]);
+        assert!(
+            out.contains("\"diagnostics\":[{\"line\":2,\"column\":5,\"end_line\":2,\"end_column\":10,\"severity\":\"error\",\"code\":\"invalid-pipeline\",\"message\":\"Not a valid"),
+            "{out}"
+        );
+        assert!(
+            out.contains("\"help\":\"https://jenkinsci.github.io/jenkins-lint/errors/#invalid-pipeline\"}],"),
+            "{out}"
+        );
+        // A warning about a string: the whole string.
+        let out = json("J", &lint("sh 'make ${env.TARGET}'\n"), &[], &[]);
+        assert!(
+            out.contains("{\"line\":1,\"column\":4,\"end_line\":1,\"end_column\":24,\"severity\":\"warning\",\"code\":\"single-quoted-placeholder\","),
+            "{out}"
+        );
+        assert!(out.contains("\"help\":\"https://jenkinsci.github.io/jenkins-lint/errors/#single-quoted-placeholder\"}"));
+        // Inside a placeholder, where no word of the file starts: one character.
+        let out = json("J", &lint("sh \"${a +}\""), &[], &[]);
+        assert!(out.contains("{\"line\":1,\"column\":10,\"end_line\":1,\"end_column\":11,"), "{out}");
+        let checked = Checked {
+            path: "J".to_string(),
+            findings: Vec::new(),
+            baselined: Vec::new(),
+            diagnostics: lint(invalid).diagnostics,
+        };
+        assert!(
+            sarif(&[checked]).contains("\"region\":{\"startLine\":2,\"startColumn\":5,\"endLine\":2,\"endColumn\":10}"),
+            "sarif"
+        );
     }
 
     #[test]

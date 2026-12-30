@@ -11,9 +11,10 @@ Check Jenkinsfiles offline: Groovy syntax, Declarative Pipeline structure and se
 Usage: jenkins-lint [check] [OPTIONS] <PATH>...
 
 Arguments:
-  <PATH>...  Files or directories to check
+  <PATH>...  Files or directories to check, or `-` for standard input
 
 Options:
+      --fail-on-warning         Exit with 1 on warnings too, or when no files are found
       --output-format <FORMAT>  Output format [default: full] [possible values: full, concise, json,
                                 sarif, github]
   -v, --verbose                 Show what is checked, skipped and found
@@ -44,8 +45,9 @@ Rules:
       --ignore <RULE>           Rules to turn off, such as unknown-step
 
 Files:
-      --skip <PATTERN>     Skip files that match this glob
-      --include <PATTERN>  Check only files that match this glob
+      --skip <PATTERN>         Skip files that match this glob
+      --include <PATTERN>      Check only files that match this glob
+      --stdin-filename <PATH>  Check standard input as the file with this name
 
 Baseline:
       --baseline <FILE>  Findings in this file do not fail the run [default:
@@ -91,6 +93,10 @@ Documentation: https://jenkinsci.github.io/jenkins-lint/
 | `0` | No error and no finding shown, or `--output-format sarif`. With `--fix`, every finding was fixed; with `--diff`, no change |
 | `1` | An error or a finding was shown, or a file could not be read. With `--fix`, a finding is left; with `--diff`, a change |
 | `2` | Wrong command-line options |
+
+With `--fail-on-warning`, a warning exits with `1` too, and so does a run that
+finds no files to check. It cannot be used with `--diff` or
+`--output-format sarif`.
 
 ## Environment variables
 

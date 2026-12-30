@@ -27,6 +27,7 @@ pub const CODES: &[&str] = &[
     crate::scripted::DECLARATIVE_IN_SCRIPTED,
     crate::noncps::STEP_IN_NONCPS,
     crate::placeholders::SINGLE_QUOTED_PLACEHOLDER,
+    crate::validate::UNKNOWN_AGENT_TYPE,
 ];
 
 #[derive(Deserialize)]

@@ -63,13 +63,14 @@ cargo build --release
 ```
 
 Exit code is `0` when no file has an error or a finding, `1` when any does,
-and `2` for usage errors. Warnings do not fail the run.
+and `2` for usage errors. Warnings do not fail the run, unless you pass `--fail-on-warning`.
 
 `--output-format json` prints one object per file:
 
 ```json
 [{"file": "Jenkinsfile", "declarative": true, "diagnostics": [
-  {"line": 2, "column": 5, "severity": "error", "code": "invalid-pipeline", "message": "Not a valid section definition: ..."}],
+  {"line": 2, "column": 5, "end_line": 2, "end_column": 10, "severity": "error", "code": "invalid-pipeline",
+   "message": "Not a valid section definition: ...", "help": "https://jenkinsci.github.io/jenkins-lint/errors/#invalid-pipeline"}],
   "findings": [], "fixed": []},
  {"file": "vars/notify.groovy", "declarative": false, "diagnostics": [], "findings": [], "fixed": []},
  {"file": "missing", "error": "No such file or directory (os error 2)"}]
