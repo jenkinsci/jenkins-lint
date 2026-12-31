@@ -102,7 +102,7 @@ impl<'a> Walker<'a> {
             Expr::New { args, .. } => self.exprs(args.iter().map(arg)),
             Expr::List { items, .. } => self.exprs(items),
             Expr::Map { entries, .. } => self.exprs(entries.iter().flat_map(|(k, v)| [k, v])),
-            Expr::Prop { obj, .. } | Expr::Unary { expr: obj, .. } => self.expr(obj),
+            Expr::Prop { obj, .. } | Expr::TypedArg { expr: obj, .. } | Expr::Unary { expr: obj, .. } => self.expr(obj),
             Expr::Index { obj, index, .. } => {
                 self.expr(obj);
                 self.exprs(index);

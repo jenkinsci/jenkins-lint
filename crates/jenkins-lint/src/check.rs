@@ -246,6 +246,17 @@ mod tests {
     }
 
     #[test]
+    fn stage_name_error_points_at_the_argument() {
+        let src = "pipeline {\n    agent any\n    stages {\n        stage(NAME) { steps { echo 'x' } }\n    }\n}\n";
+        for name in ["Docker Push", "42", "null", "build()", "env.STAGE_NAME"] {
+            assert_eq!(messages(&src.replace("NAME", name)), ["4:15 Expected string literal"], "{name}");
+        }
+        for name in ["Push", "'Docker Push'"] {
+            assert!(messages(&src.replace("NAME", name)).is_empty(), "{name}");
+        }
+    }
+
+    #[test]
     fn syntax_error_position() {
         let m = messages("pipeline {\n  agent any\n  stages {\n    stage('A') {\n      steps { sh 'x' 'y' }\n    }\n  }\n}\n");
         assert_eq!(m.len(), 1);

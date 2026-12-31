@@ -846,6 +846,9 @@ error: Expected string literal
 error: Expected string literal
 error: Expected one of "steps", "stages", or "parallel" for stage "F"
 
+[e211_stage_unquoted_words]
+error: Expected string literal
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]

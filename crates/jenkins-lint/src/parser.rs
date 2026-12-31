@@ -900,9 +900,9 @@ impl Parser {
         let params = self.method_params()?;
         if self.peek().is_ident("throws") {
             self.next();
-            self.skip_type()?;
+            self.type_name()?;
             while self.eat(",") {
-                self.skip_type()?;
+                self.type_name()?;
             }
         }
         let body = if member && !self.peek().is_punct("{") {
@@ -997,14 +997,14 @@ impl Parser {
         Ok(())
     }
 
-    fn skip_type(&mut self) -> PResult<()> {
-        self.qualified_name()?;
+    fn type_name(&mut self) -> PResult<String> {
+        let name = self.qualified_name()?;
         self.skip_generic_args()?;
         while self.peek().is_punct("[") && self.peek_at(1).is_punct("]") {
             self.next();
             self.next();
         }
-        Ok(())
+        Ok(name)
     }
 
     fn declaration(&mut self, pos: Pos) -> PResult<Stmt> {
@@ -1056,7 +1056,7 @@ impl Parser {
             if saw_def && lower && !PRIMITIVES.contains(&name.as_str()) {
                 return Err(self.unexpected("a name: Groovy does not take a lowercase name for a type here"));
             }
-            self.skip_type()?;
+            self.type_name()?;
         }
         let name_at = self.i;
         if self.ident_name().is_some_and(|n| n == "in" || PRIMITIVES.contains(&n.as_str())) {
@@ -1478,7 +1478,7 @@ impl Parser {
                     TokKind::Ident(n) => n.clone(),
                     _ => "type".into(),
                 };
-                self.skip_type()?;
+                self.type_name()?;
                 Expr::Ident { name, pos: tpos }
             } else {
                 self.binary(prec + 1)?
@@ -1684,8 +1684,11 @@ impl Parser {
                 self.expr()?;
             } else if self.typed_arg_ahead() {
                 // Groovy 2.4 takes a declaration as an argument: `f(String s)`.
-                self.skip_type()?;
-                args.push(Arg::Pos(self.expr()?));
+                // Keep the type so `stage(Docker Push)` is distinct from `stage(Push)`.
+                let pos = self.peek().pos;
+                let ty = self.type_name()?;
+                let expr = Box::new(self.expr()?);
+                args.push(Arg::Pos(Expr::TypedArg { ty, expr, pos }));
             } else {
                 let start = self.i;
                 let e = self.expr()?;

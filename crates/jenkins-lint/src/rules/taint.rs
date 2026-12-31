@@ -882,7 +882,7 @@ impl<'a> Walker<'a> {
                     self.expr(v, line);
                 }
             }
-            Expr::Prop { obj, .. } | Expr::Unary { expr: obj, .. } => self.expr(obj, line),
+            Expr::Prop { obj, .. } | Expr::TypedArg { expr: obj, .. } | Expr::Unary { expr: obj, .. } => self.expr(obj, line),
             Expr::Index { obj, index, .. } => {
                 self.expr(obj, line);
                 index.iter().for_each(|i| self.expr(i, line));
@@ -1444,6 +1444,7 @@ impl<'a> Walker<'a> {
                 }
             }
             Expr::Index { obj, .. } => self.collect(obj, at, how, deep, out),
+            Expr::TypedArg { expr, .. } => self.collect(expr, at, how, deep, out),
             Expr::Unary { op, expr, .. } => {
                 if *op != "!" {
                     self.collect(expr, at, how, deep, out);

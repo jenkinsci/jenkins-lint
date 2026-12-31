@@ -261,7 +261,7 @@ fn for_each_closure<'a>(e: &'a Expr, f: &mut dyn FnMut(&'a [Stmt])) {
                 for_each_closure(arg_expr(a), f);
             }
         }
-        Expr::Assign { value, .. } => for_each_closure(value, f),
+        Expr::Assign { value, .. } | Expr::TypedArg { expr: value, .. } => for_each_closure(value, f),
         Expr::List { items, .. } => items.iter().for_each(|i| for_each_closure(i, f)),
         Expr::Map { entries, .. } => entries.iter().for_each(|(_, v)| for_each_closure(v, f)),
         Expr::Prop { obj, .. } => for_each_closure(obj, f),
@@ -566,7 +566,7 @@ impl Validator<'_> {
                 return;
             }
             None => {
-                self.err(s.pos, "Expected string literal");
+                self.err(start(arg_expr(s.args[0])), "Expected string literal");
                 return;
             }
         };
@@ -891,7 +891,7 @@ impl Validator<'_> {
             }
             Expr::List { items, .. } => items.iter().for_each(|i| self.method_args(i)),
             Expr::Map { entries, .. } => entries.iter().for_each(|(_, v)| self.method_args(v)),
-            Expr::Unary { expr, .. } => self.method_args(expr),
+            Expr::TypedArg { expr, .. } | Expr::Unary { expr, .. } => self.method_args(expr),
             _ => {}
         }
     }

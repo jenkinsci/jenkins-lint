@@ -55,6 +55,12 @@ pub enum Expr {
         index: Vec<Expr>,
         pos: Pos,
     },
+    /// A declaration in an argument list, such as `f(String name)`.
+    TypedArg {
+        ty: String,
+        expr: Box<Expr>,
+        pos: Pos,
+    },
     Unary {
         op: &'static str,
         expr: Box<Expr>,
@@ -165,6 +171,7 @@ impl Expr {
             | Expr::Call { pos, .. }
             | Expr::Prop { pos, .. }
             | Expr::Index { pos, .. }
+            | Expr::TypedArg { pos, .. }
             | Expr::Unary { pos, .. }
             | Expr::Binary { pos, .. }
             | Expr::Ternary { pos, .. }
@@ -193,6 +200,7 @@ impl Expr {
             Expr::Call { callee, .. } => format!("{}(...)", callee.render()),
             Expr::Prop { obj, name, .. } => format!("{}.{name}", obj.render()),
             Expr::Index { obj, .. } => format!("{}[...]", obj.render()),
+            Expr::TypedArg { ty, expr, .. } => format!("{ty} {}", expr.render()),
             Expr::Unary { op, expr, .. } => format!("{op}{}", expr.render()),
             Expr::Binary { op, lhs, rhs, .. } => format!("{} {op} {}", lhs.render(), rhs.render()),
             Expr::Ternary { .. } => "(... ? ... : ...)".into(),
@@ -396,7 +404,7 @@ fn visit_expr<'a>(e: &'a Expr, f: &mut impl FnMut(Node<'a>)) {
             args(a, f);
         }
         Expr::New { args: a, .. } => args(a, f),
-        Expr::Prop { obj, .. } | Expr::Unary { expr: obj, .. } => visit_expr(obj, f),
+        Expr::Prop { obj, .. } | Expr::TypedArg { expr: obj, .. } | Expr::Unary { expr: obj, .. } => visit_expr(obj, f),
         Expr::Index { obj, index, .. } => {
             visit_expr(obj, f);
             index.iter().for_each(|i| visit_expr(i, f));
