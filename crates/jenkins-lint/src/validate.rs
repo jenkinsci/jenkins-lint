@@ -1192,6 +1192,38 @@ impl Validator<'_> {
                 "triggers" => self.misspelled("trigger", d.name, d.pos, TRIGGER_TYPES),
                 _ => self.misspelled("parameter", d.name, d.pos, PARAMETER_TYPES),
             }
+            let named = d.args.iter().filter(|a| matches!(a, Arg::Named { .. })).count();
+            // A map is named arguments, as in `timeout((params.UNIT): 'HOURS')`.
+            let unnamed = d
+                .args
+                .iter()
+                .filter(|a| matches!(a, Arg::Pos(value) if !matches!(value, Expr::Map { .. })))
+                .count();
+            if named > 0 && unnamed > 0 {
+                self.err(d.pos, "Cannot mix named and unnamed arguments");
+            } else if section == "triggers" && matches!(d.name, "cron" | "pollSCM") && named == 0 {
+                // The built-in triggers take one schedule string.
+                match d.args[..] {
+                    [] => self.err(
+                        d.pos,
+                        format!("\"{}\" should have 1 arguments but has 0 arguments instead.", d.name),
+                    ),
+                    [Arg::Pos(value)] => {
+                        let got = match value {
+                            Expr::Num { text, .. } if text.bytes().all(|b| b.is_ascii_digit()) => Some((text, "class java.lang.Integer")),
+                            Expr::Ident { name, .. } if name == "true" || name == "false" => Some((name, "class java.lang.Boolean")),
+                            _ => None,
+                        };
+                        if let Some((got, class)) = got {
+                            self.err(
+                                value.pos(),
+                                format!("Expecting \"class java.lang.String\" but got \"{got}\" of type {class} instead"),
+                            );
+                        }
+                    }
+                    _ => self.err(d.pos, format!("Arguments to \"{}\" must be explicitly named.", d.name)),
+                }
+            }
             for a in &d.args {
                 let mut has_closure = false;
                 for_each_closure(arg_expr(a), &mut |_| has_closure = true);

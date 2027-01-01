@@ -68,6 +68,12 @@ pub struct Param {
 /// What a parameter takes, as far as the checks need it.
 #[derive(Debug, Clone)]
 pub enum Kind {
+    String,
+    Boolean,
+    Integer,
+    Number,
+    Enum(Vec<String>),
+    List,
     /// An object, with its parameters when the file has them.
     Object(Option<Vec<Param>>),
     /// One of several classes, named by symbols.
@@ -91,6 +97,19 @@ fn kind_of(p: &serde_json::Value, symbols: &mut HashSet<String>) -> Kind {
     let nested =
         |p: &serde_json::Value, symbols: &mut HashSet<String>| p.get("params").and_then(|x| x.as_object()).map(|m| params_of(m, symbols));
     match p.get("type").and_then(|t| t.as_str()) {
+        Some("string") => Kind::String,
+        Some("boolean") => Kind::Boolean,
+        Some("integer") => Kind::Integer,
+        Some("number") => Kind::Number,
+        Some("enum") => Kind::Enum(
+            p.get("values")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+                .map(String::from)
+                .collect(),
+        ),
         Some("object") => Kind::Object(nested(p, symbols)),
         Some("choice") => {
             for o in p.get("of").and_then(|o| o.as_array()).into_iter().flatten() {
@@ -110,7 +129,7 @@ fn kind_of(p: &serde_json::Value, symbols: &mut HashSet<String>) -> Kind {
             if let Some(of) = p.get("of") {
                 kind_of(of, symbols);
             }
-            Kind::Other
+            Kind::List
         }
         _ => Kind::Other,
     }
@@ -384,7 +403,6 @@ const GROOVY: &[&str] = &[
     "identity",
     "tap",
     "getClass",
-    "sleep",
     "super",
     "this",
 ];
@@ -493,42 +511,58 @@ pub fn check_call(
 /// What is wrong with the arguments of a call to a step with these
 /// parameters, in the words of Jenkins's Declarative validator. Calls
 /// whose arguments are only known at run time, such as a map in a
-/// variable, have nothing wrong. Value types are not checked yet. Scripted
-/// code is only checked for parameters the step does not take: Jenkins
-/// fills in the rest at run time. `lenient`, when the plugins are not
-/// known: only parameter names are checked.
+/// variable, have nothing wrong. Literal values are checked against the
+/// parameter types in Declarative code, where Jenkins rejects a mismatch
+/// when it compiles the file. Scripted code is only checked for
+/// parameters the step does not take: Jenkins fills in the rest at run
+/// time. `lenient`, when the plugins are not known: parameter names and
+/// literal types are checked, but not which parameters are required.
 fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context, lenient: bool) -> Vec<(Pos, String)> {
     let mut args: Vec<&Arg> = args.iter().collect();
     // The block of a block step.
     if let Some(Arg::Pos(Expr::Closure { .. })) = args.last() {
         args.pop();
     }
-    let named: Vec<(&str, Pos)> = args
+    let named: Vec<(&str, &Expr, Pos)> = args
         .iter()
         .filter_map(|a| match a {
-            Arg::Named { key, pos, .. } => Some((key.as_str(), *pos)),
+            Arg::Named { key, value, pos } => Some((key.as_str(), value, *pos)),
             _ => None,
         })
         .collect();
     let positional = args.len() - named.len();
-    if (ctx == Context::Scripted || lenient) && positional > 0 {
+    if ctx == Context::Scripted && positional > 0 {
+        return Vec::new();
+    }
+    if lenient && positional > 0 {
+        // A single positional argument is the sole required parameter:
+        // its literal type can be checked without knowing the plugins.
+        // Anything else may be a parameter of another step of this name.
+        if positional == 1 && named.is_empty() {
+            if let Arg::Pos(value) = args[0] {
+                let required: Vec<&Param> = params.iter().filter(|p| p.required).collect();
+                if let [sole] = required[..] {
+                    return type_problem(value, sole, false).into_iter().collect();
+                }
+            }
+        }
         return Vec::new();
     }
     if positional > 1 || (positional == 1 && !named.is_empty()) {
         return vec![(pos, format!("Arguments to \"{name}\" must be explicitly named."))];
     }
     if positional == 1 {
-        let single = params.iter().filter(|p| p.required).count() == 1;
+        let required: Vec<&Param> = params.iter().filter(|p| p.required).collect();
         return match args[0] {
             Arg::Pos(Expr::Map { .. }) => Vec::new(),
-            _ if single => Vec::new(),
+            Arg::Pos(value) if required.len() == 1 => type_problem(value, required[0], false).into_iter().collect(),
             _ => vec![(
                 pos,
                 "Step does not take a single required parameter - use named parameters instead".into(),
             )],
         };
     }
-    if named.iter().any(|(k, _)| *k == "$class" || *k == "*") {
+    if named.iter().any(|(k, _, _)| *k == "$class" || *k == "*") {
         return Vec::new();
     }
     // `withDockerRegistry(url: 'u', credentialsId: 'c')`: Jenkins takes the
@@ -536,17 +570,20 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context,
     let required: Vec<&Param> = params.iter().filter(|p| p.required).collect();
     let mut params = params;
     if let [sole] = required[..] {
-        if !named.is_empty() && !named.iter().any(|(k, _)| *k == sole.name) {
+        if !named.is_empty() && !named.iter().any(|(k, _, _)| *k == sole.name) {
             match &sole.kind {
                 Kind::Object(Some(nested)) if !nested.is_empty() && ctx == Context::Declarative => params = nested,
                 Kind::Object(_) | Kind::Choice => return Vec::new(),
-                Kind::Other => {}
+                _ => {}
             }
         }
     }
     let mut problems = Vec::new();
-    for (key, at) in &named {
-        if params.iter().any(|p| p.name == *key) {
+    for (key, value, at) in &named {
+        if let Some(param) = params.iter().find(|p| p.name == *key) {
+            if ctx == Context::Declarative {
+                problems.extend(type_problem(value, param, true));
+            }
             continue;
         }
         // As Jenkins, which says `did you mean "null"` when there are none.
@@ -565,11 +602,68 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context,
         return problems;
     }
     for p in params.iter().filter(|p| p.required) {
-        if !named.iter().any(|(k, _)| *k == p.name) {
+        if !named.iter().any(|(k, _, _)| *k == p.name) {
             problems.push((pos, format!("Missing required parameter: \"{}\"", p.name)));
         }
     }
     problems
+}
+
+/// A constant, the only kind of value whose type Jenkins checks: it
+/// leaves lists, maps, GStrings and anything computed to run time.
+enum Literal<'a> {
+    String(&'a str),
+    Number(&'a str),
+    Boolean(&'a str),
+}
+
+fn literal(e: &Expr) -> Option<Literal<'_>> {
+    match e {
+        Expr::Str { value, interp: false, .. } => Some(Literal::String(value)),
+        // Jenkins takes 1.5 or 10L for a string, so only whole numbers count.
+        Expr::Num { text, .. } if text.bytes().all(|b| b.is_ascii_digit()) => Some(Literal::Number(text)),
+        Expr::Ident { name, .. } if name == "true" || name == "false" => Some(Literal::Boolean(name)),
+        _ => None,
+    }
+}
+
+/// What is wrong with a literal value for this parameter, if anything.
+/// Only a mismatch Jenkins rejects is reported: a boolean parameter
+/// takes a string, an integer takes 1.5, and a value Groovy computes
+/// could be anything. `named`: say which parameter it is.
+fn type_problem(value: &Expr, param: &Param, named: bool) -> Option<(Pos, String)> {
+    let literal = literal(value)?;
+    let (expected, ok) = match &param.kind {
+        Kind::String => ("class java.lang.String", matches!(literal, Literal::String(_))),
+        Kind::Integer => ("int", matches!(literal, Literal::Number(_))),
+        Kind::Number => ("number", matches!(literal, Literal::Number(_))),
+        Kind::List => ("interface java.util.List", false),
+        Kind::Enum(values) => {
+            if matches!(literal, Literal::String(got) if values.iter().any(|v| v == got)) {
+                return None;
+            }
+            let expected = format!("one of [{}]", values.join(", "));
+            return Some((value.pos(), expecting(&expected, param, named, &literal)));
+        }
+        // Jenkins converts these, or the catalog does not say enough.
+        Kind::Boolean | Kind::Object(_) | Kind::Choice | Kind::Other => return None,
+    };
+    (!ok).then(|| (value.pos(), expecting(expected, param, named, &literal)))
+}
+
+fn expecting(expected: &str, param: &Param, named: bool, literal: &Literal) -> String {
+    let (got, class) = match literal {
+        Literal::String(text) => (*text, "class java.lang.String"),
+        Literal::Number(text) => (*text, "class java.lang.Integer"),
+        Literal::Boolean(text) => (*text, "class java.lang.Boolean"),
+    };
+    match named {
+        true => format!(
+            "Expecting \"{expected}\" for parameter \"{}\" but got \"{got}\" of type {class} instead",
+            param.name
+        ),
+        false => format!("Expecting \"{expected}\" but got \"{got}\" of type {class} instead"),
+    }
 }
 
 /// The nearest parameter, as Jenkins picks it: the first one with the
