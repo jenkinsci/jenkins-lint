@@ -262,9 +262,9 @@ fn is_pipeline_file(path: &Path, in_library: bool, in_jenkinsfile_d: bool) -> bo
         return read_lossy(path).is_some_and(|t| looks_like_pipeline(&t));
     }
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-    // Jenkinsfile_k8s, or Jenkinsfile.d/release, may only call a library step.
+    // Jenkinsfile_k8s, release-Jenkinsfile, or Jenkinsfile.d/release may only call a library step.
     if name.starts_with("jenkinsfile") && !extension.as_ref().is_some_and(|e| OTHER_LANGUAGES.contains(&e.as_str()))
-        || in_jenkinsfile_d && extension.is_none()
+        || extension.is_none() && (name.ends_with("jenkinsfile") || in_jenkinsfile_d)
     {
         return read_lossy(path).is_some_and(|t| looks_like_pipeline(&t) || runs_code(&t));
     }
@@ -599,6 +599,18 @@ mod tests {
             ("JenkinsFile", VALID, true),
             ("Jenkinsfile-prod", VALID, true),
             ("Jenkinsfile_prod", VALID, true),
+            ("web-Jenkinsfile", VALID, true),
+            ("ci/deploy_Jenkinsfile", SCRIPTED, true),
+            ("devJenkinsfile", INVALID, true),
+            ("releaseJENKINSFILE", LIBRARY_CALL, true),
+            ("notes-Jenkinsfile", HELPER, false),
+            ("empty-Jenkinsfile", "", false),
+            ("quoted-Jenkinsfile", "def text = 'pipeline {'\n", false),
+            ("comment-Jenkinsfile", "// pipeline {\n", false),
+            ("web-Jenkinsfile.bak", VALID, false),
+            ("web-Jenkinsfile.txt", VALID, false),
+            ("web-Jenkinsfile.py", VALID, false),
+            ("web.prod-Jenkinsfile", VALID, false),
             ("ci/deploy.groovy", VALID, true),
             ("pipelines/release.groovy", SCRIPTED, true),
             (".jenkins/Jenkinsfile", VALID, true),

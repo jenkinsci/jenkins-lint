@@ -98,6 +98,11 @@ pub struct Flow {
     pub library: Option<String>,
 }
 
+/// Whether a shell can read `$name`: letters, digits and `_`, not starting with a digit.
+pub fn is_shell_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit()) && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// What to add to the advice to read `var` in the script, when the value
 /// it replaces is in the shell's single quotes.
 pub fn in_single_quotes(f: &Flow, scripts: &[Script], var: &str) -> String {

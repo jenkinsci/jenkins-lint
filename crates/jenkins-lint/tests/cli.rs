@@ -266,6 +266,24 @@ fn passing_files_are_named_only_with_verbose() {
 }
 
 #[test]
+fn directory_scan_checks_jenkinsfile_suffixes() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in ["web-Jenkinsfile", "deploy_Jenkinsfile", "devJenkinsfile"] {
+        write(dir.path(), name, INVALID);
+    }
+    write(dir.path(), "notes-Jenkinsfile", HELPER);
+    write(dir.path(), "web-Jenkinsfile.bak", INVALID);
+    let r = run(dir.path(), &["--output-format", "concise", "."]);
+    assert_eq!(r.code, 1, "{}{}", r.out, r.err);
+    assert_eq!(r.out, "3 errors.\n");
+    for name in ["web-Jenkinsfile", "deploy_Jenkinsfile", "devJenkinsfile"] {
+        assert!(r.err.contains(&format!("{name}:2:3: error:")), "{}", r.err);
+    }
+    assert!(!r.err.contains("notes-Jenkinsfile"), "{}", r.err);
+    assert!(!r.err.contains(".bak"), "{}", r.err);
+}
+
+#[test]
 fn verbose() {
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "Jenkinsfile", VALID);
