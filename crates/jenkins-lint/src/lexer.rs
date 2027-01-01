@@ -319,10 +319,9 @@ impl<'a> Lexer<'a> {
                                 self.bump();
                                 break;
                             }
-                            match self.bump() {
-                                Some('\n') => nl = true,
-                                Some(_) => {}
-                                None => return Err(self.err(start, "Unterminated comment")),
+                            // A newline inside the comment does not separate statements.
+                            if self.bump().is_none() {
+                                return Err(self.err(start, "Unterminated comment"));
                             }
                         }
                     }
