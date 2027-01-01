@@ -1,0 +1,46 @@
+# What is found in each case: one line per warning, as
+# line:column message, or none.
+#
+# tp true positive:  a problem, reported
+# tn true negative:  no problem, not reported
+# fp false positive: no problem, but reported (known bug)
+# fn false negative: a problem, but not reported (known gap)
+
+[tn01_plugin_types]
+none
+
+[tn02_not_close_to_a_known_name]
+none
+
+[tn03_ignore_comment]
+none
+
+[tp01_options]
+4:9 Unknown option type "timout". Did you mean "timeout"? Ignore this if a plugin provides it.
+5:9 Unknown option type "buildDiscader". Did you mean "buildDiscarder"? Ignore this if a plugin provides it.
+6:9 Unknown option type "skipDefaultCheckot". Did you mean "skipDefaultCheckout"? Ignore this if a plugin provides it.
+7:9 Unknown option type "timestamp". Did you mean "timestamps"? Ignore this if a plugin provides it.
+8:9 Unknown option type "ansicolour". Did you mean "ansiColor"? Ignore this if a plugin provides it.
+13:17 Unknown option type "retyr". Did you mean "retry"? Ignore this if a plugin provides it.
+
+[tp02_triggers]
+4:9 Unknown trigger type "crn". Did you mean "cron"? Ignore this if a plugin provides it.
+5:9 Unknown trigger type "pollScm". Did you mean "pollSCM"? Ignore this if a plugin provides it.
+6:9 Unknown trigger type "upstrem". Did you mean "upstream"? Ignore this if a plugin provides it.
+7:9 Unknown trigger type "githubPullRequest". Did you mean "githubPullRequests"? Ignore this if a plugin provides it.
+8:9 Unknown trigger type "corn". Did you mean "cron"? Ignore this if a plugin provides it.
+9:9 Unknown trigger type "gitlabs". Did you mean "gitlab"? Ignore this if a plugin provides it.
+
+[tp03_parameters]
+4:9 Unknown parameter type "strng". Did you mean "string"? Ignore this if a plugin provides it.
+5:9 Unknown parameter type "booleanParm". Did you mean "booleanParam"? Ignore this if a plugin provides it.
+6:9 Unknown parameter type "choices". Did you mean "choice"? Ignore this if a plugin provides it.
+
+[tp04_job_dsl_names]
+4:9 Unknown parameter type "stringParam". Did you mean "string"? Ignore this if a plugin provides it.
+5:9 Unknown parameter type "choiceParam". Did you mean "choice"? Ignore this if a plugin provides it.
+
+[tp05_tools]
+4:9 Unknown tool type "mavn". Did you mean "maven"? Ignore this if a plugin provides it.
+5:9 Unknown tool type "nodeJS". Did you mean "nodejs"? Ignore this if a plugin provides it.
+10:17 Unknown tool type "gradel". Did you mean "gradle"? Ignore this if a plugin provides it.

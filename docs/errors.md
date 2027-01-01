@@ -16,6 +16,7 @@ Warnings are printed and do not, unless you pass `--fail-on-warning`.
 | [single-quoted-placeholder](#single-quoted-placeholder) | warning | Always |
 | [single-quoted-variable](#single-quoted-variable) | warning | Always |
 | [unknown-agent-type](#unknown-agent-type) | warning | Always |
+| [misspelled-name](#misspelled-name) | warning | Always |
 
 ## invalid-pipeline
 
@@ -291,4 +292,47 @@ warning[unknown-agent-type]: Agent type "dokcer" is not built in (built-in types
 When a plugin provides it, turn the warning off with
 `// jenkins-lint: ignore[unknown-agent-type]` on the line, or
 `--ignore unknown-agent-type`. With [`--remote`](remote.md) it is not
+reported: your Jenkins knows the types it has, and rejects the others.
+
+## misspelled-name
+
+An option, trigger, parameter or tool type that nothing is known to have, and
+that is one or two letters away from one that exists. Jenkins rejects such a
+name, here with `Invalid option type "timout"`, unless a plugin of your own
+has it, so it is a warning:
+
+<!-- example: misspelled-name -->
+```console
+$ jenkins-lint Jenkinsfile
+warning[misspelled-name]: Unknown option type "timout". Did you mean "timeout"? Ignore this if a plugin provides it.
+ --> Jenkinsfile:4:9
+  |
+4 |         timout(time: 1, unit: 'HOURS')
+  |         ^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/errors/#misspelled-name
+
+1 warning.
+```
+
+A name is known when Jenkins has it without plugins, or when the latest
+version of a plugin in the catalog has a step or a symbol of that name. It is
+reported when it is one or two letters away from a name Jenkins has without
+plugins, one letter for a name of four letters or fewer, or one letter away
+from a name in the catalog. Two letters swapped, `corn` for `cron`, count as
+one. Letter case counts: `pollScm` is not `pollSCM`.
+A Job DSL name, such as `stringParam`, gets the Declarative one, `string`.
+Tool types are not in the catalog, so the names in `tools` are compared with
+the common ones, such as `maven`, `jdk` and `nodejs`.
+
+A name that is not close to a known one, such as `teamsNotification`, is not
+reported: a plugin that is not in the catalog may have it.
+
+On 66,777 public Jenkinsfiles from GitHub, it reports 14 warnings in 7 files,
+such as `ansicolour('xterm')`, `timestamp()` and `stringParam(...)`. Jenkins
+rejects each of those names.
+
+When a plugin provides it, turn the warning off with
+`// jenkins-lint: ignore[misspelled-name]` on the line, or
+`--ignore misspelled-name`. With [`--remote`](remote.md) it is not
 reported: your Jenkins knows the types it has, and rejects the others.

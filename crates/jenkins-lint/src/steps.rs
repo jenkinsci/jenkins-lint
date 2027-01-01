@@ -29,6 +29,7 @@ pub const CODES: &[&str] = &[
     crate::placeholders::SINGLE_QUOTED_PLACEHOLDER,
     crate::quoted_variables::SINGLE_QUOTED_VARIABLE,
     crate::validate::UNKNOWN_AGENT_TYPE,
+    crate::validate::MISSPELLED_NAME,
 ];
 
 #[derive(Deserialize)]
@@ -244,13 +245,18 @@ impl Catalog {
     }
 
     /// A step or global, or with `value` a symbol: `def s = scmGit(...)`.
-    fn knows(&self, name: &str, value: bool) -> bool {
+    pub(crate) fn knows(&self, name: &str, value: bool) -> bool {
         self.steps.contains_key(name) || self.globals.contains(name) || (value && self.symbols.contains(name))
     }
 
     /// The step name closest to a misspelled one, if any is close.
     fn nearest(&self, name: &str) -> Option<&str> {
         nearest(name, self.steps.keys().map(|k| k.as_str()), 2)
+    }
+
+    /// The step or symbol one edit from a misspelled name.
+    pub(crate) fn nearest_name(&self, name: &str) -> Option<&str> {
+        nearest(name, self.steps.keys().chain(&self.symbols).map(|k| k.as_str()), 1)
     }
 }
 
@@ -294,7 +300,7 @@ fn parse(text: &str) -> Result<File, String> {
     }
 }
 
-/// Edit distance, for "did you mean".
+/// Edit distance, as Jenkins counts it for "did you mean".
 fn distance(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();
@@ -310,16 +316,36 @@ fn distance(a: &str, b: &str) -> usize {
     row[b.len()]
 }
 
+/// Edit distance for our own suggestions: two letters swapped, `corn` for
+/// `cron`, are one edit.
+fn typo_distance(a: &str, b: &str) -> usize {
+    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+    let mut before: Vec<usize> = Vec::new();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut row = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let same = a[i - 1] == b[j - 1];
+            row[j] = (prev[j - 1] + usize::from(!same)).min(prev[j] + 1).min(row[j - 1] + 1);
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                row[j] = row[j].min(before[j - 2] + 1);
+            }
+        }
+        before = std::mem::replace(&mut prev, row);
+    }
+    prev[b.len()]
+}
+
 /// The candidate nearest to `name`, within `max` edits; ties go to the
-/// first in sorted order.
+/// one with the closest letter case, then the first in sorted order.
 pub(crate) fn nearest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>, max: usize) -> Option<&'a str> {
     let mut all: Vec<&str> = candidates.collect();
     all.sort_unstable();
     all.into_iter()
-        .map(|c| (distance(&name.to_lowercase(), &c.to_lowercase()), c))
-        .filter(|(d, _)| *d <= max)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
+        .map(|c| (typo_distance(&name.to_lowercase(), &c.to_lowercase()), typo_distance(name, c), c))
+        .filter(|(d, ..)| *d <= max)
+        .min_by_key(|(d, case, _)| (*d, *case))
+        .map(|(.., c)| c)
 }
 
 /// Where a call is: what Jenkins makes of a problem there.
@@ -631,6 +657,9 @@ mod tests {
         assert_eq!(distance("", "ab"), 2);
         assert_eq!(nearest("shh", ["sh", "bat"].into_iter(), 2), Some("sh"));
         assert_eq!(nearest("zzzz", ["sh", "bat"].into_iter(), 2), None);
+        assert_eq!(nearest("corn", ["cron"].into_iter(), 1), Some("cron"));
+        assert_eq!(nearest("gitlabs", ["gitLab", "gitlab"].into_iter(), 1), Some("gitlab"));
+        assert_eq!(distance("corn", "cron"), 2);
     }
 
     #[test]

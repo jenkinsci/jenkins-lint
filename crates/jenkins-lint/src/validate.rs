@@ -85,6 +85,62 @@ const POST_CONDITIONS: &[&str] = &[
 /// An agent type that is not built in, which a plugin may add.
 pub const UNKNOWN_AGENT_TYPE: &str = "unknown-agent-type";
 const AGENT_TYPES: &[&str] = &["any", "docker", "dockerfile", "kubernetes", "label", "node", "none"];
+/// An option, trigger, parameter or tool type that nothing is known to
+/// have, and that is close to one that exists.
+pub const MISSPELLED_NAME: &str = "misspelled-name";
+/// What a Jenkins with only the Pipeline plugins has.
+const OPTION_TYPES: &[&str] = &[
+    "buildDiscarder",
+    "catchError",
+    "checkoutToSubdirectory",
+    "disableConcurrentBuilds",
+    "disableRestartFromStage",
+    "disableResume",
+    "durabilityHint",
+    "newContainerPerStage",
+    "overrideIndexTriggers",
+    "parallelsAlwaysFailFast",
+    "preserveStashes",
+    "quietPeriod",
+    "rateLimitBuilds",
+    "retry",
+    "script",
+    "skipDefaultCheckout",
+    "skipStagesAfterUnstable",
+    "timeout",
+    "waitUntil",
+    "warnError",
+    "withContext",
+    "withCredentials",
+    "withEnv",
+    "wrap",
+    "ws",
+];
+const TRIGGER_TYPES: &[&str] = &["cron", "pollSCM", "upstream"];
+const PARAMETER_TYPES: &[&str] = &["booleanParam", "choice", "credentials", "file", "password", "run", "string", "text"];
+/// The step catalog has no tool types: these are the common ones.
+const TOOL_TYPES: &[&str] = &[
+    "allure",
+    "allure3",
+    "ansible",
+    "ant",
+    "cmake",
+    "dockerTool",
+    "dotnetsdk",
+    "git",
+    "go",
+    "gradle",
+    "jdk",
+    "jfrog",
+    "jgit",
+    "jgitapache",
+    "matlab",
+    "maven",
+    "nodejs",
+    "oc",
+    "snyk",
+    "terraform",
+];
 const WHEN_CONDITIONS: &[&str] = &[
     "allOf",
     "anyOf",
@@ -1131,6 +1187,11 @@ impl Validator<'_> {
                 );
                 continue;
             }
+            match section {
+                "options" => self.misspelled("option", d.name, d.pos, OPTION_TYPES),
+                "triggers" => self.misspelled("trigger", d.name, d.pos, TRIGGER_TYPES),
+                _ => self.misspelled("parameter", d.name, d.pos, PARAMETER_TYPES),
+            }
             for a in &d.args {
                 let mut has_closure = false;
                 for_each_closure(arg_expr(a), &mut |_| has_closure = true);
@@ -1146,6 +1207,33 @@ impl Validator<'_> {
                     self.err(d.pos, format!("Duplicate {kind} name: \"{}\"", d.name));
                 }
             }
+        }
+    }
+
+    /// Warn about a type that nothing is known to have and that is close to
+    /// one that exists: `timout`, `pollScm`, `stringParam`.
+    fn misspelled(&mut self, kind: &str, name: &str, pos: Pos, builtin: &[&str]) {
+        // The catalog has no tool types, and a tool can be a class name.
+        let catalog = kind != "tool";
+        let known = |c: &Catalog| catalog && c.knows(name, true);
+        if builtin.contains(&name) || name.contains('.') || self.steps.is_some_and(|(c, _)| known(c)) {
+            return;
+        }
+        // Every plugin's names, whatever the plugins or steps file.
+        let every = Catalog::every();
+        if known(every) {
+            return;
+        }
+        // One edit for a short name, as for agent types.
+        let edits = if name.len() > 4 { 2 } else { 1 };
+        // `stringParam` is the Job DSL's name for `string`.
+        let job_dsl = name.strip_suffix("Param").and_then(|n| builtin.iter().copied().find(|b| *b == n));
+        let near = job_dsl
+            .or_else(|| steps::nearest(name, builtin.iter().copied(), edits))
+            .or_else(|| (catalog && name.len() > 5).then(|| every.nearest_name(name)).flatten());
+        if let Some(near) = near {
+            let message = format!("Unknown {kind} type \"{name}\". Did you mean \"{near}\"? Ignore this if a plugin provides it.");
+            self.diags.push(Diagnostic::warning(pos, message).code(MISSPELLED_NAME));
         }
     }
 
@@ -1178,7 +1266,7 @@ impl Validator<'_> {
                 Some(t) if t.body.is_some() => self.err(t.pos, "Tools definitions cannot have blocks"),
                 Some(t) if t.args.is_empty() => self.err(t.pos, "Expected to find \u{2018}someTool \"someVersion\"\u{2019}"),
                 Some(t) if t.args.len() > 1 => self.err(t.pos, format!("Too many arguments for tool \"{}\"", t.name)),
-                Some(_) => {}
+                Some(t) => self.misspelled("tool", t.name, t.pos, TOOL_TYPES),
                 None => self.err(stmt.pos(), "Expected to find \u{2018}someTool \"someVersion\"\u{2019}"),
             }
         }
