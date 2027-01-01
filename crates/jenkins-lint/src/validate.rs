@@ -1134,27 +1134,27 @@ impl Validator<'_> {
                 .count();
             if named > 0 && unnamed > 0 {
                 self.err(d.pos, "Cannot mix named and unnamed arguments");
-            } else if section == "triggers" && matches!(d.name, "cron" | "pollSCM") {
+            } else if section == "triggers" && matches!(d.name, "cron" | "pollSCM") && named == 0 {
                 // The built-in triggers take one schedule string.
-                if d.args.len() != 1 {
-                    self.err(
+                match d.args[..] {
+                    [] => self.err(
                         d.pos,
-                        format!("\"{}\" should have 1 arguments but has {} arguments instead.", d.name, d.args.len()),
-                    );
-                } else if let Arg::Pos(value) = d.args[0] {
-                    let got = match value {
-                        Expr::Num { text, .. } => Some((text.clone(), "class java.lang.Integer")),
-                        Expr::Ident { name, .. } if name == "true" || name == "false" => Some((name.clone(), "class java.lang.Boolean")),
-                        Expr::List { .. } => Some((value.render(), "class java.util.ArrayList")),
-                        Expr::Map { .. } => Some((value.render(), "class java.util.LinkedHashMap")),
-                        _ => None,
-                    };
-                    if let Some((got, class)) = got {
-                        self.err(
-                            value.pos(),
-                            format!("Expecting \"class java.lang.String\" but got \"{got}\" of type {class} instead"),
-                        );
+                        format!("\"{}\" should have 1 arguments but has 0 arguments instead.", d.name),
+                    ),
+                    [Arg::Pos(value)] => {
+                        let got = match value {
+                            Expr::Num { text, .. } if text.bytes().all(|b| b.is_ascii_digit()) => Some((text, "class java.lang.Integer")),
+                            Expr::Ident { name, .. } if name == "true" || name == "false" => Some((name, "class java.lang.Boolean")),
+                            _ => None,
+                        };
+                        if let Some((got, class)) = got {
+                            self.err(
+                                value.pos(),
+                                format!("Expecting \"class java.lang.String\" but got \"{got}\" of type {class} instead"),
+                            );
+                        }
                     }
+                    _ => self.err(d.pos, format!("Arguments to \"{}\" must be explicitly named.", d.name)),
                 }
             }
             for a in &d.args {

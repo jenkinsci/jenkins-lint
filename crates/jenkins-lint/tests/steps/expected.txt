@@ -127,6 +127,9 @@ error: Expecting "int" but got "10" of type class java.lang.String instead
 [d36_timeout_int_gets_string]
 error: Expecting "int" for parameter "time" but got "60" of type class java.lang.String instead
 
+[d37_values_jenkins_converts]
+valid
+
 [s16_symbol_as_value]
 valid
 

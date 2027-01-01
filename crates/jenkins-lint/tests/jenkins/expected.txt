@@ -855,8 +855,8 @@ error: "cron" should have 1 arguments but has 0 arguments instead.
 [e213_mixed_named_unnamed_parameter]
 error: Cannot mix named and unnamed arguments
 
-[e214_pollscm_too_many_arguments]
-error: "pollSCM" should have 1 arguments but has 2 arguments instead.
+[e214_pollscm_two_unnamed_arguments]
+error: Arguments to "pollSCM" must be explicitly named.
 
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
@@ -1683,6 +1683,9 @@ valid
 valid
 
 [v134_imports_after_other_code]
+valid
+
+[v135_values_jenkins_converts]
 valid
 
 [x01_scripted_pipeline]

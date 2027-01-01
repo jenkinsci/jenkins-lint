@@ -583,30 +583,20 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context,
     problems
 }
 
-/// A literal value, as far as its type is known without running Groovy.
+/// A constant, the only kind of value whose type Jenkins checks: it
+/// leaves lists, maps, GStrings and anything computed to run time.
 enum Literal<'a> {
-    String(&'a str, bool),
+    String(&'a str),
     Number(&'a str),
     Boolean(&'a str),
-    List,
-    Map,
 }
 
 fn literal(e: &Expr) -> Option<Literal<'_>> {
     match e {
-        Expr::Str { value, interp, .. } => Some(Literal::String(value, *interp)),
-        Expr::Num { text, .. } => Some(Literal::Number(text)),
+        Expr::Str { value, interp: false, .. } => Some(Literal::String(value)),
+        // Jenkins takes 1.5 or 10L for a string, so only whole numbers count.
+        Expr::Num { text, .. } if text.bytes().all(|b| b.is_ascii_digit()) => Some(Literal::Number(text)),
         Expr::Ident { name, .. } if name == "true" || name == "false" => Some(Literal::Boolean(name)),
-        Expr::List { .. } => Some(Literal::List),
-        Expr::Map { .. } => Some(Literal::Map),
-        Expr::Unary { op, expr, .. } if matches!(*op, "-" | "+") => match literal(expr) {
-            Some(Literal::Number(text)) => Some(Literal::Number(text)),
-            _ => None,
-        },
-        Expr::Unary { op, expr, .. } if *op == "!" => match literal(expr) {
-            Some(Literal::Boolean(_)) => Some(Literal::Boolean("true")),
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -618,53 +608,28 @@ fn literal(e: &Expr) -> Option<Literal<'_>> {
 fn type_problem(value: &Expr, param: &Param, named: bool) -> Option<(Pos, String)> {
     let literal = literal(value)?;
     let (expected, ok) = match &param.kind {
-        Kind::String => ("class java.lang.String", matches!(literal, Literal::String(..))),
+        Kind::String => ("class java.lang.String", matches!(literal, Literal::String(_))),
         Kind::Integer => ("int", matches!(literal, Literal::Number(_))),
         Kind::Number => ("number", matches!(literal, Literal::Number(_))),
-        Kind::List => ("interface java.util.List", matches!(literal, Literal::List)),
+        Kind::List => ("interface java.util.List", false),
         Kind::Enum(values) => {
-            // An interpolated string is only known at run time.
-            let Literal::String(got, false) = literal else {
-                return match literal {
-                    Literal::String(_, true) => None,
-                    _ => Some((
-                        value.pos(),
-                        expecting(&format!("one of [{}]", values.join(", ")), param, named, value, &literal),
-                    )),
-                };
-            };
-            if values.iter().any(|v| v == got) {
+            if matches!(literal, Literal::String(got) if values.iter().any(|v| v == got)) {
                 return None;
             }
             let expected = format!("one of [{}]", values.join(", "));
-            return Some((value.pos(), expecting(&expected, param, named, value, &literal)));
+            return Some((value.pos(), expecting(&expected, param, named, &literal)));
         }
         // Jenkins converts these, or the catalog does not say enough.
         Kind::Boolean | Kind::Object(_) | Kind::Choice | Kind::Other => return None,
     };
-    (!ok).then(|| (value.pos(), expecting(expected, param, named, value, &literal)))
+    (!ok).then(|| (value.pos(), expecting(expected, param, named, &literal)))
 }
 
-fn expecting(expected: &str, param: &Param, named: bool, value: &Expr, literal: &Literal) -> String {
+fn expecting(expected: &str, param: &Param, named: bool, literal: &Literal) -> String {
     let (got, class) = match literal {
-        Literal::String(text, interp) => (
-            (*text).to_string(),
-            if *interp {
-                "class groovy.lang.GString"
-            } else {
-                "class java.lang.String"
-            },
-        ),
-        Literal::Number(text) => (text.to_string(), number_class(text)),
-        Literal::Boolean(text) => (text.to_string(), "class java.lang.Boolean"),
-        Literal::List | Literal::Map => (
-            value.render(),
-            if matches!(literal, Literal::List) {
-                "class java.util.ArrayList"
-            } else {
-                "class java.util.LinkedHashMap"
-            },
-        ),
+        Literal::String(text) => (*text, "class java.lang.String"),
+        Literal::Number(text) => (*text, "class java.lang.Integer"),
+        Literal::Boolean(text) => (*text, "class java.lang.Boolean"),
     };
     match named {
         true => format!(
@@ -672,21 +637,6 @@ fn expecting(expected: &str, param: &Param, named: bool, value: &Expr, literal: 
             param.name
         ),
         false => format!("Expecting \"{expected}\" but got \"{got}\" of type {class} instead"),
-    }
-}
-
-fn number_class(text: &str) -> &'static str {
-    let lower = text.to_ascii_lowercase();
-    if lower.ends_with('l') {
-        "class java.lang.Long"
-    } else if lower.ends_with('d') {
-        "class java.lang.Double"
-    } else if lower.ends_with('f') {
-        "class java.lang.Float"
-    } else if lower.contains('.') || lower.contains('e') {
-        "class java.math.BigDecimal"
-    } else {
-        "class java.lang.Integer"
     }
 }
 
