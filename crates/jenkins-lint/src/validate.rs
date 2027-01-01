@@ -424,7 +424,9 @@ impl Validator<'_> {
             let t = &types[0];
             if !AGENT_TYPES.contains(&t.name) {
                 // Plugins can add agent types, so this cannot be a hard error offline.
-                let suggestion = steps::nearest(t.name, AGENT_TYPES.iter().copied(), 2)
+                // One edit for a short name: `aws` is not a typo of `any`.
+                let edits = if t.name.len() > 4 { 2 } else { 1 };
+                let suggestion = steps::nearest(t.name, AGENT_TYPES.iter().copied(), edits)
                     .map(|near| format!(" Did you mean \"{near}\"?"))
                     .unwrap_or_default();
                 self.diags.push(

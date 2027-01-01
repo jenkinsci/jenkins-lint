@@ -270,9 +270,9 @@ all of them real, such as `docker login -u '${NS}'` and
 
 An agent type that is not built into Jenkins. It can be a typo, which Jenkins
 rejects, or come from a plugin, such as `ecs`, so it is a warning.
-If the name is within two edits of a built-in type, the warning suggests
-that type. It remains a warning because a plugin could provide a similarly
-named type:
+If the name is one or two letters away from a built-in type, the warning
+suggests that type; for a name of four letters or fewer, one letter. It
+remains a warning because a plugin could provide a similarly named type:
 
 <!-- example: unknown-agent-type -->
 ```console

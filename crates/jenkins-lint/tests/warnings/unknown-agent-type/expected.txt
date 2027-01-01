@@ -21,3 +21,8 @@ none
 5:21 Agent type "lebel" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Did you mean "label"? Ignore this if a plugin provides it.
 9:21 Agent type "labels" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Did you mean "label"? Ignore this if a plugin provides it.
 13:21 Agent type "dckerfile" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Did you mean "dockerfile"? Ignore this if a plugin provides it.
+
+[tp03_short_name_is_not_a_typo]
+2:13 Agent type "aws" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Ignore this if a plugin provides it.
+5:21 Agent type "pod" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Ignore this if a plugin provides it.
+9:21 Agent type "nod" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Did you mean "node"? Ignore this if a plugin provides it.
