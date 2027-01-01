@@ -19,13 +19,11 @@ valid
 
 [d06_int_gets_string]
 # Jenkins: error: Expecting "int" but got "abc" of type class java.lang.String instead
-# Value types are not checked yet.
-valid
+error: Expecting "int" for parameter "time" but got "abc" of type class java.lang.String instead
 
 [d07_string_gets_int]
 # Jenkins: error: Expecting "class java.lang.String" but got "5" of type class java.lang.Integer instead
-# Value types are not checked yet.
-valid
+error: Expecting "class java.lang.String" for parameter "message" but got "5" of type class java.lang.Integer instead
 
 [d08_two_positional]
 error: Arguments to "sh" must be explicitly named.
@@ -39,8 +37,7 @@ warning: Unknown step "notARealStep": it is not in the steps file
 
 [d11_enum_bad]
 # Jenkins: error: Expecting "class java.util.concurrent.TimeUnit" for parameter "unit" but got "YEARS" of type class java.lang.String instead
-# Value types are not checked yet.
-valid
+error: Expecting "one of [NANOSECONDS, MICROSECONDS, MILLISECONDS, SECONDS, MINUTES, HOURS, DAYS]" for parameter "unit" but got "YEARS" of type class java.lang.String instead
 
 [d12_gstring_to_bool]
 valid
@@ -53,8 +50,7 @@ error: Invalid parameter "bogus", did you mean "time"?
 
 [d15_list_gets_string]
 # Jenkins: error: Expecting "interface java.util.List" but got "x" of type class java.lang.String instead
-# Value types are not checked yet.
-valid
+error: Expecting "interface java.util.List" but got "x" of type class java.lang.String instead
 
 [d16_two_bad_params]
 error: Invalid parameter "a", did you mean "label"?
@@ -76,8 +72,7 @@ valid
 
 [d21_int_literal_to_string]
 # Jenkins: error: Expecting "class java.lang.String" but got "5" of type class java.lang.Integer instead
-# Value types are not checked yet.
-valid
+error: Expecting "class java.lang.String" for parameter "script" but got "5" of type class java.lang.Integer instead
 
 [d22_variable_value]
 valid
@@ -125,6 +120,12 @@ valid
 [d34_server_unknown_nested]
 # Jenkins reports it twice.
 error: Invalid parameter "zzz", did you mean "uri"?
+
+[d35_positional_int_gets_string]
+error: Expecting "int" but got "10" of type class java.lang.String instead
+
+[d36_timeout_int_gets_string]
+error: Expecting "int" for parameter "time" but got "60" of type class java.lang.String instead
 
 [s16_symbol_as_value]
 valid

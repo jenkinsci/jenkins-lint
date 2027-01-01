@@ -849,6 +849,15 @@ error: Expected one of "steps", "stages", or "parallel" for stage "F"
 [e211_stage_unquoted_words]
 error: Expected string literal
 
+[e212_cron_without_argument]
+error: "cron" should have 1 arguments but has 0 arguments instead.
+
+[e213_mixed_named_unnamed_parameter]
+error: Cannot mix named and unnamed arguments
+
+[e214_pollscm_too_many_arguments]
+error: "pollSCM" should have 1 arguments but has 2 arguments instead.
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]

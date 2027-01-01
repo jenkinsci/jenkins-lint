@@ -83,8 +83,10 @@ curl -fsS -u "$JENKINS_USER:$JENKINS_TOKEN" \
 Without either, jenkins-lint checks the parameters of the steps it knows
 against the latest version of every plugin in the catalog, and warns. It
 catches a misspelled or made-up parameter, such as `junit testResultz:` or
-`archiveArtifacts allowEmpty: true`, and one that a newer version of the
-plugin no longer takes, such as `recordIssues referenceJobName:`:
+`archiveArtifacts allowEmpty: true`, one that a newer version of the
+plugin no longer takes, such as `recordIssues referenceJobName:`, and a
+literal value of the wrong type, such as `sleep '10'` or
+`timeout(time: '60')`:
 
 ```console
 $ jenkins-lint Jenkinsfile
@@ -149,8 +151,9 @@ steps: files under `vars/` and `src/`, and files with `@Library`, `library`
 or a `libraries` section. Methods and variables defined in the file are not
 steps either, nor are symbols such as `scmGit(...)` used as values.
 
-Not checked yet: the types of values, the parameters of nested objects such
-as `usernamePassword(...)`, and the steps in `options`.
+Literal values are checked against the parameter types in a Declarative
+Pipeline. Not checked yet: the parameters of nested objects such as
+`usernamePassword(...)`, and the steps in `options`.
 
 ## Steps the file does not have
 

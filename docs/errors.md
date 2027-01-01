@@ -52,8 +52,8 @@ would reject always fails.
 
 ## invalid-step-parameter
 
-A parameter that a step does not take, a required one left out, or a value
-for a step that takes no single value. With `--steps`, in a Declarative
+A parameter that a step does not take, a required one left out, a literal
+value of the wrong type, or a value for a step that takes no single value. With `--steps`, in a Declarative
 Pipeline, it is an error, because Jenkins rejects the file. In Scripted code,
 `script { }`, with `--plugins`, and without either, it is a warning. Without
 either, see [what is checked](steps.md#without-plugins-or-steps):
