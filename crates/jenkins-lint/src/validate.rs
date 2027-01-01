@@ -424,13 +424,19 @@ impl Validator<'_> {
             let t = &types[0];
             if !AGENT_TYPES.contains(&t.name) {
                 // Plugins can add agent types, so this cannot be a hard error offline.
+                // One edit for a short name: `aws` is not a typo of `any`.
+                let edits = if t.name.len() > 4 { 2 } else { 1 };
+                let suggestion = steps::nearest(t.name, AGENT_TYPES.iter().copied(), edits)
+                    .map(|near| format!(" Did you mean \"{near}\"?"))
+                    .unwrap_or_default();
                 self.diags.push(
                     Diagnostic::warning(
                         t.pos,
                         format!(
-                            "Agent type \"{}\" is not built in (built-in types: {}). Ignore this if a plugin provides it.",
+                            "Agent type \"{}\" is not built in (built-in types: {}).{} Ignore this if a plugin provides it.",
                             t.name,
-                            list(AGENT_TYPES)
+                            list(AGENT_TYPES),
+                            suggestion
                         ),
                     )
                     .code(UNKNOWN_AGENT_TYPE),
