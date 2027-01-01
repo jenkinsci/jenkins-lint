@@ -130,6 +130,14 @@ error: Expecting "int" for parameter "time" but got "60" of type class java.lang
 [d37_values_jenkins_converts]
 valid
 
+[d38_one_character_string_for_a_number]
+valid
+
+[d39_one_character_string_for_an_int]
+error: Expecting "int" but got "5" of type class java.lang.String instead
+error: Expecting "int" but got "3" of type class java.lang.String instead
+error: Expecting "int" for parameter "time" but got "5" of type class java.lang.String instead
+
 [s16_symbol_as_value]
 valid
 

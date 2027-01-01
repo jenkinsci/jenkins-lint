@@ -152,7 +152,9 @@ or a `libraries` section. Methods and variables defined in the file are not
 steps either, nor are symbols such as `scmGit(...)` used as values.
 
 Literal values are checked against the parameter types in a Declarative
-Pipeline. Not checked yet: the parameters of nested objects such as
+Pipeline. A one-character string for a number is only reported for `sleep`,
+`retry` and `timeout`: Jenkins rejects `retry('3')`, and takes
+`milestone '5'`. Not checked yet: the parameters of nested objects such as
 `usernamePassword(...)`, and the steps in `options`.
 
 ## Steps the file does not have

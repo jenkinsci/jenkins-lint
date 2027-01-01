@@ -542,7 +542,7 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context,
             if let Arg::Pos(value) = args[0] {
                 let required: Vec<&Param> = params.iter().filter(|p| p.required).collect();
                 if let [sole] = required[..] {
-                    return type_problem(value, sole, false).into_iter().collect();
+                    return type_problem(name, value, sole, false).into_iter().collect();
                 }
             }
         }
@@ -555,7 +555,7 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context,
         let required: Vec<&Param> = params.iter().filter(|p| p.required).collect();
         return match args[0] {
             Arg::Pos(Expr::Map { .. }) => Vec::new(),
-            Arg::Pos(value) if required.len() == 1 => type_problem(value, required[0], false).into_iter().collect(),
+            Arg::Pos(value) if required.len() == 1 => type_problem(name, value, required[0], false).into_iter().collect(),
             _ => vec![(
                 pos,
                 "Step does not take a single required parameter - use named parameters instead".into(),
@@ -582,7 +582,7 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context,
     for (key, value, at) in &named {
         if let Some(param) = params.iter().find(|p| p.name == *key) {
             if ctx == Context::Declarative {
-                problems.extend(type_problem(value, param, true));
+                problems.extend(type_problem(name, value, param, true));
             }
             continue;
         }
@@ -627,12 +627,22 @@ fn literal(e: &Expr) -> Option<Literal<'_>> {
     }
 }
 
+/// Steps whose number is an `int`, which the catalog does not tell from
+/// an Integer: Jenkins rejects `'5'` for these only.
+const INT_STEPS: &[&str] = &["retry", "sleep", "timeout"];
+
 /// What is wrong with a literal value for this parameter, if anything.
 /// Only a mismatch Jenkins rejects is reported: a boolean parameter
 /// takes a string, an integer takes 1.5, and a value Groovy computes
 /// could be anything. `named`: say which parameter it is.
-fn type_problem(value: &Expr, param: &Param, named: bool) -> Option<(Pos, String)> {
+fn type_problem(step: &str, value: &Expr, param: &Param, named: bool) -> Option<(Pos, String)> {
     let literal = literal(value)?;
+    // Jenkins takes a one-character string for an Integer, a long or a double.
+    if matches!((&param.kind, &literal), (Kind::Integer | Kind::Number, Literal::String(s)) if s.chars().count() == 1)
+        && !INT_STEPS.contains(&step)
+    {
+        return None;
+    }
     let (expected, ok) = match &param.kind {
         Kind::String => ("class java.lang.String", matches!(literal, Literal::String(_))),
         Kind::Integer => ("int", matches!(literal, Literal::Number(_))),
