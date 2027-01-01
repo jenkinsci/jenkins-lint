@@ -1759,7 +1759,7 @@ fn key_of(e: &Expr) -> Option<(&str, String, Span, Option<&Expr>)> {
         _ => None,
     };
     match e {
-        Expr::Prop { obj, name, pos } => Some((
+        Expr::Prop { obj, name, pos, .. } => Some((
             ident(obj)?,
             name.clone(),
             Span {
@@ -1820,7 +1820,7 @@ fn name_of(e: &Expr) -> Option<(String, Span)> {
     };
     match e {
         Expr::Ident { name, pos } => Some((name.clone(), ident_span(*pos, name))),
-        Expr::Prop { obj, name, pos } => {
+        Expr::Prop { obj, name, pos, .. } => {
             // `script.TOKEN` reads TOKEN.
             let (name, start) = match qualifier(obj) {
                 Some((q, start)) => (format!("{q}.{name}"), start),

@@ -39,30 +39,37 @@ pub fn check(stmts: &[Stmt], annotations: &[Annotation]) -> Vec<Finding> {
             });
         }
     }
-    visit(stmts, &mut |node| {
-        let Node::Expr(e) = node else { return };
-        let Some(section) = e.section() else { return };
-        match section.name {
-            // The step: `library 'lib@main'`, `library identifier: 'lib@main', ...`.
-            "library" => request(&section, "library", &mut requests),
+    let mut bodies = vec![stmts];
+    while let Some(body) = bodies.pop() {
+        visit(body, &mut |node| {
+            if let Node::Stmt(Stmt::Class { body, .. }) = node {
+                bodies.push(body);
+                return;
+            }
+            let Node::Expr(e) = node else { return };
             // Declarative: `libraries { lib('lib@main') }`. Elsewhere `lib`
             // is just a name.
-            "libraries" => {
+            if let Some(section) = e.section().filter(|s| s.name == "libraries") {
                 for s in section.body.unwrap_or_default() {
                     if let Some(inner) = s.section().filter(|s| s.name == "lib") {
-                        request(&inner, "lib", &mut requests);
+                        request(&inner, "lib", inner.pos.line, &mut requests);
                     }
                 }
+                return;
             }
-            _ => {}
-        }
-    });
+            // The step: `library 'lib@main'`, `library identifier: 'lib@main', ...`,
+            // and `steps.library 'lib@main'` in shared library classes.
+            if let Some(section) = e.step_section().filter(|s| s.name == "library") {
+                request(&section, "library", e.start_pos().line, &mut requests);
+            }
+        });
+    }
     requests.iter().filter_map(finding).collect()
 }
 
 /// The library a `library` step or a `lib` directive asks for: its first
 /// argument, or its `identifier`.
-fn request<'a>(section: &Section<'a>, how: &'static str, requests: &mut Vec<Request<'a>>) {
+fn request<'a>(section: &Section<'a>, how: &'static str, stmt_line: usize, requests: &mut Vec<Request<'a>>) {
     let value = section.args.iter().find_map(|a| match a {
         Arg::Pos(v) => Some(v),
         Arg::Named { key, value, .. } if key == "identifier" => Some(value),
@@ -73,7 +80,7 @@ fn request<'a>(section: &Section<'a>, how: &'static str, requests: &mut Vec<Requ
     // version names nothing else.
     let own_scm = section.args.iter().any(|a| {
         matches!(a, Arg::Named { key, value: Expr::Call { args, .. }, .. }
-            if key == "retriever" && args.iter().any(|a| matches!(a, Arg::Pos(Expr::Ident { name, .. }) if name == "scm")))
+            if key == "retriever" && args.iter().any(|a| matches!(a, Arg::Pos(v) if is_scm(v))))
     });
     if own_scm {
         return;
@@ -84,9 +91,15 @@ fn request<'a>(section: &Section<'a>, how: &'static str, requests: &mut Vec<Requ
             interp: *interp,
             pos: *pos,
             how,
-            stmt_line: section.pos.line,
+            stmt_line,
         });
     }
+}
+
+/// `scm`, or `steps.scm` / `this.steps.scm` in a shared library class.
+fn is_scm(e: &Expr) -> bool {
+    matches!(e, Expr::Ident { name, .. } if name == "scm")
+        || matches!(e, Expr::Prop { obj, name, .. } if name == "scm" && obj.is_pipeline())
 }
 
 fn finding(r: &Request) -> Option<Finding> {

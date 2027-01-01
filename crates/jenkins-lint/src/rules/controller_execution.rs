@@ -22,31 +22,36 @@ const CONTROLLER: &[&str] = &["built-in", "master"];
 
 pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     let mut findings = Vec::new();
-    visit(stmts, &mut |node| {
-        let Node::Expr(e) = node else { return };
-        let Some(section) = e.section() else { return };
-        match section.name {
+    let mut bodies = vec![stmts];
+    while let Some(body) = bodies.pop() {
+        visit(body, &mut |node| {
+            if let Node::Stmt(Stmt::Class { body, .. }) = node {
+                bodies.push(body);
+                return;
+            }
+            let Node::Expr(e) = node else { return };
             // Declarative: `agent { label 'x' }`, `agent { node { label 'x' } }`
             // and the `label` of `docker`, `dockerfile` and other agent types.
-            "agent" => {
+            if let Some(section) = e.section().filter(|s| s.name == "agent") {
                 if let Some(body) = section.body {
                     labels(body, 0, &mut findings);
                 }
+                return;
             }
-            // Scripted: `node('x') { }` and `node(label: 'x') { }`.
-            "node" => {
+            // Scripted and shared libraries: `node('x') { }`, `node(label: 'x') { }`,
+            // `steps.node('x') { }`.
+            if let Some(section) = e.step_section().filter(|s| s.name == "node") {
                 let label = section.args.iter().find_map(|a| match a {
                     Arg::Pos(v) => Some(v),
                     Arg::Named { key, value, .. } if key == "label" => Some(value),
                     Arg::Named { .. } => None,
                 });
                 if let Some(label) = label {
-                    report(label, section.pos.line, "node block", &mut findings);
+                    report(label, e.start_pos().line, "node block", &mut findings);
                 }
             }
-            _ => {}
-        }
-    });
+        });
+    }
     findings
 }
 

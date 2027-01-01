@@ -69,7 +69,7 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Finding> {
                 (FILE_CLASSES.contains(&class) && !(other_file && ty == "File"))
                     .then(|| (format!("new {ty}(...)"), *pos, after(*pos, "new ".len() + ty.len()), &FILE))
             }
-            Expr::Prop { obj, name, pos } => match name.as_str() {
+            Expr::Prop { obj, name, pos, .. } => match name.as_str() {
                 "instance" | "instanceOrNull" if is_jenkins(obj) => {
                     Some((format!("{}.{name}", obj.render()), start(obj), past(src, *pos, name), &JENKINS))
                 }
@@ -78,7 +78,7 @@ pub fn check(src: &str, stmts: &[Stmt]) -> Vec<Finding> {
                 _ => None,
             },
             Expr::Call { callee, .. } => match callee.as_ref() {
-                Expr::Prop { obj, name, pos } => called(obj, name, other_file).map(|kind| {
+                Expr::Prop { obj, name, pos, .. } => called(obj, name, other_file).map(|kind| {
                     let shown = match name.as_str() {
                         "execute" if matches!(obj.as_ref(), Expr::List { .. }) => "[...].execute()".to_string(),
                         "execute" => "'...'.execute()".to_string(),
