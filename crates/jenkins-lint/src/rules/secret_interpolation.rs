@@ -182,18 +182,23 @@ fn what(name: &str, kind: Kind) -> String {
 
 fn shell_message(f: &Flow, kind: Kind, scripts: &[Script]) -> String {
     let (n, step) = (&f.value.name, f.step.as_str());
+    // The shell cannot read `$aws-access-key`: the binding needs a name it can read.
+    let valid = (!taint::is_shell_name(n)).then(|| super::script_injection::env_name(n));
+    let shown = valid.as_deref().unwrap_or(n);
     let example = match step {
-        "bat" => format!("bat '... %{n}% ...'"),
-        "powershell" | "pwsh" => format!("{step} '... $env:{n} ...'"),
-        "docker.build" => format!("docker.build(image, '... \"${n}\" ...')"),
-        "run" | "withRun" => format!("{step}('... \"${n}\" ...')"),
-        _ => format!("{step} '... \"${n}\" ...'"),
+        "bat" => format!("bat '... %{shown}% ...'"),
+        "powershell" | "pwsh" => format!("{step} '... $env:{shown} ...'"),
+        "docker.build" => format!("docker.build(image, '... \"${shown}\" ...')"),
+        "run" | "withRun" => format!("{step}('... \"${shown}\" ...')"),
+        _ => format!("{step} '... \"${shown}\" ...'"),
     };
     // The step may be called with another variable than this one.
-    let fix = if f.library.is_some() {
-        "Set it there with withEnv and use"
+    let fix = if let Some(valid) = &valid {
+        format!("Rename it to a name the shell can read, such as {valid}, and use")
+    } else if f.library.is_some() {
+        "Set it there with withEnv and use".to_string()
     } else {
-        "Use"
+        "Use".to_string()
     };
     format!(
         "{}, and {}: the process arguments show it, and shell metacharacters in it run. \

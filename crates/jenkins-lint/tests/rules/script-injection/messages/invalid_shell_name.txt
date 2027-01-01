@@ -1,0 +1,7 @@
+medium[script-injection]: params.File-Name is a build parameter, and Groovy interpolates it into the sh script: anyone who can start the build chooses it, and shell syntax in it runs on the agent. Pass it in the environment instead: withEnv(["FILE_NAME=${params.'File-Name'}"]) { sh '... "$FILE_NAME" ...' }.
+ --> invalid_shell_name.groovy:9:47
+  |
+9 |                 sh "terraform apply -var name=${params.'File-Name'}"
+  |                                               ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
