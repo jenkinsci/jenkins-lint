@@ -312,7 +312,7 @@ fn distance(a: &str, b: &str) -> usize {
 
 /// The candidate nearest to `name`, within `max` edits; ties go to the
 /// first in sorted order.
-fn nearest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>, max: usize) -> Option<&'a str> {
+pub(crate) fn nearest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>, max: usize) -> Option<&'a str> {
     let mut all: Vec<&str> = candidates.collect();
     all.sort_unstable();
     all.into_iter()

@@ -269,12 +269,15 @@ all of them real, such as `docker login -u '${NS}'` and
 ## unknown-agent-type
 
 An agent type that is not built into Jenkins. It can be a typo, which Jenkins
-rejects, or come from a plugin, such as `ecs`, so it is a warning:
+rejects, or come from a plugin, such as `ecs`, so it is a warning.
+If the name is within two edits of a built-in type, the warning suggests
+that type. It remains a warning because a plugin could provide a similarly
+named type:
 
 <!-- example: unknown-agent-type -->
 ```console
 $ jenkins-lint Jenkinsfile
-warning[unknown-agent-type]: Agent type "dokcer" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Ignore this if a plugin provides it.
+warning[unknown-agent-type]: Agent type "dokcer" is not built in (built-in types: [any, docker, dockerfile, kubernetes, label, node, none]). Did you mean "docker"? Ignore this if a plugin provides it.
  --> Jenkinsfile:3:9
   |
 3 |         dokcer { image 'maven:3.9' }
