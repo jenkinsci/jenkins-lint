@@ -6,6 +6,7 @@ pipeline {
         upstrem(upstreamProjects: 'a', threshold: hudson.model.Result.SUCCESS)
         githubPullRequest()
         corn('H 2 * * *')
+        gitlabs(triggerOnPush: true)
     }
     stages {
         stage('Build') {

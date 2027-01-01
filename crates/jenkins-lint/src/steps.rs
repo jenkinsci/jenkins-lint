@@ -337,15 +337,15 @@ fn typo_distance(a: &str, b: &str) -> usize {
 }
 
 /// The candidate nearest to `name`, within `max` edits; ties go to the
-/// first in sorted order.
+/// one with the closest letter case, then the first in sorted order.
 pub(crate) fn nearest<'a>(name: &str, candidates: impl Iterator<Item = &'a str>, max: usize) -> Option<&'a str> {
     let mut all: Vec<&str> = candidates.collect();
     all.sort_unstable();
     all.into_iter()
-        .map(|c| (typo_distance(&name.to_lowercase(), &c.to_lowercase()), c))
-        .filter(|(d, _)| *d <= max)
-        .min_by_key(|(d, _)| *d)
-        .map(|(_, c)| c)
+        .map(|c| (typo_distance(&name.to_lowercase(), &c.to_lowercase()), typo_distance(name, c), c))
+        .filter(|(d, ..)| *d <= max)
+        .min_by_key(|(d, case, _)| (*d, *case))
+        .map(|(.., c)| c)
 }
 
 /// Where a call is: what Jenkins makes of a problem there.
@@ -658,6 +658,7 @@ mod tests {
         assert_eq!(nearest("shh", ["sh", "bat"].into_iter(), 2), Some("sh"));
         assert_eq!(nearest("zzzz", ["sh", "bat"].into_iter(), 2), None);
         assert_eq!(nearest("corn", ["cron"].into_iter(), 1), Some("cron"));
+        assert_eq!(nearest("gitlabs", ["gitLab", "gitlab"].into_iter(), 1), Some("gitlab"));
         assert_eq!(distance("corn", "cron"), 2);
     }
 

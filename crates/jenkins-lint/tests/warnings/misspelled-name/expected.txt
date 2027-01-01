@@ -29,6 +29,7 @@ none
 6:9 Unknown trigger type "upstrem". Did you mean "upstream"? Ignore this if a plugin provides it.
 7:9 Unknown trigger type "githubPullRequest". Did you mean "githubPullRequests"? Ignore this if a plugin provides it.
 8:9 Unknown trigger type "corn". Did you mean "cron"? Ignore this if a plugin provides it.
+9:9 Unknown trigger type "gitlabs". Did you mean "gitlab"? Ignore this if a plugin provides it.
 
 [tp03_parameters]
 4:9 Unknown parameter type "strng". Did you mean "string"? Ignore this if a plugin provides it.
