@@ -334,6 +334,7 @@ fn warning_cases() {
         crate::placeholders::SINGLE_QUOTED_PLACEHOLDER,
         crate::quoted_variables::SINGLE_QUOTED_VARIABLE,
         crate::validate::UNKNOWN_AGENT_TYPE,
+        crate::validate::MISSPELLED_NAME,
     ];
     assert_eq!(names, ids.into_iter().collect(), "every warning needs tests/warnings/<id>/");
     for dir in &dirs {

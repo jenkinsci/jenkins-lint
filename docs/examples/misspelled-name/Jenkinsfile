@@ -1,0 +1,13 @@
+pipeline {
+    agent any
+    options {
+        timout(time: 1, unit: 'HOURS')
+    }
+    stages {
+        stage('Build') {
+            steps {
+                sh 'mvn -B verify'
+            }
+        }
+    }
+}

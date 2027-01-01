@@ -740,8 +740,10 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
     };
     let mut report = report(&text, path, filter, steps);
     if o.remote.is_some() {
-        // Jenkins knows the agent types it has.
-        report.diagnostics.retain(|d| d.code != Some(crate::validate::UNKNOWN_AGENT_TYPE));
+        // Jenkins knows the types it has.
+        report
+            .diagnostics
+            .retain(|d| d.code != Some(crate::validate::UNKNOWN_AGENT_TYPE) && d.code != Some(crate::validate::MISSPELLED_NAME));
     }
     Checked {
         analyzed: analyzed && unreadable.is_none(),
