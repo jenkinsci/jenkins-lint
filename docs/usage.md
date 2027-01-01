@@ -87,6 +87,7 @@ jenkins-lint pipelines/ Jenkinsfile
 |---|---|
 | `Jenkinsfile` and `*.jenkinsfile`, in any case | Always |
 | Other `Jenkinsfile*`, like `Jenkinsfile_k8s` | If it contains a pipeline or runs code |
+| Extensionless names ending in `Jenkinsfile`, like `web-Jenkinsfile` (any case) | If it contains a pipeline or runs code |
 | `Jenkinsfile*.txt` and `*.jenkinsfile.txt` | If it contains a pipeline |
 | Files without an extension under a `Jenkinsfile.d/` directory | If it contains a pipeline or runs code |
 | `*.groovy` | If it contains a pipeline |

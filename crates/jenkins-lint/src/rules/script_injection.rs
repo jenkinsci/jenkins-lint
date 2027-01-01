@@ -540,10 +540,20 @@ fn message(f: &Flow, input: &Input, scripts: &[Script]) -> String {
         ),
         None => {
             let var = u.name.strip_prefix("params.").unwrap_or(&u.name);
-            (
-                format!("Read it from the environment instead: {}", read(step, var)),
-                Some(var.to_string()),
-            )
+            if taint::is_shell_name(var) {
+                (
+                    format!("Read it from the environment instead: {}", read(step, var)),
+                    Some(var.to_string()),
+                )
+            } else {
+                // The shell cannot read `$File-Name`: pass the value under a name it can read.
+                let env = env_name(var);
+                let fix = format!(
+                    "Pass it in the environment instead: withEnv([\"{env}=${{params.'{var}'}}\"]) {{ {} }}",
+                    read(step, &env)
+                );
+                (fix, Some(env))
+            }
         }
     };
     let quotes = var.map(|v| taint::in_single_quotes(f, scripts, &v)).unwrap_or_default();
@@ -645,7 +655,7 @@ const TAKEN_ENDS: &[&str] = &["_OPTS", "_PROXY"];
 
 /// A name for the environment variable that passes Groovy variable `v`:
 /// `zipName` is `ZIP_NAME`, and `path` is `PATH_VALUE`, not `PATH`.
-fn env_name(v: &str) -> String {
+pub(super) fn env_name(v: &str) -> String {
     let mut name = String::new();
     // Letters since the last break: `eNB` stays one word.
     let (mut prev, mut word) = ('_', 0);
@@ -655,7 +665,12 @@ fn env_name(v: &str) -> String {
             word = 0;
         }
         word = if c == '_' { 0 } else { word + 1 };
-        name.extend(c.to_uppercase());
+        // A shell reads `$File-Name` as `$File`, so anything but a letter, digit or `_` becomes `_`.
+        if c.is_ascii_alphanumeric() || c == '_' {
+            name.extend(c.to_uppercase());
+        } else {
+            name.push('_');
+        }
         prev = c;
     }
     let taken = TAKEN.contains(&name.as_str())
@@ -687,6 +702,8 @@ mod tests {
     fn environment_names() {
         for (v, name) in [
             ("slug", "SLUG"),
+            ("File-Name", "FILE_NAME"),
+            ("aws-access-key", "AWS_ACCESS_KEY"),
             ("zipName", "ZIP_NAME"),
             ("zip2Name", "ZIP2_NAME"),
             ("repo_url", "REPO_URL"),
