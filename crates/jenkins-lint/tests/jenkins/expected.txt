@@ -1283,6 +1283,14 @@ error
 # Jenkins: Unknown type: IMPORT
 error
 
+[s95_command_colon_on_next_line]
+# Jenkins: unexpected token: :
+error
+
+[s96_command_comma_on_next_line]
+# Jenkins: unexpected token: ,
+error
+
 [v01_minimal]
 valid
 

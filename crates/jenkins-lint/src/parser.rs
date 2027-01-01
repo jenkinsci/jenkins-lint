@@ -145,6 +145,9 @@ impl Parser {
     fn at_eof(&self) -> bool {
         matches!(self.peek().kind, TokKind::Eof)
     }
+    fn line_break_before(&self, k: usize) -> bool {
+        !self.in_group && self.peek_at(k).nl_before
+    }
     fn eat(&mut self, p: &str) -> bool {
         if self.peek().is_punct(p) {
             self.next();
@@ -1106,7 +1109,7 @@ impl Parser {
                 value,
                 pos,
             };
-            if !self.eat(",") {
+            if self.line_break_before(0) || !self.eat(",") {
                 return Ok(decl);
             }
             out.push(decl);
@@ -1271,7 +1274,9 @@ impl Parser {
     }
 
     fn named_key_ahead(&self) -> bool {
-        matches!(self.peek().kind, TokKind::Ident(_) | TokKind::Str { .. } | TokKind::Num(_)) && self.peek_at(1).is_punct(":")
+        matches!(self.peek().kind, TokKind::Ident(_) | TokKind::Str { .. } | TokKind::Num(_))
+            && self.peek_at(1).is_punct(":")
+            && !self.line_break_before(1)
     }
 
     /// At the name of an argument: Groovy takes each name once.
@@ -1338,7 +1343,7 @@ impl Parser {
                 };
                 args.push(Arg::Pos(arg));
             }
-            if !self.eat(",") {
+            if self.line_break_before(0) || !self.eat(",") {
                 break;
             }
         }
@@ -2388,6 +2393,20 @@ mod tests {
         for src in ["env.() = 1", "env.(a = 1", "env.(a b) = 1"] {
             fails(src);
         }
+    }
+
+    #[test]
+    fn newlines_in_command_arguments() {
+        for src in ["echo 'a'\n: deleteDir()", "sh 'echo a'\n, returnStdout: true"] {
+            let pos = fails(src).pos;
+            assert_eq!((pos.line, pos.col), (2, 1));
+        }
+        // Nor can the comma start another variable in a declaration.
+        fails("def v = sh 'echo a'\n, x");
+        ok("def v = sh 'echo a',\n returnStdout: true");
+        ok("echo(a = f key\n: 'abc')");
+        ok("echo(a = f 'abc'\n, next: 1)");
+        fails("wrap({ sh 'echo a'\n, returnStdout: true })");
     }
 
     #[test]
