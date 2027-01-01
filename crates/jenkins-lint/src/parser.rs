@@ -18,6 +18,7 @@ pub fn parse(tokens: Vec<Token>) -> Result<Vec<Stmt>, Diagnostic> {
         depth: 0,
         command_start: 0,
         member: false,
+        top_level: false,
         constructor: usize::MAX,
     };
     let stmts = p.stmts_until(None)?;
@@ -114,6 +115,8 @@ struct Parser {
     command_start: usize,
     /// The next declaration is a member of a type: a method may have no body.
     member: bool,
+    /// The next statement is at the top level of the file: it may be an import.
+    top_level: bool,
     /// Where a constructor's body starts, which may call `super(...)`.
     constructor: usize,
 }
@@ -297,6 +300,7 @@ impl Parser {
                 }
                 return Ok(out);
             }
+            self.top_level = close.is_none();
             let stmt = self.stmt()?;
             if let (Stmt::MethodDef { pos, .. }, true, None) = (&stmt, close.is_some(), misplaced) {
                 misplaced = Some(*pos);
@@ -381,6 +385,7 @@ impl Parser {
     }
 
     fn stmt_inner(&mut self) -> PResult<Stmt> {
+        let top_level = std::mem::take(&mut self.top_level);
         let t = self.peek().clone();
         let pos = t.pos;
         // `@interface X { }` declares an annotation type.
@@ -431,6 +436,7 @@ impl Parser {
             if !declares {
                 return Err(self.unexpected("a declaration after the annotation, as in @Library('lib') _"));
             }
+            self.top_level = top_level;
             return self.stmt();
         }
         if t.is_punct("{") {
@@ -459,6 +465,10 @@ impl Parser {
             return Ok(Stmt::Expr(self.expr_stmt()?));
         };
         match word.as_str() {
+            "import" if !top_level => Err(Diagnostic::error(
+                pos,
+                "Unexpected 'import': it is only allowed at the top level of the file",
+            )),
             "import" | "package" => {
                 self.import(word == "package")?;
                 Ok(Stmt::Other {
@@ -2021,6 +2031,7 @@ impl Parser {
             depth: self.depth,
             command_start: usize::MAX,
             member: false,
+            top_level: false,
             constructor: usize::MAX,
         };
         // `"... 2>$null"` in a `powershell` step: a keyword needs `\$`.

@@ -1267,6 +1267,22 @@ error
 # Jenkins: unexpected token: else
 error
 
+[s91_import_in_a_block]
+# Jenkins: Unknown type: IMPORT
+error
+
+[s92_import_in_a_method]
+# Jenkins: Unknown type: IMPORT
+error
+
+[s93_import_as_an_if_body]
+# Jenkins: Unknown type: IMPORT
+error
+
+[s94_import_in_a_switch_case]
+# Jenkins: Unknown type: IMPORT
+error
+
 [v01_minimal]
 valid
 
@@ -1655,6 +1671,9 @@ valid
 valid
 
 [v133_parallel_step_names_in_parentheses]
+valid
+
+[v134_imports_after_other_code]
 valid
 
 [x01_scripted_pipeline]
