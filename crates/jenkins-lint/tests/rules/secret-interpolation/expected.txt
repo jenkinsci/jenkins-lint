@@ -10,9 +10,8 @@
 # should: 3:17 high high regular TOKEN
 none
 
-[fn02_two_variables_in_one_def]
+[fn02_multiple_assignment]
 # should: 4:28 high high regular TOKEN
-# should: 6:28 high high regular TOKEN
 none
 
 [fn03_added_to_a_collection]
@@ -378,3 +377,7 @@ none
 [tp50_set_in_a_script_block]
 16:28 high high regular TOKEN
 26:17 high high regular TOKEN
+
+[tp51_two_variables_in_one_def]
+4:28 high high regular TOKEN
+6:28 high high regular TOKEN

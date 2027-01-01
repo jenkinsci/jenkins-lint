@@ -301,7 +301,7 @@ impl Parser {
                 return Ok(out);
             }
             self.top_level = close.is_none();
-            let stmt = self.stmt()?;
+            let stmt = self.stmt(&mut out)?;
             if let (Stmt::MethodDef { pos, .. }, true, None) = (&stmt, close.is_some(), misplaced) {
                 misplaced = Some(*pos);
             }
@@ -325,7 +325,10 @@ impl Parser {
         if self.peek().is_punct("{") {
             self.block()
         } else {
-            Ok(vec![self.stmt()?])
+            let mut out = Vec::new();
+            let stmt = self.stmt(&mut out)?;
+            out.push(stmt);
+            Ok(out)
         }
     }
 
@@ -380,11 +383,13 @@ impl Parser {
         Ok(())
     }
 
-    fn stmt(&mut self) -> PResult<Stmt> {
-        self.nested(Self::stmt_inner)
+    /// A declaration can introduce several variables. Append all but the
+    /// last to the surrounding block and return the last as the statement.
+    fn stmt(&mut self, out: &mut Vec<Stmt>) -> PResult<Stmt> {
+        self.nested(|p| p.stmt_inner(out))
     }
 
-    fn stmt_inner(&mut self) -> PResult<Stmt> {
+    fn stmt_inner(&mut self, out: &mut Vec<Stmt>) -> PResult<Stmt> {
         let top_level = std::mem::take(&mut self.top_level);
         let t = self.peek().clone();
         let pos = t.pos;
@@ -437,7 +442,7 @@ impl Parser {
                 return Err(self.unexpected("a declaration after the annotation, as in @Library('lib') _"));
             }
             self.top_level = top_level;
-            return self.stmt();
+            return self.stmt(out);
         }
         if t.is_punct("{") {
             // A block is a statement only with a label, `L: { }`: Groovy
@@ -641,8 +646,8 @@ impl Parser {
                 }
                 self.type_decl(pos)
             }
-            _ if word == "def" || MODIFIERS.contains(&word.as_str()) => self.declaration(pos),
-            _ if self.looks_like_typed_decl() => self.declaration(pos),
+            _ if word == "def" || MODIFIERS.contains(&word.as_str()) => self.declaration(pos, out),
+            _ if self.looks_like_typed_decl() => self.declaration(pos, out),
             // Groovy takes a capitalized name before a string for a type:
             // `Maven 'M3'` does not compile, though `Maven "${m}"` does.
             w if w.starts_with(|c: char| c.is_uppercase())
@@ -669,7 +674,7 @@ impl Parser {
                 // line of its own before the statement it names.
                 self.next();
                 self.next();
-                self.stmt()
+                self.stmt(out)
             }
             _ => Ok(Stmt::Expr(self.expr_stmt()?)),
         }
@@ -725,7 +730,8 @@ impl Parser {
             if self.eat(";") || self.eat(",") {
                 continue;
             }
-            out.push(self.grouped(true, |p| p.stmt())?);
+            let stmt = self.grouped(true, |p| p.stmt(&mut out))?;
+            out.push(stmt);
             let t = self.peek();
             if !(t.is_punct(";") || t.is_punct(",") || t.is_punct(")")) {
                 return Err(self.unexpected("';' or ')'"));
@@ -764,7 +770,8 @@ impl Parser {
             let Some(body) = bodies.last_mut() else {
                 return Err(self.unexpected("'case' or 'default'"));
             };
-            body.push(self.stmt()?);
+            let stmt = self.stmt(body)?;
+            body.push(stmt);
             let t = self.peek();
             if !(t.nl_before || t.is_punct(";") || t.is_punct("}") || matches!(t.kind, TokKind::Eof)) {
                 return Err(self.unexpected("end of statement"));
@@ -881,7 +888,8 @@ impl Parser {
             // `<T> T first(List<T> xs) { }`
             if self.peek().is_punct("<") {
                 self.member = true;
-                out.push(self.declaration(pos)?);
+                let stmt = self.declaration(pos, &mut out)?;
+                out.push(stmt);
                 continue;
             }
             let mut k = 0;
@@ -899,7 +907,7 @@ impl Parser {
                 continue;
             }
             self.member = true;
-            let stmt = self.stmt();
+            let stmt = self.stmt(&mut out);
             self.member = false;
             out.push(stmt?);
         }
@@ -1017,7 +1025,7 @@ impl Parser {
         Ok(name)
     }
 
-    fn declaration(&mut self, pos: Pos) -> PResult<Stmt> {
+    fn declaration(&mut self, mut pos: Pos, out: &mut Vec<Stmt>) -> PResult<Stmt> {
         let mut saw_def = false;
         loop {
             if self.peek().is_punct("@") {
@@ -1072,7 +1080,7 @@ impl Parser {
         if self.ident_name().is_some_and(|n| n == "in" || PRIMITIVES.contains(&n.as_str())) {
             return Err(self.unexpected("a name"));
         }
-        let (name, quoted) = match self.next().kind {
+        let (mut name, quoted) = match self.next().kind {
             TokKind::Ident(n) => (n, false),
             TokKind::Str { value, .. } => (value, true),
             _ => {
@@ -1091,24 +1099,26 @@ impl Parser {
             // statement of its own.
             return self.method(name, pos, member);
         }
-        let mut names = vec![name];
-        let mut value = None;
         loop {
-            if self.eat("=") {
-                value = Some(self.expr_stmt()?);
-            }
+            let value = if self.eat("=") { Some(self.expr_stmt()?) } else { None };
+            let decl = Stmt::Decl {
+                names: vec![name],
+                value,
+                pos,
+            };
             if !self.eat(",") {
-                break;
+                return Ok(decl);
             }
+            out.push(decl);
+            pos = self.peek().pos;
             match self.next().kind {
-                TokKind::Ident(n) => names.push(n),
+                TokKind::Ident(n) => name = n,
                 _ => {
                     self.i -= 1;
                     return Err(self.unexpected("a variable name"));
                 }
             }
         }
-        Ok(Stmt::Decl { names, value, pos })
     }
 
     /// An expression statement, including Groovy's command form
@@ -2227,9 +2237,28 @@ mod tests {
             s => panic!("{s:?}"),
         };
         let src = "class A<T> extends B implements C {\n static { init() }\n A(x) { super(x) }\n @Override\n <U> U f(U u) throws E { u }\n abstract void g()\n private String s = 'x', t\n class I { }\n }";
-        assert_eq!(class(src), ("A".into(), 6));
+        assert_eq!(class(src), ("A".into(), 7));
         // What this parser cannot read in a class is not an error.
         assert_eq!(class("class A { def x = ) }"), ("A".into(), 0));
+    }
+
+    #[test]
+    fn each_variable_has_its_own_initializer() {
+        let bindings: Vec<_> = ok("String a = first, b, c = a")
+            .into_iter()
+            .map(|stmt| match stmt {
+                Stmt::Decl { names, value, pos } => (names.join(","), value.map(|v| v.render()), pos.col),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            bindings,
+            [
+                ("a".into(), Some("first".into()), 1),
+                ("b".into(), None, 19),
+                ("c".into(), Some("a".into()), 22),
+            ]
+        );
     }
 
     /// The placeholders of the GString in `def s = <src>`.
