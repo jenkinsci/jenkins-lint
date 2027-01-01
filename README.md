@@ -27,7 +27,7 @@ A fast, offline linter for Jenkins. Pipelines, shared libraries, security.
 ## Getting started
 
 Run it without installing, on every Jenkinsfile and shared library file in
-this repository:
+this repository (including extensionless names such as `web-Jenkinsfile`):
 
 ```console
 $ uvx jenkins-lint .            # or: pipx run jenkins-lint .
