@@ -53,6 +53,11 @@ const DIAGNOSTIC_RULES: &[(&str, &str, &str)] = &[
         "An agent type that is not built in, which a plugin may add",
         "warning",
     ),
+    (
+        crate::validate::MISSPELLED_NAME,
+        "An option, trigger, parameter or tool type that is close to one that exists",
+        "warning",
+    ),
 ];
 
 /// A file's findings, and the errors and warnings of checking it. A file
