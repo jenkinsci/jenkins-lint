@@ -293,8 +293,16 @@ impl Binding {
     }
 }
 
-/// The variables in scope, innermost last.
+/// The variables in scope, innermost last. A name that starts with CHECKED
+/// is not a variable: it says that the code checked the variable of that
+/// name, and stops unless it holds a safe value.
 type Scopes = Vec<HashMap<String, Binding>>;
+
+const CHECKED: char = '?';
+
+fn checked_key(name: &str) -> String {
+    format!("{CHECKED}{}", name.strip_prefix("env.").unwrap_or(name))
+}
 
 /// What the variables hold where the code leaves a block early.
 #[derive(Default)]
@@ -327,8 +335,11 @@ fn merge(a: Option<Scopes>, b: Option<Scopes>) -> Option<Scopes> {
 /// What the variables hold after one of two ways through the code.
 fn either(mut a: Scopes, b: Scopes) -> Scopes {
     for (a, b) in a.iter_mut().zip(b) {
+        // A check counts only when both ways made it.
+        a.retain(|name, _| !name.starts_with(CHECKED) || b.contains_key(name));
         for (name, y) in b {
             match a.get_mut(&name) {
+                None if name.starts_with(CHECKED) => {}
                 None => {
                     a.insert(name, y);
                 }
@@ -462,6 +473,7 @@ impl<'a> Walker<'a> {
     }
 
     fn scoped(&mut self, names: HashMap<String, Binding>, body: &'a [Stmt]) {
+        names.keys().for_each(|n| self.uncheck(n));
         self.scopes.push(names);
         self.block(body);
         self.scopes.pop();
@@ -489,7 +501,65 @@ impl<'a> Walker<'a> {
     }
 
     fn bind(&mut self, name: &str, binding: Binding) {
+        self.uncheck(name);
         self.scopes.last_mut().expect("in a block").insert(name.to_string(), binding);
+    }
+
+    /// A variable that gets a new value is not checked any more.
+    fn uncheck(&mut self, name: &str) {
+        let key = checked_key(name);
+        self.scopes.iter_mut().for_each(|s| {
+            s.remove(&key);
+        });
+    }
+
+    /// From here on, these variables hold a value that the code checked.
+    fn check(&mut self, names: &[String]) {
+        for name in names {
+            let checked = Binding::Holds(Vec::new(), false);
+            self.scopes.last_mut().expect("in a block").insert(checked_key(name), checked);
+        }
+    }
+
+    /// The variables that hold a safe value when `cond` is `truth`: compared
+    /// with a constant, found in a list of constants, or matched as a whole
+    /// by a pattern of characters with no meaning to a shell.
+    fn checked(&self, cond: &Expr, truth: bool) -> Vec<String> {
+        let name = |e: &Expr| self.name_of(e).map(|(n, _)| vec![n]).unwrap_or_default();
+        let constant = |e: &Expr| matches!(e, Expr::Str { interp: false, .. } | Expr::Num { .. });
+        let safe = |e: &Expr| matches!(e, Expr::Str { value, interp: false, .. } if script_injection::is_safe_match(value));
+        let constants = |e: &Expr| matches!(e, Expr::List { items, .. } if !items.is_empty() && items.iter().all(constant));
+        match cond {
+            Expr::Unary { op: "!", expr, .. } => self.checked(expr, !truth),
+            Expr::Binary { op, lhs, rhs, .. } => match op.as_str() {
+                "&&" | "||" => {
+                    let (mut left, right) = (self.checked(lhs, truth), self.checked(rhs, truth));
+                    if (op == "&&") == truth {
+                        left.extend(right);
+                    } else {
+                        left.retain(|n| right.contains(n));
+                    }
+                    left
+                }
+                "==~" if truth && safe(rhs) => name(lhs),
+                "in" if truth && constants(rhs) => name(lhs),
+                "==" | "!=" if (op == "==") == truth => match (constant(lhs), constant(rhs)) {
+                    (false, true) => name(lhs),
+                    (true, false) => name(rhs),
+                    _ => Vec::new(),
+                },
+                _ => Vec::new(),
+            },
+            Expr::Call { callee, args, .. } if truth => match (callee.as_ref(), args.as_slice()) {
+                (Expr::Prop { obj, name: method, .. }, [Arg::Pos(arg)]) => match method.as_str() {
+                    "matches" if safe(arg) => name(obj),
+                    "contains" if constants(obj) => name(arg),
+                    _ => Vec::new(),
+                },
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
     }
 
     /// `environment { ... }` in this block: `X = credentials('id')` binds
@@ -561,7 +631,7 @@ impl<'a> Walker<'a> {
                 if let Some(c) = cond {
                     self.expr(c, c.pos().line);
                 }
-                self.branches(kind, bodies);
+                self.branches(kind, cond.as_ref(), bodies);
             }
             // Its methods see its fields, and none of the script's variables.
             Stmt::Class { body, .. } => {
@@ -583,6 +653,11 @@ impl<'a> Walker<'a> {
                     self.expr(v, pos.line);
                 }
                 match *kind {
+                    // The build stops unless it holds.
+                    "assert" => {
+                        let names = value.as_ref().map(|v| self.checked(v, true)).unwrap_or_default();
+                        self.check(&names);
+                    }
                     "throw" => self.threw(),
                     "return" if value.as_ref().is_some_and(|v| self.is_error(v)) => self.threw(),
                     "return" if self.live => {
@@ -613,7 +688,7 @@ impl<'a> Walker<'a> {
 
     /// The bodies of an `if`, a `switch`, a loop or a `try`. After them, a
     /// variable holds what any way through them leaves in it.
-    fn branches(&mut self, kind: &str, bodies: &'a [Vec<Stmt>]) {
+    fn branches(&mut self, kind: &str, cond: Option<&Expr>, bodies: &'a [Vec<Stmt>]) {
         let live = self.live;
         let after = match kind {
             "try" => self.try_catch(bodies),
@@ -622,13 +697,22 @@ impl<'a> Walker<'a> {
                 return;
             }
             "if" => {
+                // What the condition checked, where it holds and where it does not.
+                let checked = [true, false].map(|truth| cond.map(|c| self.checked(c, truth)).unwrap_or_default());
                 let before = self.scopes.clone();
-                let mut after = (bodies.len() == 1).then(|| before.clone());
-                for b in bodies {
+                let mut after = None;
+                for (i, b) in bodies.iter().enumerate() {
                     self.scopes.clone_from(&before);
                     self.live = live;
+                    self.check(&checked[i.min(1)]);
                     self.block(b);
                     after = merge(after, self.live.then(|| self.scopes.clone()));
+                }
+                // Without an `else`, the code goes on where it does not hold.
+                if bodies.len() == 1 {
+                    self.scopes = before;
+                    self.check(&checked[1]);
+                    after = merge(after, Some(self.scopes.clone()));
                 }
                 after
             }
@@ -849,6 +933,7 @@ impl<'a> Walker<'a> {
                             map @ Binding::Map(_) if *op == "=" => map,
                             _ => Binding::Holds(held, env),
                         };
+                        self.uncheck(name);
                         self.scopes[level].insert(name.clone(), binding);
                     }
                     // `cfg.key = ...` on a Map variable sets that key.
@@ -866,6 +951,7 @@ impl<'a> Walker<'a> {
                     // `env.X = ...` sets X for the rest of the build.
                     target => {
                         if let Some(name) = self.name_of(target).and_then(|(n, _)| n.strip_prefix("env.").map(String::from)) {
+                            self.uncheck(&name);
                             self.scopes[0].insert(name, Binding::Holds(held, true));
                         }
                     }
@@ -1470,6 +1556,16 @@ impl<'a> Walker<'a> {
     /// The values a name refers to, if it is a name the walk knows. `env.X`
     /// is looked up as X.
     fn lookup(&self, name: &str, span: Span, how: How, out: &mut Vec<Use>) -> bool {
+        let start = out.len();
+        let known = self.lookup_any(name, span, how, out);
+        let key = checked_key(name);
+        if self.scopes.iter().any(|s| s.contains_key(&key)) {
+            out[start..].iter_mut().for_each(|u| u.escaped = true);
+        }
+        known
+    }
+
+    fn lookup_any(&self, name: &str, span: Span, how: How, out: &mut Vec<Use>) -> bool {
         let var = name.strip_prefix("env.").unwrap_or(name);
         let source = |label| Use {
             name: var.to_string(),
