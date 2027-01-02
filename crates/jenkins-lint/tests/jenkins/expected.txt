@@ -858,6 +858,12 @@ error: Cannot mix named and unnamed arguments
 [e214_pollscm_two_unnamed_arguments]
 error: Arguments to "pollSCM" must be explicitly named.
 
+[e215_method_named_pipeline]
+error: pipeline block must be at the top-level, not within another block.
+
+[e216_pipeline_variable_in_other_block]
+error: pipeline block must be at the top-level, not within another block.
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]
@@ -1856,4 +1862,16 @@ valid
 [x33_pipeline_in_if_of_library_step]
 # Differs: Not a Declarative Pipeline: Jenkins's validator refuses it, the offline linter only checks its Groovy syntax.
 # Jenkins: Jenkinsfile content ... did not contain the 'pipeline' step
+valid
+
+[x34_local_variable_named_pipeline]
+# Differs: Not a Declarative Pipeline: the file did not contain the 'pipeline' step, only a variable of that name. The validator takes it for the step; Jenkins calls the variable when it runs the file.
+# Jenkins: pipeline block must be at the top-level, not within another block.
+valid
+
+[x35_top_level_variable_named_pipeline]
+# Differs: Not a Declarative Pipeline: the file did not contain the 'pipeline' step, only a variable of that name. The validator takes it for the step; Jenkins calls the variable when it runs the file.
+# Jenkins: Undefined section "echo"
+# Jenkins: Missing required section "stages"
+# Jenkins: Missing required section "agent"
 valid
