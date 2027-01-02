@@ -35,6 +35,8 @@ pub enum Expr {
     },
     Closure {
         params: Vec<String>,
+        /// Written with `->`, as in `{ -> }` or `{ x -> x }`.
+        arrow: bool,
         body: Vec<Stmt>,
         pos: Pos,
     },

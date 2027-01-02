@@ -2081,11 +2081,17 @@ impl Parser {
             return Err(sub.unexpected("the end of the placeholder"));
         }
         let expr = match expr {
-            Expr::Closure { params, mut body, pos } if params.is_empty() && body.len() <= 1 => match body.pop() {
+            Expr::Closure {
+                params,
+                arrow,
+                mut body,
+                pos,
+            } if params.is_empty() && body.len() <= 1 => match body.pop() {
                 None => None,
                 Some(Stmt::Expr(e)) => Some(e),
                 Some(stmt) => Some(Expr::Closure {
                     params,
+                    arrow,
                     body: vec![stmt],
                     pos,
                 }),
@@ -2102,7 +2108,8 @@ impl Parser {
     fn closure(&mut self) -> PResult<Expr> {
         let open = self.expect("{")?.pos;
         let mut params = Vec::new();
-        if self.closure_arrow().is_some() {
+        let arrow = self.closure_arrow().is_some();
+        if arrow {
             // The name of a parameter is the last word before its `=`
             // default, the `,` after it or the arrow.
             let mut name = None;
@@ -2140,7 +2147,12 @@ impl Parser {
         }
         let body = self.grouped(false, |p| p.stmts_until(Some(open)))?;
         self.expect("}")?;
-        Ok(Expr::Closure { params, body, pos: open })
+        Ok(Expr::Closure {
+            params,
+            arrow,
+            body,
+            pos: open,
+        })
     }
 
     /// Whether a closure starts with parameters: `a, b ->`, `String s ->`,

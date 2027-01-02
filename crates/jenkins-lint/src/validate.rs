@@ -1423,8 +1423,18 @@ impl Validator<'_> {
                 }
             }
             "expression" => {
-                if c.body.is_none() {
-                    self.err(c.pos, "Expected a block for expression");
+                let block = match stmt {
+                    Stmt::Expr(Expr::Call { args, .. }) => args.last(),
+                    _ => None,
+                };
+                match block {
+                    // Jenkins compiles the block on its own, where an empty one is
+                    // a bare `{ }`.
+                    Some(Arg::Pos(Expr::Closure { body, arrow: false, .. })) if body.is_empty() => {
+                        self.err(c.pos, "Groovy compilation error(s) in expression. Error(s): \"Ambiguous expression could be either a parameterless closure expression or an isolated open code block; solution: Add an explicit closure parameter list, e.g. {it -> ...}, or force it to be treated as an open block by giving it a label, e.g. L:{...}\"");
+                    }
+                    Some(Arg::Pos(Expr::Closure { .. })) => {}
+                    _ => self.err(c.pos, "Expected a block for expression"),
                 }
             }
             _ => {
@@ -1433,6 +1443,18 @@ impl Validator<'_> {
                         c.pos,
                         format!("No children when conditions are allowed for when condition \"{}\".", c.name),
                     );
+                    return;
+                }
+                for (pos, message) in steps::when_arguments(c.name, &c.args, c.pos) {
+                    self.err(pos, message);
+                }
+                // Jenkins checks the pattern of changelog a second time.
+                let pattern = c.args.iter().any(|a| match a {
+                    Arg::Pos(e) => !matches!(e, Expr::Ident { name, .. } if name == "null"),
+                    Arg::Named { key, .. } => key == "pattern",
+                });
+                if c.name == "changelog" && !pattern {
+                    self.err(c.pos, "Changelog is missing required parameter \"pattern\".");
                 }
             }
         }
@@ -1494,13 +1516,15 @@ impl Validator<'_> {
             };
             let fields = axis.body.unwrap_or(&[]);
             let mut has_name = false;
-            let mut value_kinds = 0;
+            // How often `values` and `notValues` are there, and with how many values.
+            let (mut values, mut not_values, mut given) = (0, 0, 0);
             for f in fields {
                 let Some(field) = f.section() else {
                     self.err(f.pos(), "Expected an axis");
                     continue;
                 };
                 match field.name {
+                    "name" if has_name => self.err(field.pos, "Multiple occurrences of the name section"),
                     "name" => {
                         has_name = true;
                         match field.args.as_slice() {
@@ -1519,7 +1543,12 @@ impl Validator<'_> {
                         }
                     }
                     "values" | "notValues" => {
-                        value_kinds += 1;
+                        let count = if field.name == "values" { &mut values } else { &mut not_values };
+                        *count += 1;
+                        if *count > 1 {
+                            self.err(field.pos, format!("Multiple occurrences of the {} section", field.name));
+                        }
+                        given += field.args.len();
                         if field.name == "notValues" && !exclude {
                             self.err(field.pos, "Expected an axis");
                         }
@@ -1541,10 +1570,10 @@ impl Validator<'_> {
             if !has_name {
                 self.err(axis.pos, "Missing required section \"name\"");
             }
-            if value_kinds == 0 {
-                self.err(axis.pos, "Missing required section \"values\"");
-            } else if value_kinds > 1 && exclude {
+            if values > 0 && not_values > 0 && exclude {
                 self.err(axis.pos, "Exclude axis must contain either \"values\" or \"notValues\"");
+            } else if given == 0 {
+                self.err(axis.pos, "Missing required section \"values\"");
             }
         }
     }
