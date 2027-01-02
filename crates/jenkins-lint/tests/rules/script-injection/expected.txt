@@ -14,9 +14,6 @@ none
 # should: 3:35 medium medium regular params.TAG
 none
 
-[fp01_checked_before_use]
-6:14 medium medium regular params.VERSION
-
 [fp02_number_in_brackets]
 10:15 low low auditor number
 
@@ -84,6 +81,9 @@ none
 none
 
 [tn22_library_class_safe]
+none
+
+[tn23_checked_before_use]
 none
 
 [tp01_pull_request]
@@ -353,3 +353,11 @@ none
 
 [tp39_webhook_variable_through_env]
 17:26 high high regular pr_title
+
+[tp40_check_that_does_not_help]
+6:14 medium medium regular params.VERSION
+9:19 medium medium regular params.NAME
+15:22 medium medium regular params.TAG
+20:29 medium medium regular params.REGION
+28:14 medium medium regular params.OTHER
+35:15 medium medium regular params.BUILD

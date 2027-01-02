@@ -179,8 +179,12 @@ finding appears.
   step's argument, not the build parameters, and a method or closure
   parameter named `CHANGE_TITLE` is not the pull request title, unless the
   title is passed to it.
-- **Values checked before use.** The rule does not follow `if` conditions.
-  See [When to ignore it](#when-to-ignore-it).
+- **Values checked before use**, when the check lets through only text
+  that is safe in a shell and the build stops otherwise:
+  `if (!(x ==~ /[\w.-]+/)) { error '...' }`, `x.matches(...)`,
+  `x in ['dev', 'prod']`, `x == 'prod'` and `assert`. A pattern that allows
+  any character, such as `.+`, is not such a check, and neither is `=~`,
+  which looks for the pattern anywhere in the text.
 
 ## Other personas
 
@@ -210,13 +214,11 @@ what it holds depends on the field the JSONPath selects.
 
 ## When to ignore it
 
-When the value is checked before the step, so that it cannot hold shell
-syntax:
+When the value is checked where the rule does not see it, such as in an
+earlier stage or in a method, so that it cannot hold shell syntax:
 
 ```groovy
-if (!(env.CHANGE_BRANCH ==~ /[A-Za-z0-9._\/-]+/)) {
-    error 'Unexpected branch name'
-}
+checkBranchName(env.CHANGE_BRANCH)
 // jenkins-lint: ignore[script-injection] checked above
 sh "git checkout ${env.CHANGE_BRANCH}"
 ```

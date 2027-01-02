@@ -460,6 +460,53 @@ pub fn is_safe_filter(pattern: &str) -> bool {
     !chars.is_empty()
 }
 
+/// Whether a regular expression that the whole value must match, as in
+/// `X ==~ /[a-z0-9.]+/`, lets through only characters with no meaning to
+/// a shell.
+pub fn is_safe_match(pattern: &str) -> bool {
+    let chars: Vec<char> = pattern.chars().collect();
+    let (mut i, mut class) = (0, false);
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            // `\w` and `\d`, or an escaped safe character.
+            '\\' => {
+                match chars.get(i + 1) {
+                    Some('w' | 'd') => {}
+                    Some(&e) if is_inert(e) && !e.is_ascii_alphanumeric() => {}
+                    _ => return false,
+                }
+                i += 1;
+            }
+            '[' if !class && chars.get(i + 1) != Some(&'^') => class = true,
+            ']' if class => class = false,
+            // A range, `a-z`: all of it.
+            _ if class && chars.get(i + 1) == Some(&'-') && chars.get(i + 2).is_some_and(|&e| e != ']') => {
+                let end = chars[i + 2];
+                if end == '\\' || !(c..=end).all(is_inert) {
+                    return false;
+                }
+                i += 2;
+            }
+            _ if class => {
+                if !is_inert(c) {
+                    return false;
+                }
+            }
+            '^' | '$' | '(' | ')' | '|' | '*' | '?' | '{' | '}' => {}
+            // Any character.
+            '.' => return false,
+            _ => {
+                if !is_inert(c) {
+                    return false;
+                }
+            }
+        }
+        i += 1;
+    }
+    !class && !chars.is_empty()
+}
+
 /// Whether a character means nothing to a shell, in any quotes: a letter,
 /// a digit or one of `_ - . / : @ , + =`.
 pub fn is_inert(c: char) -> bool {
@@ -696,7 +743,7 @@ fn read(step: &str, var: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{env_name, is_safe_filter};
+    use super::{env_name, is_safe_filter, is_safe_match};
 
     #[test]
     fn environment_names() {
@@ -752,6 +799,37 @@ mod tests {
             "[^a-z]x",
         ] {
             assert!(!is_safe_filter(f), "{f}");
+        }
+    }
+
+    #[test]
+    fn safe_matches() {
+        for m in [
+            "[a-z0-9.]+",
+            "^\\d+\\.\\d+\\.\\d+$",
+            "[\\w.-]+",
+            "v[0-9]{1,3}(-rc)?",
+            "main|develop",
+            "[A-Za-z0-9._\\/-]+",
+            "(?i)[a-f0-9]{7,40}",
+        ] {
+            assert!(is_safe_match(m), "{m}");
+        }
+        for m in [
+            "",
+            ".+",
+            "v.*",
+            "[^a-z]+",
+            "[+-z]+",
+            "\\S+",
+            "[a-z ]+",
+            "[a-z]+\\s*",
+            "[a-z$]+",
+            "[a-z",
+            "a;b",
+            "\\p{Alpha}+",
+        ] {
+            assert!(!is_safe_match(m), "{m}");
         }
     }
 }
