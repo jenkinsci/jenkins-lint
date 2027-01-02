@@ -51,7 +51,9 @@ pub fn check(stmts: &[Stmt], annotations: &[Annotation]) -> Vec<Diagnostic> {
     let mut defined: Vec<&str> = Vec::new();
     let mut methods: Vec<(&str, Pos, &[Stmt])> = Vec::new();
     visit(stmts, &mut |node| match node {
-        Node::Stmt(Stmt::MethodDef { name, params, body, pos }) => {
+        Node::Stmt(Stmt::MethodDef {
+            name, params, body, pos, ..
+        }) => {
             defined.push(name);
             defined.extend(params.iter().map(String::as_str));
             methods.push((name, *pos, body));

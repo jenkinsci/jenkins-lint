@@ -48,7 +48,10 @@ It also finds the secret when it gets there another way:
   and `withRun(args, command)` on an image, which Docker Pipeline joins
   into a `sh` command line
 - a method or closure of the same file that the secret is passed to, as in
-  `deploy(PASS)` with `def deploy(String pw) { sh "... ${pw} ..." }`
+  `deploy(PASS)` with `def deploy(String pw) { sh "... ${pw} ..." }`, and
+  what such a method returns, as in `sh login(PASS)`
+- a key of a Map in a Map, as in `cfg.db.password = PASS`, and
+  `def (user, pw) = ['ci', PASS]`
 - a [shared library step](../usage.md#shared-library-steps) of the same
   project, as in `deploy(PASS)`, `deploy.toProd(PASS)` or
   `publish(token: PASS)`, or a method of a class in its `src/`, as in

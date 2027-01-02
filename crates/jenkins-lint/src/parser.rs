@@ -218,12 +218,29 @@ impl Parser {
         Ok(())
     }
 
+    /// The names in `(a, String b)`: the last word of each part.
+    fn tuple_names(&self) -> Vec<String> {
+        let (mut names, mut last, mut k) = (Vec::new(), None, 1);
+        loop {
+            match &self.peek_at(k).kind {
+                TokKind::Ident(n) => last = Some(n.clone()),
+                TokKind::Punct(",") => names.extend(last.take()),
+                TokKind::Punct(")") | TokKind::Eof => break,
+                _ => {}
+            }
+            k += 1;
+        }
+        names.extend(last);
+        names
+    }
+
     /// The parameter list of a method, `(Map config = [:], String... rest)`,
     /// skipped as `skip_balanced` does, and the names of its parameters: the
     /// last word before a `=` default, a `,` or the closing `)`.
-    fn method_params(&mut self) -> PResult<Vec<String>> {
+    fn method_params(&mut self) -> PResult<(Vec<String>, Vec<bool>)> {
         let start = self.expect("(")?.pos;
         let mut params = Vec::new();
+        let mut defaults = Vec::new();
         let mut name = None;
         // Nesting of `( )`, which ends the list, and of `[ ]`, `{ }` and `< >`.
         let mut parens = 1;
@@ -257,6 +274,7 @@ impl Parser {
                 TokKind::Punct(">") if !in_default => depth = depth.saturating_sub(1),
                 TokKind::Punct("=") if depth == 0 => in_default = true,
                 TokKind::Punct(",") if depth == 0 => {
+                    defaults.extend(name.as_ref().map(|_| in_default));
                     params.extend(name.take());
                     in_default = false;
                     if self.peek().is_punct(")") {
@@ -271,8 +289,9 @@ impl Parser {
                 _ => {}
             }
         }
+        defaults.extend(name.as_ref().map(|_| in_default));
         params.extend(name);
-        Ok(params)
+        Ok((params, defaults))
     }
 
     // ---------------------------------------------------------------
@@ -434,10 +453,16 @@ impl Parser {
                 let at = self.i;
                 let name = self.ident_name().unwrap_or_default();
                 self.next();
-                let params = self.method_params()?;
+                let (params, defaults) = self.method_params()?;
                 if self.peek().is_punct("{") {
                     let body = self.block()?;
-                    return Ok(Stmt::MethodDef { name, params, body, pos });
+                    return Ok(Stmt::MethodDef {
+                        name,
+                        params,
+                        defaults,
+                        body,
+                        pos,
+                    });
                 }
                 self.i = at;
             }
@@ -918,7 +943,7 @@ impl Parser {
 
     /// The rest of a method, from its parameters. `member`: it may have no body.
     fn method(&mut self, name: String, pos: Pos, member: bool) -> PResult<Stmt> {
-        let params = self.method_params()?;
+        let (params, defaults) = self.method_params()?;
         if self.peek().is_ident("throws") {
             self.next();
             self.type_name()?;
@@ -931,7 +956,13 @@ impl Parser {
         } else {
             self.block()?
         };
-        Ok(Stmt::MethodDef { name, params, body, pos })
+        Ok(Stmt::MethodDef {
+            name,
+            params,
+            defaults,
+            body,
+            pos,
+        })
     }
 
     /// `String x = ...`, `List<String> xs`, `void call() {}`, and with a
@@ -1054,11 +1085,12 @@ impl Parser {
         }
         // Multiple assignment: def (a, b) = [1, 2]
         if self.peek().is_punct("(") {
+            let names = self.tuple_names();
             self.skip_balanced("(", ")")?;
             self.expect("=")?;
             let value = self.expr()?;
             return Ok(Stmt::Decl {
-                names: vec![],
+                names,
                 value: Some(value),
                 pos,
             });
@@ -2532,6 +2564,27 @@ mod tests {
         assert_eq!(params("def c = { a }"), (vec![], 1));
         // Without an arrow, `a, b` is not a parameter list.
         fails("def c = { a, b }");
+    }
+
+    #[test]
+    fn names_of_a_multiple_assignment() {
+        let names = |src: &str| match ok(src).remove(0) {
+            Stmt::Decl { names, .. } => names,
+            other => panic!("{src}: {other:?}"),
+        };
+        assert_eq!(names("def (a, b) = [1, 2]"), ["a", "b"]);
+        assert_eq!(names("def (String user, int port) = f()"), ["user", "port"]);
+    }
+
+    #[test]
+    fn parameters_with_a_default_value() {
+        let defaults = |src: &str| match ok(src).remove(0) {
+            Stmt::MethodDef { defaults, .. } => defaults,
+            other => panic!("{src}: {other:?}"),
+        };
+        assert_eq!(defaults("def call(String region = 'eu', String token) { }"), [true, false]);
+        assert_eq!(defaults("def call(Map config = [a: 1, b: 2], body) { }"), [true, false]);
+        assert!(defaults("def call() { }").is_empty());
     }
 
     #[test]

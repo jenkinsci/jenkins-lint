@@ -526,7 +526,7 @@ fn message(f: &Flow, input: &Input, scripts: &[Script]) -> String {
     // Build parameters are environment variables too.
     let (fix, var) = match &u.via {
         Some(v) if !u.via_env => {
-            let var = env_name(v);
+            let var = env_name(v.split('(').next().unwrap_or(v));
             let fix = format!(
                 "Pass {v} in the environment instead: withEnv([\"{var}=${{{v}}}\"]) {{ {} }}",
                 read(step, &var)
