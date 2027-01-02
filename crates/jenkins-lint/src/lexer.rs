@@ -10,9 +10,8 @@ use crate::diag::{Diagnostic, Pos, Span};
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokKind {
     Ident(String),
-    /// A string literal. `interp` is true for a GString that contains `$`,
-    /// and for every dollar-slashy string. `parts` holds its text and
-    /// placeholders in order, and is empty when it has no placeholder.
+    /// A string literal. `interp` is true when it has a placeholder; `parts`
+    /// then holds its text and placeholders in order, and is empty otherwise.
     Str {
         value: String,
         interp: bool,
@@ -247,9 +246,9 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    /// Whether `/=` here starts a slashy string, as in `split(/=/)`. After a
-    /// word it is the operator, even in `return /=x/`.
-    fn equals_allowed(&self) -> bool {
+    /// After a word, even a keyword like `return`, Groovy reads `/=` as
+    /// an operator and `$/` as the identifier `$` followed by division.
+    fn slashy_after_non_word(&self) -> bool {
         self.regex_allowed() && !matches!(self.out.last(), Some(t) if matches!(t.kind, TokKind::Ident(_)))
     }
 
@@ -340,7 +339,7 @@ impl<'a> Lexer<'a> {
             };
             let kind = if c == '\'' || c == '"' {
                 self.string(pos)?
-            } else if c == '$' && self.peek(1) == Some('/') {
+            } else if c == '$' && self.peek(1) == Some('/') && (nl || self.slashy_after_non_word()) {
                 self.dollar_slashy(pos)?
             } else if c == '/' && pos.col == 1 && pos.line > 1 && !self.after_blank_line() {
                 // Groovy 2.4's lexer reads nothing at all here: neither a
@@ -351,7 +350,7 @@ impl<'a> Lexer<'a> {
                     pos,
                     "Unexpected '/' at the start of a line: Groovy cannot read a slashy string or a division there. Indent the line, or end the line before with the operator",
                 ));
-            } else if c == '/' && (self.regex_allowed() || nl) && (self.peek(1) != Some('=') || self.equals_allowed()) {
+            } else if c == '/' && (self.regex_allowed() || nl) && (self.peek(1) != Some('=') || self.slashy_after_non_word()) {
                 // After a line break, `/` starts a new statement's slashy string.
                 self.slashy(pos)?
             } else if c.is_ascii_digit() || (c == '.' && self.peek(1).is_some_and(|d| d.is_ascii_digit()) && !self.prev_is_value()) {
@@ -780,10 +779,12 @@ impl<'a> Lexer<'a> {
     fn dollar_slashy(&mut self, start: Pos) -> Result<TokKind, Diagnostic> {
         self.bump();
         self.bump();
+        let body_start = self.i;
         let mut value = String::new();
         let mut parts = Parts::default();
         loop {
-            if self.starts_with("/$") {
+            // Groovy reads the first slash in `$//$name/$` as text.
+            if self.i > body_start && self.starts_with("/$") {
                 self.bump();
                 self.bump();
                 break;
@@ -811,10 +812,11 @@ impl<'a> Lexer<'a> {
                 None => return Err(self.err(start, "Unterminated dollar-slashy string")),
             }
         }
+        let parts = parts.finish();
         Ok(TokKind::Str {
             value,
-            interp: true,
-            parts: parts.finish(),
+            interp: !parts.is_empty(),
+            parts,
         })
     }
 }
@@ -954,6 +956,46 @@ mod tests {
             interp: false,
             parts: vec![]
         }));
+    }
+
+    #[test]
+    fn dollar_slashy_vs_division() {
+        // A command and a keyword both leave the slash as division.
+        for src in ["sh $/pwd/$", "return $/pwd/$"] {
+            let k = kinds(src);
+            assert_eq!(k[1], TokKind::Ident("$".into()));
+            assert_eq!(k[2], TokKind::Punct("/"));
+        }
+
+        // A newline starts a new statement.
+        assert!(matches!(kinds("x\n$/two words/$")[1], TokKind::Str { .. }));
+    }
+
+    #[test]
+    fn dollar_slashy_requires_content_before_the_closing_delimiter() {
+        assert!(tokenize("$//$").is_err());
+        assert_eq!(
+            kinds("$//$$name/$")[0],
+            TokKind::Str {
+                value: "/$name".into(),
+                interp: false,
+                parts: vec![]
+            }
+        );
+        assert!(matches!(kinds("$//$name/$")[0], TokKind::Str { interp: true, .. }));
+    }
+
+    #[test]
+    fn dollar_slashy_interpolation() {
+        assert_eq!(
+            kinds("$/Build $$name/$")[0],
+            TokKind::Str {
+                value: "Build $name".into(),
+                interp: false,
+                parts: vec![]
+            }
+        );
+        assert!(matches!(kinds("$/Build $name/$")[0], TokKind::Str { interp: true, .. }));
     }
 
     #[test]
