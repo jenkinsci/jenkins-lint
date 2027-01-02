@@ -492,6 +492,42 @@ impl<'a> Walker<'a> {
         self.scopes.last_mut().expect("in a block").insert(name.to_string(), binding);
     }
 
+    /// `args << X`, `args.add(X)` and `cfg.put('key', X)` put what X holds
+    /// into the variable: a Map under `key`, or under `""` when the key is
+    /// not a literal.
+    fn add(&mut self, name: &str, key: Option<String>, mut held: Vec<Use>) {
+        let Some(level) = self.scopes.iter().rposition(|s| s.contains_key(name)) else {
+            return;
+        };
+        match self.scopes[level].get_mut(name) {
+            Some(Binding::Holds(old, _)) => join(old, held),
+            Some(Binding::Map(keys)) => match key {
+                Some(key) => {
+                    keys.insert(key, held);
+                }
+                None => keys.entry(String::new()).or_default().append(&mut held),
+            },
+            _ => {}
+        }
+    }
+
+    /// `args.add(X)` or `cfg.put('key', X)` on a variable.
+    fn added(&mut self, callee: &Expr, args: &[Arg]) {
+        let Expr::Prop { obj, name: method, .. } = callee else { return };
+        let Expr::Ident { name, .. } = obj.as_ref() else { return };
+        let values: Vec<&Expr> = args.iter().map(arg_value).collect();
+        let (key, held) = match (method.as_str(), values.as_slice()) {
+            ("put", [Expr::Str { value, interp: false, .. }, v]) => (Some(value.clone()), self.held(v)),
+            (m, _) if ADDS.contains(&m) => {
+                let mut held = Vec::new();
+                values.iter().for_each(|v| join(&mut held, self.held(v)));
+                (None, held)
+            }
+            _ => return,
+        };
+        self.add(name, key, held);
+    }
+
     /// `environment { ... }` in this block: `X = credentials('id')` binds
     /// secrets, and any other variable holds what its value holds.
     fn environment(&mut self, stmts: &'a [Stmt]) {
@@ -825,6 +861,7 @@ impl<'a> Walker<'a> {
                         a => self.expr(a, line),
                     }
                 }
+                self.added(callee, args);
             }
             Expr::Closure { params, body, .. } => self.closure(closure_locals(params), body),
             Expr::Assign { op, target, value, .. } => {
@@ -892,9 +929,13 @@ impl<'a> Walker<'a> {
                 self.expr(obj, line);
                 index.iter().for_each(|i| self.expr(i, line));
             }
-            Expr::Binary { lhs, rhs, .. } => {
+            Expr::Binary { op, lhs, rhs, .. } => {
                 self.expr(lhs, line);
                 self.expr(rhs, line);
+                if let (true, Expr::Ident { name, .. }) = (op == "<<", lhs.as_ref()) {
+                    let held = self.held(rhs);
+                    self.add(name, None, held);
+                }
             }
             Expr::Ternary { cond, then, other, .. } => {
                 self.expr(cond, line);
@@ -1585,6 +1626,9 @@ const EACH: &[&str] = &[
 
 /// Methods that return their arguments as text.
 const AS_TEXT: &[&str] = &["format", "concat"];
+
+/// Methods that add their arguments to a collection: `args.add(X)`.
+const ADDS: &[&str] = &["add", "addAll", "push", "leftShift", "put", "putAll"];
 
 /// Methods and properties whose result tells something about a string
 /// without holding its text: a length, a boolean.

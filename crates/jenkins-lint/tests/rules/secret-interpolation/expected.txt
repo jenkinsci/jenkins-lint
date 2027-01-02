@@ -14,12 +14,6 @@ none
 # should: 4:28 high high regular TOKEN
 none
 
-[fn03_added_to_a_collection]
-# should: 5:28 high high regular TOKEN
-# should: 8:20 high high regular TOKEN
-# should: 11:20 high high regular TOKEN
-none
-
 [fn04_nested_map]
 # should: 5:32 high high regular TOKEN
 none
@@ -381,3 +375,8 @@ none
 [tp51_two_variables_in_one_def]
 4:28 high high regular TOKEN
 6:28 high high regular TOKEN
+
+[tp52_added_to_a_collection]
+5:28 high high regular TOKEN
+8:20 high high regular TOKEN
+11:20 high high regular TOKEN
