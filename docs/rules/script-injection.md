@@ -43,7 +43,10 @@ It finds the value however it gets there:
   later interpolated as `${T}` or `${env.T}`
 - `sh script: "...", returnStdout: true`, and `"""..."""` strings
 - a method or closure of the same file that the value is passed to, as in
-  `notify(env.CHANGE_TITLE)` with `def notify(String t) { sh "echo ${t}" }`
+  `notify(env.CHANGE_TITLE)` with `def notify(String t) { sh "echo ${t}" }`,
+  and what such a method returns, as in `sh "echo ${title()}"` with
+  `def title() { return env.CHANGE_TITLE }`
+- a key of a Map, also of a Map inside it, as in `cfg.git.branch`
 - a [shared library step](../usage.md#shared-library-steps) of the same
   project, or a method of a class in its `src/`; the call is reported, with
   the line in `vars/` or `src/`
@@ -171,9 +174,9 @@ finding appears.
   they do not run the value.
 - **`docker.build("image:${tag}")` and `docker.image(...)`**: Docker Pipeline
   passes the image name in the environment.
-- **What a step or method returns**: in `def r = api.lookup(env.CHANGE_TITLE)`,
-  `r` is not the title. `format` and `concat` are the exceptions: they
-  return their arguments as text.
+- **What a step or a method of another object returns**: in
+  `def r = api.lookup(env.CHANGE_TITLE)`, `r` is not the title. `format`
+  and `concat` are the exceptions: they return their arguments as text.
 - **Variables of the file with the same name**: in
   `def call(Map params) { sh "deploy ${params.target}" }`, `params` is the
   step's argument, not the build parameters, and a method or closure

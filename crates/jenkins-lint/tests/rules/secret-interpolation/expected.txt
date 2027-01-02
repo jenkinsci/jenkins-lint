@@ -10,34 +10,19 @@
 # should: 3:17 high high regular TOKEN
 none
 
-[fn02_multiple_assignment]
-# should: 4:28 high high regular TOKEN
-none
-
 [fn03_added_to_a_collection]
 # should: 5:28 high high regular TOKEN
 # should: 8:20 high high regular TOKEN
 # should: 11:20 high high regular TOKEN
 none
 
-[fn04_nested_map]
-# should: 5:32 high high regular TOKEN
-none
-
 [fn05_string_builder]
 # should: 5:12 high high regular TOKEN
-none
-
-[fn06_default_before_the_secret]
-# should: 3:24 high high regular TOKEN
 none
 
 [fn07_set_by_a_method_below]
 # should: 4:16 high high regular TOKEN
 none
-
-[fp01_default_before_the_secret]
-3:14 high high regular TOKEN
 
 [fp02_set_after_the_call]
 12:9 high high regular TOKEN
@@ -139,6 +124,12 @@ none
 none
 
 [tn33_class_after_the_script]
+none
+
+[tn34_default_before_the_secret]
+none
+
+[tn35_another_key_or_variable]
 none
 
 [tp01_username_password]
@@ -381,3 +372,16 @@ none
 [tp51_two_variables_in_one_def]
 4:28 high high regular TOKEN
 6:28 high high regular TOKEN
+
+[tp53_multiple_assignment]
+4:28 high high regular TOKEN
+
+[tp54_nested_map]
+5:32 high high regular TOKEN
+
+[tp55_default_before_the_secret]
+3:24 high high regular TOKEN
+
+[tp56_returned_by_a_method]
+7:12 high high regular PASS
+9:13 high high regular PASS

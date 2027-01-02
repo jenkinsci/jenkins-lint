@@ -149,7 +149,10 @@ impl Related {
         match (origin, via) {
             (Some(span), Some(var)) if span != u.span => vec![Related {
                 span,
-                label: format!("{} is read here, into {var}", u.name),
+                label: match var.ends_with(')') {
+                    true => format!("{} is read here, and {var} returns it", u.name),
+                    false => format!("{} is read here, into {var}", u.name),
+                },
             }],
             _ => Vec::new(),
         }

@@ -135,6 +135,16 @@ pub fn how_it_gets_there(f: &Flow) -> String {
         ("goes into", "goes into")
     };
     let how = match (&u.via, u.how) {
+        // A call of a method of the file: `title()`.
+        (Some(call), how) if call.ends_with(')') => {
+            let what = format!("what {call} returns");
+            match how {
+                How::Whole => format!("{what} {is} {target}"),
+                How::Joined => format!("+ joins {what} into {target}"),
+                How::Interpolated => format!("Groovy interpolates {what} into {target}"),
+                How::Formatted => format!("format or concat puts {what} into {target}"),
+            }
+        }
         (Some(var), How::Whole) => format!("Groovy puts it into {var}, which {becomes} {target}"),
         (Some(var), How::Joined) => format!("Groovy puts it into {var}, which + joins into {target}"),
         (Some(var), How::Interpolated) => format!("Groovy puts it into {var} and interpolates that into {target}"),
@@ -174,6 +184,9 @@ pub fn flows(stmts: &[Stmt], library: Option<&Library>) -> (Vec<Flow>, Vec<Scrip
         library,
         inside: None,
         calling: Vec::new(),
+        closures: 0,
+        returns: Vec::new(),
+        results: HashMap::new(),
         shared: 1,
         jumps: Jumps::default(),
         live: true,
@@ -215,6 +228,8 @@ pub fn flows(stmts: &[Stmt], library: Option<&Library>) -> (Vec<Flow>, Vec<Scrip
 #[derive(Clone, Copy)]
 struct Helper<'a> {
     params: &'a [String],
+    /// Which of them have a default value.
+    defaults: &'a [bool],
     body: &'a [Stmt],
     /// A method sees only the build's variables; a closure, the ones
     /// around it.
@@ -226,9 +241,17 @@ struct Helper<'a> {
 fn methods(stmts: &[Stmt]) -> HashMap<String, Vec<Helper<'_>>> {
     let mut out: HashMap<String, Vec<Helper>> = HashMap::new();
     for s in stmts {
-        if let Stmt::MethodDef { name, params, body, .. } = s {
+        if let Stmt::MethodDef {
+            name,
+            params,
+            defaults,
+            body,
+            ..
+        } = s
+        {
             let helper = Helper {
                 params,
+                defaults,
                 body,
                 method: true,
             };
@@ -439,6 +462,13 @@ struct Walker<'a> {
     /// The helpers whose bodies the walk is in, for a call into them, each
     /// with the library step it is a method of.
     calling: Vec<(Option<&'a str>, String)>,
+    /// How many closures and methods the walk is in.
+    closures: usize,
+    /// For each helper in `calling`: that count in its body, its last
+    /// statement, and what it returns so far.
+    returns: Vec<(usize, Option<&'a Stmt>, Vec<Use>)>,
+    /// What the helper called at a place returned, by file, line and column.
+    results: HashMap<(Option<&'a str>, usize, usize), Vec<Use>>,
     flows: Vec<Flow>,
     scripts: Vec<Script>,
 }
@@ -471,7 +501,9 @@ impl<'a> Walker<'a> {
     fn closure(&mut self, names: HashMap<String, Binding>, body: &'a [Stmt]) {
         let (depth, live) = (self.scopes.len(), self.live);
         let outer = (self.jumps.returned.take(), self.jumps.broke.take());
+        self.closures += 1;
         self.scoped(names, body);
+        self.closures -= 1;
         if let Some(mut returned) = self.jumps.returned.take() {
             returned.truncate(depth);
             let end = std::mem::take(&mut self.scopes);
@@ -532,6 +564,10 @@ impl<'a> Walker<'a> {
                 if self.is_error(e) {
                     self.threw();
                 }
+                // A helper returns the value of its last statement.
+                if matches!(self.returns.last(), Some((_, Some(last), _)) if std::ptr::eq(*last, s)) {
+                    self.returned(e);
+                }
             }
             Stmt::Decl { names, value, pos } => {
                 if let Some(v) = value {
@@ -539,16 +575,21 @@ impl<'a> Walker<'a> {
                 }
                 // A declaration makes a new variable in this block, which
                 // hides one of the same name outside it.
-                let binding = match (names.as_slice(), value) {
-                    ([_], Some(v)) => self.binding(v),
-                    _ => Binding::Holds(Vec::new(), false),
-                };
-                for name in names {
-                    self.bind(name, binding.clone());
+                let nothing = Binding::Holds(Vec::new(), false);
+                for (i, name) in names.iter().enumerate() {
+                    let binding = match (names.len(), value) {
+                        (1, Some(v)) => self.binding(v),
+                        // `def (a, b) = [x, y]`: each its own. Which part
+                        // of anything else each gets is not known.
+                        (_, Some(Expr::List { items, .. })) => items.get(i).map_or(nothing.clone(), |v| self.binding(v)),
+                        _ => nothing.clone(),
+                    };
+                    self.bind(name, binding);
                 }
                 if let ([name], Some(Expr::Closure { params, body, .. })) = (names.as_slice(), value) {
                     let helper = Helper {
                         params,
+                        defaults: &[],
                         body,
                         method: false,
                     };
@@ -582,6 +623,9 @@ impl<'a> Walker<'a> {
                 if let Some(v) = value {
                     self.expr(v, pos.line);
                 }
+                if let ("return", Some(v)) = (*kind, value) {
+                    self.returned(v);
+                }
                 match *kind {
                     "throw" => self.threw(),
                     "return" if value.as_ref().is_some_and(|v| self.is_error(v)) => self.threw(),
@@ -596,6 +640,15 @@ impl<'a> Walker<'a> {
                     _ => {}
                 }
             }
+        }
+    }
+
+    /// `return e` in the body of a helper that the walk called, not in a
+    /// closure in it.
+    fn returned(&mut self, e: &Expr) {
+        if self.returns.last().is_some_and(|(level, ..)| *level == self.closures) {
+            let held = self.held(e);
+            join(&mut self.returns.last_mut().expect("checked").2, held);
         }
     }
 
@@ -714,12 +767,20 @@ impl<'a> Walker<'a> {
 
     fn expr(&mut self, e: &'a Expr, line: usize) {
         match e {
-            Expr::Call { callee, args, .. } => {
+            Expr::Call { callee, args, pos, .. } => {
                 let step = match callee.as_ref() {
                     // `jenkins.deploy()` with vars/jenkins.groovy.
                     Expr::Prop { obj, .. } if matches!(obj.as_ref(), Expr::Ident { name, .. } if self.in_library(name)) => None,
                     callee => callee.step_name(),
                 };
+                // The arguments first: a step gets what they return.
+                let own = matches!(
+                    step,
+                    Some("post" | "catchError" | "warnError" | "withCredentials" | "withEnv" | "environment")
+                );
+                if !own {
+                    self.call_parts(callee, args, line);
+                }
                 match (step, callee.as_ref()) {
                     // What a build that failed holds reaches `post` too.
                     (Some("post"), _) => {
@@ -780,7 +841,8 @@ impl<'a> Walker<'a> {
                                 }
                             }
                             if let Some(helper) = self.helper(s, args).filter(|_| callee.method_name().is_some()) {
-                                self.call(s, helper, args);
+                                let returned = self.call(s, helper, args);
+                                self.results.insert(self.place(*pos), returned);
                             } else {
                                 self.library_step(s, "call", args, line);
                             }
@@ -798,6 +860,7 @@ impl<'a> Walker<'a> {
                     (None, Expr::Closure { params, body, .. }) => {
                         let helper = Helper {
                             params,
+                            defaults: &[],
                             body,
                             method: false,
                         };
@@ -805,25 +868,8 @@ impl<'a> Walker<'a> {
                     }
                     _ => {}
                 }
-                self.expr(callee, line);
-                let (each, items) = match callee.as_ref() {
-                    Expr::Prop { obj, name, .. } if EACH.contains(&name.as_str()) => (name.as_str(), self.uses(obj, true)),
-                    _ => ("", Vec::new()),
-                };
-                for a in args {
-                    match arg_value(a) {
-                        // `names.each { sh "... ${it}" }`
-                        Expr::Closure { params, body, .. } if !items.is_empty() => {
-                            let mut names = closure_locals(params);
-                            // Not the index of `eachWithIndex { x, i -> }`
-                            // or the key of `each { key, value -> }`.
-                            let item = if each == "eachWithIndex" { params.first() } else { params.last() };
-                            let item = item.map_or("it", String::as_str).to_string();
-                            names.insert(item, Binding::Holds(items.clone(), false));
-                            self.closure(names, body);
-                        }
-                        a => self.expr(a, line),
-                    }
+                if step == Some("post") {
+                    self.call_parts(callee, args, line);
                 }
             }
             Expr::Closure { params, body, .. } => self.closure(closure_locals(params), body),
@@ -859,6 +905,7 @@ impl<'a> Walker<'a> {
                             if *op == "+=" {
                                 keys.entry(key).or_default().append(&mut held);
                             } else {
+                                keys.retain(|k, _| !under(k, &key));
                                 keys.insert(key, held);
                             }
                         }
@@ -906,25 +953,60 @@ impl<'a> Walker<'a> {
         }
     }
 
+    /// The callee and the arguments of a call.
+    fn call_parts(&mut self, callee: &'a Expr, args: &'a [Arg], line: usize) {
+        self.expr(callee, line);
+        let (each, items) = match callee {
+            Expr::Prop { obj, name, .. } if EACH.contains(&name.as_str()) => (name.as_str(), self.uses(obj, true)),
+            _ => ("", Vec::new()),
+        };
+        for a in args {
+            match arg_value(a) {
+                // `names.each { sh "... ${it}" }`
+                Expr::Closure { params, body, .. } if !items.is_empty() => {
+                    let mut names = closure_locals(params);
+                    // Not the index of `eachWithIndex { x, i -> }`
+                    // or the key of `each { key, value -> }`.
+                    let item = if each == "eachWithIndex" { params.first() } else { params.last() };
+                    let item = item.map_or("it", String::as_str).to_string();
+                    names.insert(item, Binding::Holds(items.clone(), false));
+                    self.closure(names, body);
+                }
+                a => self.expr(a, line),
+            }
+        }
+    }
+
+    /// Where a call is, as a key of `results`.
+    fn place(&self, pos: Pos) -> (Option<&'a str>, usize, usize) {
+        (self.inside.map(|i| i.file), pos.line, pos.col)
+    }
+
     fn helper(&self, name: &str, args: &[Arg]) -> Option<Helper<'a>> {
         pick(self.helpers.get(name)?, args).map(|(h, _)| h)
     }
 
     /// `deploy(TOKEN)`: walk the body of the helper `deploy` again, with
-    /// its parameters holding what the arguments hold.
-    fn call(&mut self, name: &str, helper: Helper<'a>, args: &'a [Arg]) {
+    /// its parameters holding what the arguments hold. Gives what it returns.
+    fn call(&mut self, name: &str, helper: Helper<'a>, args: &'a [Arg]) -> Vec<Use> {
         let step = self.inside.map(|i| i.file);
         if !self.can_call(step, name) {
-            return;
+            return Vec::new();
         }
-        let Some(held) = self.arguments(args) else { return };
+        // A call that passes nothing is followed for what it returns.
+        let held = match self.arguments(args) {
+            Some(held) => held,
+            None if returns_value(helper.body) => Vec::new(),
+            None => return Vec::new(),
+        };
         let outer = if helper.method {
             self.scopes.split_off(self.shared)
         } else {
             Vec::new()
         };
-        self.enter(step, name, helper, held);
+        let returned = self.enter(step, name, helper, held);
         self.scopes.extend(outer);
+        returned
     }
 
     /// `deploy(TOKEN)` or `deploy.toProd(TOKEN)` with vars/deploy.groovy:
@@ -1032,8 +1114,9 @@ impl<'a> Walker<'a> {
         (!held.iter().all(empty)).then_some(held)
     }
 
-    /// Walk a helper's body with its parameters holding `held`.
-    fn enter(&mut self, step: Option<&'a str>, name: &str, helper: Helper<'a>, held: Vec<Binding>) {
+    /// Walk a helper's body with its parameters holding `held`. Gives what
+    /// the helper returns.
+    fn enter(&mut self, step: Option<&'a str>, name: &str, helper: Helper<'a>, held: Vec<Binding>) -> Vec<Use> {
         let it = [String::from("it")];
         let names = if helper.params.is_empty() && !helper.method {
             &it[..]
@@ -1041,14 +1124,29 @@ impl<'a> Walker<'a> {
             helper.params
         };
         let mut params = locals(names);
-        params.extend(names.iter().cloned().zip(held));
+        // Parameters with a default value get the arguments that are left
+        // over, from the left.
+        let required = names.len() - helper.defaults.iter().filter(|d| **d).count();
+        let mut spare = held.len().saturating_sub(required);
+        let mut held = held.into_iter();
+        for (i, name) in names.iter().enumerate() {
+            if helper.defaults.get(i) == Some(&true) {
+                if spare == 0 {
+                    continue;
+                }
+                spare -= 1;
+            }
+            params.extend(held.next().map(|b| (name.clone(), b)));
+        }
         self.calling.push((step, name.to_string()));
+        self.returns.push((self.closures + 1, helper.body.last(), Vec::new()));
         if helper.method {
             self.method(params, helper.body);
         } else {
             self.closure(params, helper.body);
         }
         self.calling.pop();
+        self.returns.pop().map(|(.., held)| held).unwrap_or_default()
     }
 
     /// Record the labeled values in `value` as flows into `step`, once per
@@ -1263,7 +1361,14 @@ impl<'a> Walker<'a> {
                 let mut keys: BTreeMap<String, Vec<Use>> = BTreeMap::new();
                 for (k, v) in entries {
                     let Expr::Str { value, interp: false, .. } = k else { return None };
-                    keys.entry(value.clone()).or_default().extend(self.uses(v, true));
+                    // A Map in a Map: `db.password`.
+                    match v {
+                        Expr::Map { .. } => match self.map(v) {
+                            Some(inner) => keys.extend(inner.into_iter().map(|(k, held)| (format!("{value}.{k}"), held))),
+                            None => keys.entry(value.clone()).or_default().extend(self.uses(v, true)),
+                        },
+                        v => keys.entry(value.clone()).or_default().extend(self.uses(v, true)),
+                    }
                 }
                 Some(keys)
             }
@@ -1333,7 +1438,9 @@ impl<'a> Walker<'a> {
             if let Some(Binding::Map(keys)) = self.scopes.iter().rev().find_map(|s| s.get(map)) {
                 let any = String::new();
                 let any = keys.get(&any).filter(|_| !key.is_empty());
-                let held = keys.get(&key).into_iter().chain(any).flatten();
+                // `cfg.db` holds what `cfg.db.password` holds, and the reverse.
+                let near = keys.iter().filter(|(k, _)| **k == key || under(k, &key) || under(&key, k));
+                let held = near.map(|(_, held)| held).chain(any).flatten();
                 out.extend(held.map(|u| Use {
                     span: at.unwrap_or(span),
                     how,
@@ -1397,6 +1504,19 @@ impl<'a> Walker<'a> {
                     if TELLS_ABOUT.contains(&name.as_str()) {
                         return;
                     }
+                }
+                if let Some(held) = self.results.get(&self.place(*pos)).filter(|held| !held.is_empty()) {
+                    let name = callee.method_name().unwrap_or_default();
+                    let call = if args.is_empty() { "()" } else { "(...)" };
+                    out.extend(held.iter().map(|u| Use {
+                        span: at.unwrap_or_else(|| ident_span(*pos, name)),
+                        how,
+                        via: Some(format!("{name}{call}")),
+                        via_env: false,
+                        origin: u.origin.or(Some(u.span)),
+                        ..u.clone()
+                    }));
+                    return;
                 }
                 if self.checked_out {
                     if let Some((src_name, input)) = workspace_source(callee, args) {
@@ -1759,15 +1879,22 @@ fn key_of(e: &Expr) -> Option<(&str, String, Span, Option<&Expr>)> {
         _ => None,
     };
     match e {
-        Expr::Prop { obj, name, pos, .. } => Some((
-            ident(obj)?,
-            name.clone(),
-            Span {
-                start: obj.pos(),
-                end: ident_span(Pos { col: pos.col + 1, ..*pos }, name).end,
-            },
-            None,
-        )),
+        Expr::Prop { obj, name, pos, .. } => {
+            let (map, keys) = path(obj)?;
+            // `cfg.items.size` tells about `cfg.items`.
+            if !keys.is_empty() && TELLS_ABOUT.contains(&name.as_str()) {
+                return None;
+            }
+            Some((
+                ident(map)?,
+                format!("{keys}{name}"),
+                Span {
+                    start: map.pos(),
+                    end: ident_span(Pos { col: pos.col + 1, ..*pos }, name).end,
+                },
+                None,
+            ))
+        }
         Expr::Index { obj, index, .. } => {
             let [key] = index.as_slice() else { return None };
             Some((ident(obj)?, literal(key)?, whole(obj), None))
@@ -1784,6 +1911,38 @@ fn key_of(e: &Expr) -> Option<(&str, String, Span, Option<&Expr>)> {
         }
         _ => None,
     }
+}
+
+/// `cfg` and `db.` in `cfg.db`: a Map variable and the keys after it.
+fn path(obj: &Expr) -> Option<(&Expr, String)> {
+    match obj {
+        Expr::Ident { .. } => Some((obj, String::new())),
+        Expr::Prop { obj, name, .. } => path(obj).map(|(map, keys)| (map, format!("{keys}{name}."))),
+        _ => None,
+    }
+}
+
+/// Whether `key` is a key of the Map under `parent`: `db.password` and `db`.
+fn under(key: &str, parent: &str) -> bool {
+    key.strip_prefix(parent).is_some_and(|rest| rest.starts_with('.'))
+}
+
+/// Whether a helper's body gives its caller a value: `return x`, or an
+/// expression at its end that is not a step.
+fn returns_value(body: &[Stmt]) -> bool {
+    let call = |e: &Expr| matches!(e, Expr::Call { callee, .. } if matches!(callee.as_ref(), Expr::Ident { .. }));
+    let mut found = matches!(body.last(), Some(Stmt::Expr(e)) if !call(e) && !matches!(e, Expr::Assign { .. }));
+    visit(body, &mut |node| {
+        found |= matches!(
+            node,
+            Node::Stmt(Stmt::Other {
+                kind: "return",
+                value: Some(_),
+                ..
+            })
+        );
+    });
+    found
 }
 
 fn arg_value(a: &Arg) -> &Expr {

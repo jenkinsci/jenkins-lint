@@ -1,0 +1,16 @@
+high[script-injection]: CHANGE_TITLE is the pull request title, and Groovy interpolates what title() returns into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Pass title() in the environment instead: withEnv(["TITLE=${title()}"]) { sh '... "$TITLE" ...' }.
+  --> returned_by_a_method.groovy:10:14
+   |
+ 2 |     return env.CHANGE_TITLE
+   |            ---------------- CHANGE_TITLE is read here, and title() returns it
+...
+10 |     sh "echo ${title()}"
+   |              ^^^^^^^^^^
+   |
+   = docs: https://jenkinsci.github.io/jenkins-lint/rules/script-injection/
+
+high[script-injection]: CHANGE_TITLE is the pull request title, and + joins what quoted(...) returns into the sh script: anyone who opens a pull request chooses it, and shell syntax in it runs on the agent. Pass quoted(...) in the environment instead: withEnv(["QUOTED=${quoted(...)}"]) { sh '... "$QUOTED" ...' }.
+  --> returned_by_a_method.groovy:11:18
+   |
+11 |     sh 'echo ' + quoted(env.CHANGE_TITLE)
+   |                  ^^^^^^ ---------------- CHANGE_TITLE is read here, and quoted(...) returns it

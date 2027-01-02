@@ -134,6 +134,8 @@ pub enum Stmt {
         name: String,
         /// The names of its parameters.
         params: Vec<String>,
+        /// Which of them have a default value.
+        defaults: Vec<bool>,
         body: Vec<Stmt>,
         pos: Pos,
     },
