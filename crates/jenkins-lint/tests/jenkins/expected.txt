@@ -1306,6 +1306,18 @@ error
 # Jenkins: unexpected token: ,
 error
 
+[s97_library_without_quotes]
+# Jenkins: unexpected token: @
+error
+
+[s98_library_quotes_in_the_name]
+# Jenkins: expecting ')', found '0'
+error
+
+[s99_library_two_values]
+# Jenkins: unexpected token: a@main
+error
+
 [v01_minimal]
 valid
 
@@ -1700,6 +1712,9 @@ valid
 valid
 
 [v135_values_jenkins_converts]
+valid
+
+[v136_annotation_arguments]
 valid
 
 [x01_scripted_pipeline]
