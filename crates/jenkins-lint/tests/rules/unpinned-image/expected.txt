@@ -82,3 +82,6 @@ none
 
 [tp11_used_before_built_in_a_method]
 5:29 medium high regular org/app
+
+[tp12_dollar_slashy_string]
+2:18 medium high regular maven

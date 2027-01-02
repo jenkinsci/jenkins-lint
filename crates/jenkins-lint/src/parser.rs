@@ -1505,6 +1505,11 @@ impl Parser {
                     _ => "type".into(),
                 };
                 self.type_name()?;
+                // A tighter operator cannot bind to a type. Groovy requires
+                // parentheses around the cast, as in `(x as Foo) / y`.
+                if self.binary_op().is_some_and(|(_, prec, _)| prec > RELATIONAL) {
+                    return Err(self.unexpected("parentheses around the type expression"));
+                }
                 Expr::Ident { name, pos: tpos }
             } else {
                 self.binary(prec + 1)?
@@ -2223,6 +2228,16 @@ mod tests {
             Err(e) => e,
             Ok(t) => parse(t).expect_err(src),
         }
+    }
+
+    #[test]
+    fn division_after_a_type() {
+        fails("x as $/a/$");
+        fails("x instanceof $/a/$");
+        fails("x as Foo / b / c");
+        ok("(x as Foo) / b / c");
+        ok("x as Foo == y");
+        ok("x instanceof Foo && y");
     }
 
     #[test]

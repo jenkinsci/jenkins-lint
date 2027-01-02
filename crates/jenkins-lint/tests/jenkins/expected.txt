@@ -864,6 +864,9 @@ error: pipeline block must be at the top-level, not within another block.
 [e216_pipeline_variable_in_other_block]
 error: pipeline block must be at the top-level, not within another block.
 
+[e217_interpolated_dollar_slashy_stage]
+error: Expected string literal
+
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.
 # Jenkins: Invalid agent type "kubernetes" specified. Must be one of [any, docker, dockerfile, label, none]
@@ -1306,6 +1309,14 @@ error
 # Jenkins: unexpected token: ,
 error
 
+[s97_dollar_slashy_command_argument]
+# Jenkins: expecting '}', found 'hi'
+error
+
+[s98_empty_dollar_slashy_stage]
+# Jenkins: unexpected char: 0xA
+error
+
 [v01_minimal]
 valid
 
@@ -1700,6 +1711,12 @@ valid
 valid
 
 [v135_values_jenkins_converts]
+valid
+
+[v136_dollar_slashy_stage]
+valid
+
+[v137_dollar_slashy_step_arguments]
 valid
 
 [x01_scripted_pipeline]
