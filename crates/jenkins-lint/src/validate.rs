@@ -176,7 +176,10 @@ pub fn validate_with(stmts: &[Stmt], catalog: Option<(&Catalog, bool)>) -> Repor
         steps: catalog.zip(scope.as_ref()).map(|((c, _), s)| (c, s)),
         ..Validator::default()
     };
-    let top: Vec<Section> = stmts.iter().filter_map(|s| s.section()).filter(|s| s.name == "pipeline").collect();
+    let top: Vec<Section> = before_pipeline_variable(stmts)
+        .filter_map(|s| s.section())
+        .filter(|s| s.name == "pipeline")
+        .collect();
     for (i, sec) in top.iter().enumerate() {
         if i > 0 {
             v.err(sec.pos, "Multiple occurrences of the pipeline section");
@@ -195,7 +198,7 @@ pub fn validate_with(stmts: &[Stmt], catalog: Option<(&Catalog, bool)>) -> Repor
     // Like Jenkins, look for a misplaced pipeline only in a file that has
     // no pipeline to check.
     if !v.declarative {
-        for stmt in stmts {
+        for stmt in before_pipeline_variable(stmts) {
             v.no_nested_pipeline(stmt);
         }
     }
@@ -282,6 +285,14 @@ fn is_library_pipeline(sec: &Section) -> bool {
     sec.name == "pipeline" && sec.args.is_empty() && sec.body.is_some_and(|body| calls(body, "agent") && calls(body, "stages"))
 }
 
+/// The statements of a block up to `def pipeline = ...`. After it, in this block
+/// and those inside it, `pipeline { }` calls that variable.
+fn before_pipeline_variable(stmts: &[Stmt]) -> impl Iterator<Item = &Stmt> {
+    stmts
+        .iter()
+        .take_while(|s| !matches!(s, Stmt::Decl { names, .. } if names.iter().any(|n| n == "pipeline")))
+}
+
 /// `${X}` outside a string, which Groovy reads as a call of `$` with a block.
 fn is_dollar_block(e: &Expr) -> bool {
     matches!(e, Expr::Call { callee, .. } if callee.method_name() == Some("$"))
@@ -360,7 +371,7 @@ impl Validator<'_> {
         let Some(Arg::Pos(Expr::Closure { body, .. })) = args.last() else {
             return;
         };
-        for inner in body {
+        for inner in before_pipeline_variable(body) {
             if inner.section().is_some_and(|sec| sec.name == "pipeline" && sec.body.is_some()) {
                 self.err(inner.pos(), "pipeline block must be at the top-level, not within another block.");
             }
