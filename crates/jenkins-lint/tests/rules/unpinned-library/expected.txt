@@ -6,10 +6,6 @@
 # fp false positive: no problem, but reported (known bug)
 # fn false negative: a problem, but not reported (known gap)
 
-[fn01_library_class]
-# should: 5:23 medium medium regular shared
-none
-
 [tn01_pinned]
 none
 
@@ -23,6 +19,9 @@ none
 none
 
 [tn05_other_named_arguments]
+none
+
+[tn06_library_class]
 none
 
 [tp01_annotation_branch]
@@ -48,3 +47,10 @@ none
 
 [tp07_computed_version]
 2:9 medium low auditor shared
+
+[tp08_library_class]
+5:23 medium medium regular shared
+6:40 medium medium regular utils
+7:23 medium low pedantic unversioned
+8:23 medium low auditor dynamic
+15:40 medium medium regular deploy

@@ -6,5 +6,14 @@ class Deploy implements Serializable {
         steps.node('built-in') {
             steps.sh 'make deploy'
         }
+        this.steps.node(label: 'master') { }
+    }
+
+    static class Helper {
+        def script
+
+        def run() {
+            script.node('linux || master') { }
+        }
     }
 }

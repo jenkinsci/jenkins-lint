@@ -7,10 +7,6 @@
 # fp false positive: no problem, but reported (known bug)
 # fn false negative: a problem, but not reported (known gap)
 
-[fn01_library_class]
-# should: 5:15 medium high pedantic input
-none
-
 [tn01_submitter]
 none
 
@@ -24,6 +20,9 @@ none
 none
 
 [tn05_submitter_in_a_map]
+none
+
+[tn06_library_class]
 none
 
 [tp01_step]
@@ -66,3 +65,9 @@ none
 18:5 medium high pedantic input
 23:5 medium high pedantic input
 26:5 medium high pedantic input
+
+[tp11_library_class]
+5:15 medium high pedantic input
+6:20 medium high pedantic input
+8:15 medium high pedantic input
+15:20 medium high pedantic input

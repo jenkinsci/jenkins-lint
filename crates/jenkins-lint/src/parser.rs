@@ -1165,6 +1165,7 @@ impl Parser {
                     obj: Box::new(call),
                     name,
                     pos,
+                    name_pos: pos,
                 };
                 call = if self.peek().is_punct("(") && !self.peek().nl_before {
                     // `foo(1) bar(2)`, `if (a) or (b) or (c) { }`
@@ -1588,12 +1589,14 @@ impl Parser {
                             Expr::Str {
                                 value: name,
                                 interp: false,
+                                pos: name_pos,
                                 ..
                             }
-                            | Expr::Ident { name, .. } => Expr::Prop {
+                            | Expr::Ident { name, pos: name_pos } => Expr::Prop {
                                 obj: Box::new(e),
                                 name,
                                 pos: t.pos,
+                                name_pos,
                             },
                             name => Expr::Index {
                                 obj: Box::new(e),
@@ -1603,7 +1606,9 @@ impl Parser {
                         };
                         continue;
                     }
-                    let name = match self.next().kind {
+                    let tok = self.next();
+                    let name_pos = tok.pos;
+                    let name = match tok.kind {
                         TokKind::Ident(n) => n,
                         TokKind::Str { value, .. } => value,
                         _ => {
@@ -1615,6 +1620,7 @@ impl Parser {
                         obj: Box::new(e),
                         name,
                         pos: t.pos,
+                        name_pos,
                     };
                 }
                 // Inside brackets a line break is only space: `parameters\n([...])`.

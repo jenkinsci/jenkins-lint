@@ -49,6 +49,8 @@ pub enum Expr {
         obj: Box<Expr>,
         name: String,
         pos: Pos,
+        /// Where `name` itself starts, past `.` / `?.` and any whitespace.
+        name_pos: Pos,
     },
     Index {
         obj: Box<Expr>,
@@ -160,6 +162,15 @@ pub enum Stmt {
 }
 
 impl Expr {
+    /// Where an expression starts: `steps` in `steps.input(...)`.
+    pub fn start_pos(&self) -> Pos {
+        match self {
+            Expr::Call { callee, .. } => callee.start_pos(),
+            Expr::Prop { obj, .. } => obj.start_pos(),
+            e => e.pos(),
+        }
+    }
+
     pub fn pos(&self) -> Pos {
         match self {
             Expr::Ident { pos, .. }
