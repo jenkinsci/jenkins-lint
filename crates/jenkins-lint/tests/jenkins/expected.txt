@@ -647,19 +647,13 @@ error: Expected a when condition
 error: Empty when closure, remove the property or add some content.
 
 [e160_when_argument_missing]
-# Differs: Known gap: the arguments of a when condition are not checked yet.
-# Jenkins: Missing required parameter: "value"
-valid
+error: Missing required parameter: "value"
 
 [e161_when_argument_unknown]
-# Differs: Known gap: the arguments of a when condition are not checked yet.
-# Jenkins: Invalid parameter "patern", did you mean "pattern"?
-valid
+error: Invalid parameter "patern", did you mean "pattern"?
 
 [e162_when_expression_empty]
-# Differs: Known gap: an empty expression block is not reported yet.
-# Jenkins: Groovy compilation error(s) in expression. Error(s): "Ambiguous expression could be either a parameterless closure expression or an isolated open code block; solution: Add an explicit closure parameter list, e.g. {it -> ...}, or force it to be treated as an open block by giving it a label, e.g. L:{...}"
-valid
+error: Groovy compilation error(s) in expression. Error(s): "Ambiguous expression could be either a parameterless closure expression or an isolated open code block; solution: Add an explicit closure parameter list, e.g. {it -> ...}, or force it to be treated as an open block by giving it a label, e.g. L:{...}"
 
 [e163_matrix_axes_empty]
 error: No axis directives specified
@@ -682,14 +676,10 @@ error: Expected string literal
 error: Expected an axis
 
 [e168_matrix_axis_values_twice]
-# Differs: Known gap: a second values line is not reported yet.
-# Jenkins: Multiple occurrences of the values section
-valid
+error: Multiple occurrences of the values section
 
 [e169_matrix_axis_values_empty]
-# Differs: Known gap: values without a value is not reported yet.
-# Jenkins: Missing required section "values"
-valid
+error: Missing required section "values"
 
 [e170_matrix_axis_value_shapes]
 error: Expected string literal but got "x${y}"
@@ -863,6 +853,31 @@ error: pipeline block must be at the top-level, not within another block.
 
 [e216_pipeline_variable_in_other_block]
 error: pipeline block must be at the top-level, not within another block.
+
+[e218_when_argument_not_named]
+error: Step does not take a single required parameter - use named parameters instead
+
+[e219_when_argument_type]
+error: Expecting "class java.lang.String" for parameter "comparator" but got "1" of type class java.lang.Integer instead
+
+[e220_when_argument_missing_in_all_of]
+error: Missing required parameter: "pattern"
+
+[e221_when_changelog_without_pattern]
+error: Missing required parameter: "pattern"
+error: Changelog is missing required parameter "pattern".
+
+[e222_when_two_unnamed_arguments]
+error: Arguments to "triggeredBy" must be explicitly named.
+
+[e223_matrix_axis_name_twice]
+error: Multiple occurrences of the name section
+
+[e224_matrix_exclude_values_twice]
+error: Multiple occurrences of the values section
+
+[e225_when_change_request_argument_unknown]
+error: Invalid parameter "event", did you mean "branch"?
 
 [p01_kubernetes_agent]
 # Differs: Depends on installed plugins or controller configuration, which the offline linter cannot see.

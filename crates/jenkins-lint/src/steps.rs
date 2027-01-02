@@ -476,7 +476,8 @@ pub fn check_call(
     let mut best: Option<(&Step, Vec<(Pos, String)>)> = None;
     for step in steps {
         let Some(params) = &step.params else { return };
-        let problems = arguments(name, params, args, pos, ctx, catalog.every);
+        let args: Vec<&Arg> = args.iter().collect();
+        let problems = arguments(name, params, &args, pos, ctx, catalog.every);
         if problems.is_empty() {
             return;
         }
@@ -517,8 +518,8 @@ pub fn check_call(
 /// parameters the step does not take: Jenkins fills in the rest at run
 /// time. `lenient`, when the plugins are not known: parameter names and
 /// literal types are checked, but not which parameters are required.
-fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context, lenient: bool) -> Vec<(Pos, String)> {
-    let mut args: Vec<&Arg> = args.iter().collect();
+fn arguments(name: &str, params: &[Param], args: &[&Arg], pos: Pos, ctx: Context, lenient: bool) -> Vec<(Pos, String)> {
+    let mut args = args.to_vec();
     // The block of a block step.
     if let Some(Arg::Pos(Expr::Closure { .. })) = args.last() {
         args.pop();
@@ -607,6 +608,56 @@ fn arguments(name: &str, params: &[Param], args: &[Arg], pos: Pos, ctx: Context,
         }
     }
     problems
+}
+
+/// The parameters of a built-in `when` condition: the name, whether it is
+/// required, whether it takes a string. In Jenkins's order, which decides
+/// the name it suggests: required ones, then the others by name.
+fn when_params(condition: &str) -> Option<&'static [(&'static str, bool, bool)]> {
+    Some(match condition {
+        "branch" | "tag" => &[("pattern", true, true), ("comparator", false, true)],
+        "buildingTag" => &[("comparator", false, true)],
+        "changeRequest" => &[
+            ("author", false, true),
+            ("authorDisplayName", false, true),
+            ("authorEmail", false, true),
+            ("branch", false, true),
+            ("comparator", false, true),
+            ("fork", false, true),
+            ("id", false, true),
+            ("target", false, true),
+            ("title", false, true),
+            ("url", false, true),
+        ],
+        "changelog" => &[("pattern", true, true)],
+        "changeset" => &[
+            ("pattern", true, true),
+            ("caseSensitive", false, false),
+            ("comparator", false, true),
+        ],
+        "environment" => &[("name", true, true), ("value", true, true), ("ignoreCase", false, false)],
+        "equals" => &[("expected", true, false), ("actual", true, false)],
+        "isRestartedRun" => &[],
+        "triggeredBy" => &[("cause", true, true), ("detail", false, true)],
+        _ => return None,
+    })
+}
+
+/// What is wrong with the arguments of a built-in `when` condition, in
+/// Jenkins's words. Nothing for a condition that takes a block.
+pub fn when_arguments(condition: &str, args: &[&Arg], pos: Pos) -> Vec<(Pos, String)> {
+    let Some(params) = when_params(condition) else {
+        return Vec::new();
+    };
+    let params: Vec<Param> = params
+        .iter()
+        .map(|&(name, required, string)| Param {
+            name: name.into(),
+            required,
+            kind: if string { Kind::String } else { Kind::Other },
+        })
+        .collect();
+    arguments(condition, &params, args, pos, Context::Declarative, false)
 }
 
 /// A constant, the only kind of value whose type Jenkins checks: it
