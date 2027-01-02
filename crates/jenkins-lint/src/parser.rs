@@ -339,9 +339,36 @@ impl Parser {
         self.expect("@")?;
         self.qualified_name()?;
         if self.peek().is_punct("(") && !self.peek().nl_before {
-            self.skip_balanced("(", ")")?;
+            self.next();
+            self.grouped(true, Self::annotation_args)?;
+            self.expect(")")?;
         }
         Ok(())
+    }
+
+    /// One value, `'lib'`, or named ones, `value = 'lib', changelog = false`.
+    fn annotation_args(&mut self) -> PResult<()> {
+        if self.peek().is_punct(")") {
+            return Ok(());
+        }
+        if !self.peek_at(1).is_punct("=") {
+            return self.annotation_value();
+        }
+        loop {
+            self.qualified_name()?;
+            self.expect("=")?;
+            self.annotation_value()?;
+            if !self.eat(",") {
+                return Ok(());
+            }
+        }
+    }
+
+    fn annotation_value(&mut self) -> PResult<()> {
+        if self.peek().is_punct("@") {
+            return self.nested(Self::annotation);
+        }
+        self.ternary().map(drop)
     }
 
     fn qualified_name(&mut self) -> PResult<String> {
@@ -2478,6 +2505,11 @@ mod tests {
         ok("sh script: 'ls', returnStdout: true");
         ok("@Library('x@main') _");
         ok("@Library('x@main')\nimport foo.Bar");
+        ok("@Library(['x@main', 'y']) _");
+        ok("@Library(\n  value = 'x@main',\n  changelog = false\n) _");
+        ok("@Grapes([])\nimport foo.Bar");
+        ok("@Grapes(@Grab(group = 'a', module = 'b', version = '1'))\nimport foo.Bar");
+        ok("@NonCPS()\ndef f() { }");
         ok("build job: 'x', parameters: [string(name: 'a', value: 'b')]");
         ok("stage('a') { sh 'x' }");
         ok("x = [1,2].collect { it * 2 }");
@@ -2605,6 +2637,9 @@ mod tests {
         fails("f({ ->\n  def z = a\n  && b\n})");
         // The colon of a label stays on the line of its name.
         fails("outer\n: for (a in b) { }");
+        fails("@Library('x', changelog = false) _");
+        fails("@Library(value = 'x', false) _");
+        fails("@Library('x' _");
     }
 
     #[test]
